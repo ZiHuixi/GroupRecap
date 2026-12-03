@@ -100,6 +100,9 @@ def find_qq():
     return next((p for value in candidates if (p := qq_executable(value)) is not None), None)
 
 
+AUTO_PREPARE_SETTING = 'napcat_auto_prepare'
+
+
 class Runtime:
     def __init__(self, paths):
         self.root = paths.root / 'napcat'

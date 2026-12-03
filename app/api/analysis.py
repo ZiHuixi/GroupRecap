@@ -30,7 +30,7 @@ from ..declare.privacy import schemas_for_analysis
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.sources import effective_keys, shares_word_assignment
 from ..infra import analysis_store, asset_store, plan_store, report_versions
-from ..infra.storage import bytes_at, corpus_storage
+from ..infra.storage import bytes_at, corpus_storage, storage_path
 from ..infra.performance import timed, span
 from ..ingest.privacy import PrivacyPolicy, build_alias_map
 from ..ingest.analysis_privacy import apply_analysis_privacy
@@ -353,15 +353,21 @@ def catalog():
 
 
 @router.get("")
-def list_analyses(request: Request, limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0)):
+def list_analyses(request: Request, limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0),
+                  includeMissing: bool = False):
     rows = []
     state = request.app.state
     with state.db.analysis_summaries() as summaries:
         for entry in summaries:
             try:
                 path = analysis_store.analysis_path(state.paths.analyses, entry['analysis_id'])
-                stat = path.stat()
-                if not S_ISREG(stat.st_mode):
+                try:
+                    info = path.stat()
+                except FileNotFoundError:
+                    if not includeMissing:
+                        continue
+                    info = None
+                if info is not None and not S_ISREG(info.st_mode):
                     continue
                 summary = json.loads(entry['value'])
             except (OSError, ValueError):
@@ -376,7 +382,7 @@ def list_analyses(request: Request, limit: int = Query(50, ge=1, le=500), offset
             versions.pop('outputs', None)
             rows.append(dict(summary, analysisId=entry['analysis_id'], createdAt=entry['created_at'],
                              versions=versions, compatibility=compatibility,
-                             bytes=stat.st_size, exists=True))
+                             bytes=info.st_size if info is not None else 0, exists=info is not None))
             if len(rows) == limit:
                 break
     return {"analyses": rows}
@@ -389,15 +395,10 @@ def active_analysis_jobs(request: Request):
 
 @router.get('/{analysis_id}/storage')
 def analysis_storage(request: Request, analysis_id: str):
-    from ..corpus.store import corpus_path
-
     _require_local_origin(request)
-    snapshot = _load(request, analysis_id)
     paths = request.app.state.paths
     db = request.app.state.db
     root = paths.root.resolve()
-    provenance = snapshot['provenance']
-    input_id = provenance.get('uploadId', analysis_id)
     rows = []
 
     def add(key, label, files, *, shared=False):
@@ -406,25 +407,20 @@ def analysis_storage(request: Request, analysis_id: str):
             rows.append(dict(key=key, label=label, bytes=size, shared=shared))
 
     try:
-        add('result', '分析结果', [analysis_store.analysis_path(paths.analyses, analysis_id)])
+        target, input_id, archive, _ = _analysis_storage_sources(paths, db, analysis_id)
+        add('result', '分析结果', [target])
         add('plan', '报告版式', [analysis_store.analysis_path(paths.plans, analysis_id)])
         add('review', '文本审核记录', [analysis_store.analysis_path(root / 'text-reviews', analysis_id)])
         add('media', '素材配置与记录', [analysis_store.analysis_path(root / 'media' / 'reports', analysis_id)])
-        shared_input = db.analysis_input_references(input_id) > 1
-        add('assets', '报告素材', [analysis_store.analysis_path(paths.assets, input_id).with_suffix('')],
-            shared=shared_input)
+        if input_id:
+            shared_input = db.analysis_input_references(input_id) > 1
+            add('assets', '报告素材', [analysis_store.analysis_path(paths.assets, input_id).with_suffix('')],
+                shared=shared_input)
         export_root = paths.exports.resolve()
         exports = {Path(record['path']) for record in db.list_analysis_exports(analysis_id)}
         add('exports', '报告导出文件', [path for path in exports if path.is_relative_to(export_root)])
-        try:
-            reference = _dataset_reference(request, snapshot)
-        except HTTPException as error:
-            if error.status_code != 424:
-                raise
-            reference = None
-        if reference:
-            archive = corpus_path(root / 'napcat', reference['corpusId']).parent
-            rows.extend(corpus_storage(root, archive))
+        if archive:
+            rows.extend(corpus_storage(root, archive.parent))
     except (OSError, ValueError):
         raise HTTPException(500, '无法读取分析任务的磁盘占用') from None
     return dict(rows=rows)
@@ -481,11 +477,53 @@ def get_analysis(request: Request, analysis_id: str):
     return _load(request, analysis_id)
 
 
+def _analysis_storage_sources(paths, db, analysis_id):
+    from ..corpus.store import corpus_path
+
+    try:
+        target = analysis_store.analysis_path(paths.analyses, analysis_id)
+        target, info = storage_path(paths.root, 'analyses/' + target.name, missing_ok=True)
+        if info is not None and not S_ISREG(info.st_mode):
+            raise ValueError('分析路径无效')
+    except ValueError as error:
+        raise HTTPException(400, '无效的分析标识或文件') from error
+    provenance = None
+    try:
+        value = analysis_store.read(paths.analyses, analysis_id)
+        if isinstance(value, dict) and isinstance(value.get('provenance'), dict):
+            provenance = value['provenance']
+    except FileNotFoundError:
+        if not db.has_analysis_summary(analysis_id):
+            raise HTTPException(404, '没有这份分析') from None
+    except ValueError:
+        pass  # Damaged or unreadable JSON can still be removed using its index.
+    input_id = db.analysis_input(analysis_id)
+    config = db.get_analysis_config(analysis_id) or {}
+    reference = config.get('dataset')
+    if provenance is not None:
+        input_id = input_id or provenance.get('uploadId', analysis_id)
+        reference = reference or provenance.get('dataset')
+    if input_id:
+        try:
+            analysis_store.analysis_path(paths.assets, input_id)
+        except ValueError:
+            input_id = None
+    archive = None
+    if isinstance(reference, dict) and isinstance(reference.get('corpusId'), str):
+        try:
+            archive = corpus_path(paths.root / 'napcat', reference['corpusId'])
+        except ValueError:
+            pass
+    unknown = not input_id or (archive is None and (provenance is None or reference is not None
+                              or provenance.get('datasetRedacted')))
+    return target, input_id, archive, bool(unknown)
+
+
 @router.delete("/{analysis_id}")
 def delete_analysis(request: Request, analysis_id: str):
     from .media import active_job
     from ..corpus.maintenance import remove_report_evidence
-    from ..corpus.store import Corpus, corpus_path
+    from ..corpus.store import Corpus
 
     _require_local_origin(request)
     state = request.app.state
@@ -493,7 +531,7 @@ def delete_analysis(request: Request, analysis_id: str):
     supervisor = state.analysis_supervisor
     ai_jobs = state.ai_copy_jobs
     with state.analysis_input_lock, ai_jobs.lock:
-        snapshot = _load(request, analysis_id)
+        target, upload_id, archive, unknown = _analysis_storage_sources(paths, db, analysis_id)
         job = supervisor.refresh(analysis_id)
         if (job and not job.done) or supervisor.cleanup_pending(analysis_id):
             raise HTTPException(409, '请先取消正在运行的分析并等待退出')
@@ -507,29 +545,41 @@ def delete_analysis(request: Request, analysis_id: str):
                for row in db.list_ai_jobs()):
             raise HTTPException(409, '请先暂停这份报告正在运行的 AI 文案任务')
 
-        upload_id = snapshot['provenance'].get('uploadId', analysis_id)
-        reference = _dataset_reference(request, snapshot)
-        target = analysis_store.analysis_path(paths.analyses, analysis_id)
-        retained = bool(db.analysis_input_references(upload_id, excluding=analysis_id))
-        archive = corpus_path(paths.root / 'napcat', reference['corpusId']) if reference else None
+        retained = not upload_id or bool(db.analysis_input_references(upload_id, excluding=analysis_id))
         archive_result = None
         try:
+            root = paths.root.resolve()
+            files = []
             for record in db.list_analysis_exports(analysis_id):
-                exported = Path(record['path']).resolve()
-                if exported.is_relative_to(paths.exports.resolve()):
-                    exported.unlink(missing_ok=True)
+                exported = Path(record['path'])
+                if exported.is_relative_to(root / 'exports'):
+                    files.append(exported.relative_to(root).as_posix())
             for folder in (paths.plans, paths.root / 'reviews', paths.root / 'text-reviews',
                            paths.root / 'media' / 'reports'):
-                analysis_store.analysis_path(folder, analysis_id).unlink(missing_ok=True)
+                files.append((folder.relative_to(paths.root) / target.name).as_posix())
+            local_files = []
+            for relative in files:
+                path, info = storage_path(root, relative, missing_ok=True)
+                if info is not None and not S_ISREG(info.st_mode):
+                    raise ValueError('报告关联文件路径无效')
+                local_files.append(path)
+            if archive:
+                storage_path(root, archive.relative_to(paths.root).as_posix(), missing_ok=True)
+                evidence = archive.with_name('evidence.sqlite3')
+                storage_path(root, evidence.relative_to(paths.root).as_posix(), missing_ok=True)
+            if not retained:
+                storage_path(root, 'assets/' + upload_id, missing_ok=True)
+            for path in local_files:
+                path.unlink(missing_ok=True)
             if not retained:
                 asset_store.delete_input(paths.assets, upload_id)
             if archive and archive.is_file():
-                remove_report_evidence(archive.parent / 'evidence.sqlite3', analysis_id)
+                remove_report_evidence(evidence, analysis_id)
                 with Corpus(archive) as corpus:
                     corpus.unpin(analysis_id)
             supervisor.forget(analysis_id)
-            target.unlink()
-        except (OSError, sqlite3.Error):
+            target.unlink(missing_ok=True)
+        except (OSError, ValueError, sqlite3.Error):
             raise HTTPException(500, '无法清理分析文件，请关闭正在使用文件的程序后重试') from None
         db.delete_report_metadata(analysis_id)
         state.export_jobs.forget_report(analysis_id)
@@ -541,11 +591,12 @@ def delete_analysis(request: Request, analysis_id: str):
                     from ..corpus.archive_cleanup import delete_unreferenced
                     try:
                         archive_result = delete_unreferenced(
-                            paths.root, reference['corpusId'], capture_lease=manager.lease
+                            paths.root, archive.parent.name, capture_lease=manager.lease
                         )
                     except (RuntimeError, OSError):
                         pass
     return {'analysisId': analysis_id, 'removed': True, 'inputRetained': retained,
+            'referencesUnknown': unknown,
             'archiveRemoved': bool(archive_result),
             'reclaimedBytes': archive_result['reclaimedBytes'] if archive_result else 0}
 

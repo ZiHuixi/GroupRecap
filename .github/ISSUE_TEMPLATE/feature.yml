@@ -1,0 +1,22 @@
+name: 功能建议
+description: 建议改进 GroupRecap 的使用流程、分析或报告主题
+title: "[建议] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请勿上传真实群聊记录、QQ 号、API 密钥或未打码的截图。合成样例足以说明场景。
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景
+      description: 你想完成什么事情，在哪一步遇到了困难？
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: 希望怎样改进
+      description: 说明希望看到的行为或结果。可以附脱敏样图。
+    validations:
+      required: true

@@ -23,8 +23,10 @@ export async function recoverReport(id: string) {
   return requestJSON<{ analysisId: string; stage: string }>(`/analysis/${encodeURIComponent(id)}/recover`, { method: 'POST' })
 }
 
-export function fetchAnalyses(limit = 50, offset = 0): Promise<{ analyses: AnalysisSummary[] }> {
-  return requestJSON(`/analysis?${new URLSearchParams({ limit: String(limit), offset: String(offset) })}`)
+export function fetchAnalyses(limit = 50, offset = 0, includeMissing = false): Promise<{ analyses: AnalysisSummary[] }> {
+  const query = new URLSearchParams({ limit: String(limit), offset: String(offset) })
+  if (includeMissing) query.set('includeMissing', 'true')
+  return requestJSON(`/analysis?${query}`)
 }
 
 export const fetchAnalysisStorage = (id: string) => requestJSON<{ rows: StorageRow[] }>(
@@ -42,7 +44,7 @@ export function fetchActiveAnalyses(): Promise<{ jobs: ActiveAnalysis[] }> {
   return requestJSON('/analysis/jobs')
 }
 
-export function deleteAnalysis(id: string): Promise<{ analysisId: string; removed: boolean; inputRetained: boolean; archiveRemoved?: boolean; reclaimedBytes?: number }> {
+export function deleteAnalysis(id: string): Promise<{ analysisId: string; removed: boolean; inputRetained: boolean; archiveRemoved?: boolean; referencesUnknown?: boolean; reclaimedBytes?: number }> {
   return requestJSON('/analysis/' + encodeURIComponent(id), { method: 'DELETE' })
 }
 

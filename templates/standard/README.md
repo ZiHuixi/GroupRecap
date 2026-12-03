@@ -1,4 +1,4 @@
-# 标准主题
+# 群聊纪事
 
 `manifest.json` 声明默认群聊与个人版式、具名输出绑定、素材及 AI 槽位。统一 Scene 编排器根据成员和数据资格决定实际显示的页面。
 
@@ -11,7 +11,7 @@
 | `recap-motion.js` | 相邻页面的共享元素过渡，遵循减少动画偏好 |
 | `recap-poster.js` 及样式 | 群聊和个人 PNG 海报，正式站点可带群聊报告入口二维码 |
 | `renderers.js`、`adaptations.js`、`stories.js`、`charts.js` | Scene、整屏／半屏／三分屏与离线图表适配 |
-| `faces.js`、`assets/faces/` | QQ 自带表情与资源声明 |
+| [`../_shared/assets/qq-faces/`](../_shared/assets/qq-faces/) | QQ 自带表情与资源声明 |
 
 ## 默认报告的章节
 
@@ -46,4 +46,4 @@ python tools/check_standard_interactions.py
 python tools/check_site.py
 ```
 
-核对两种阅读视角、隐私后的入口、长文本、缺图、成员选择、前后翻页、减少动画和 PNG 下载。真实分析、样本及截图放在本地忽略目录。[主题契约](../_toolkit/CONTRACT.md) · [群员选择与 PNG 海报](../_toolkit/READER-UI.md) · [QQ 表情素材声明](assets/faces/NOTICE.md)
+核对两种阅读视角、隐私后的入口、长文本、缺图、成员选择、前后翻页、减少动画和 PNG 下载。真实分析、样本及截图放在本地忽略目录。[主题契约](../_toolkit/CONTRACT.md) · [群员选择与 PNG 海报](../_toolkit/READER-UI.md) · [QQ 表情素材声明](../_shared/assets/qq-faces/NOTICE.md)

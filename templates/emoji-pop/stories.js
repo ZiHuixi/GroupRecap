@@ -352,9 +352,13 @@
     if (list.children.length) add(box, list);
   }
 
-  function media(row, data, caption, alternatives = []) {
-    const urls = [...new Set([data.media?.images?.[row?.md5 || row?.key], row?.imageUrl, ...alternatives])]
+  function mediaSources(row, data, alternatives = []) {
+    return [...new Set([data.media?.images?.[row?.md5 || row?.key], row?.imageUrl, ...alternatives])]
       .filter(url => typeof url === 'string' && url);
+  }
+
+  function media(row, data, caption, alternatives) {
+    const urls = mediaSources(row, data, alternatives);
     const frame = el('div', 'story-image');
     const missing = () => {
       clear(frame);
@@ -2476,5 +2480,5 @@
   }
 
   window.EMOJI_STORIES = { has: kind => Object.hasOwn(renderers, kind), draw, icon, portrait, named, rows, display, heading, headerRail, limitList,
-    label, asterisk, detail, behaviorLegend, empty, note, posterAvatar, commentary, editorial, textBlock, facts, button, tabs, batch, fitBatches, list, media, contextName, fmt, reading, date, keepsakeButton, reportExpressions };
+    label, asterisk, detail, behaviorLegend, empty, note, posterAvatar, commentary, editorial, textBlock, facts, button, tabs, batch, fitBatches, list, media, mediaSources, contextName, fmt, reading, date, keepsakeButton, reportExpressions };
 })();

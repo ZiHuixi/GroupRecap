@@ -72,7 +72,6 @@ config.local.py
 # 报告模板的清单（templates/<id>/manifest.json）是仓库里要维护的源文件，
 # 和 package.json 一样不能被上面那条通用规则吃掉。
 !templates/**/*.json
-!app/deliver/ai_data/prices.json
 
 # ---- 主题开发工作区：整棵不进版本库 ----
 # templates/_workshop/ 是「写主题时的草稿纸」：脚手架、半成品、截图、参考图都在这儿。
@@ -91,6 +90,7 @@ templates/.theme-publish-*/
 !app/themes/**/*.jpg
 !docs/**/*.png
 !docs/**/*.jpg
+!docs/branding/showcase-*.webp
 # 主题包内声明的静态资源（清单 assets 里的 path）**必须入库**：它们会被内联进
 # 单文件成品，缺一个主题就少一块皮。`templates/_workshop/` 已在上面整棵忽略，
 # 所以这条只对已发布主题声明的资源生效。

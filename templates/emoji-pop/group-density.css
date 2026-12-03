@@ -1830,8 +1830,13 @@ html[data-report-reading="paged"] .story-dialog[data-member-picker="dialog"] { t
 .sc[data-story-density="compact"].scene-ending .story-slot .ending-meters { row-gap: 1.2cqw; }
 .sc[data-story-density="compact"].scene-ending .story-slot .ending-postscript { padding-block: 1.45cqw; }
 
-/* The stats are content-sized. Any remaining space belongs to the gallery mount. */
+/* Reserve a stats band whenever a gallery is shown, even when it has only one metric. */
 .sc.scene-my-gallery .story-slot .personal-expression-counts { flex: 0 0 auto; }
+.sc.scene-my-gallery .story-slot .personal-sheet:has(.personal-gallery-hero) > .personal-expression-counts {
+  min-height: var(--gallery-counts-height, 36cqw);
+}
+.sc[data-short-reading].scene-my-gallery .story-slot { --gallery-counts-height: 21cqw; }
+.sc[data-story-density="compact"].scene-my-gallery .story-slot { --gallery-counts-height: 19cqw; }
 .sc.scene-my-gallery .story-slot .story-pane:has(> .personal-gallery-hero) { min-height: 0; }
 .sc.scene-my-gallery .story-slot .personal-gallery-hero {
   flex: 1 1 0;

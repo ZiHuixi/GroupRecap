@@ -1,68 +1,77 @@
 <p align="center">
-  <img src="docs/branding/grouprecap-lockup.svg" width="420" alt="GroupRecap">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/branding/grouprecap-lockup-dark.svg">
+    <img src="docs/branding/grouprecap-lockup.svg" width="420" alt="GroupRecap">
+  </picture>
 </p>
 
-<h1 align="center">把群聊，整理成一份大家能回看的报告</h1>
+<h1 align="center">把群聊做成一份可以分享的回顾</h1>
 
 <p align="center">
-  用一段 QQ 群聊记录，做一份可编辑的群聊回顾，为每位成员生成自己的回顾页。<br>
-  从发言、作息到群里的梗和表情包，选出值得回看的内容，分享成网页或海报。
-</p>
-
-<p align="center">
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-237a70?style=flat-square"></a>
-  <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776ab?style=flat-square&logo=python&logoColor=white">
+  在本机整理聊天记录，从作息、热词和表情包里挑出值得回看的故事。<br>
+  校对统计、排好版式，再把群聊报告和个人回顾分享成网页或海报。
 </p>
 
 <p align="center">
-  <a href="#开始使用">开始使用</a> ·
+  <a href="https://github.com/ZiHuixi/GroupRecap/releases"><img alt="发布版本" src="https://img.shields.io/github/v/release/ZiHuixi/GroupRecap?include_prereleases&amp;style=flat-square"></a>
+  <a href="https://github.com/ZiHuixi/GroupRecap/actions/workflows/ci.yml"><img alt="持续集成测试" src="https://github.com/ZiHuixi/GroupRecap/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776ab?style=flat-square">
+  <a href="LICENSE"><img alt="GPL-3.0-only" src="https://img.shields.io/badge/license-GPL--3.0--only-237a70?style=flat-square"></a>
+</p>
+
+<p align="center">
+  <a href="#核心特色">核心特色</a> ·
+  <a href="#内置主题">内置主题</a> ·
+  <a href="#使用指南">使用指南</a> ·
   <a href="#报告可以看什么">分析内容</a> ·
-  <a href="#常用操作">常用操作</a> ·
-  <a href="#隐私与数据">隐私与数据</a> ·
+  <a href="#常见问题">常见问题</a> ·
   <a href="#技术与开发">技术与开发</a>
 </p>
 
-## 开始使用
+## 核心特色
 
-### 1. 启动工作台
+- **群聊与个人双视角**。在 **23 个域、154 个分析项**中回看发言作息、互动搭档、群内梗和表情使用。个人回顾共用一套版式，每位成员看到的是自己的数据。
+- **统计可追溯，文字可以校对**。在「文字审核」查原文、核对计数，调整合词、拆分、归并和排除规则。常用合词可存入本机群词库，供同一群下次分析使用。
+- **表情包和原图可以补取**。分析区分自带表情、商城表情、群友发过的表情包和 Unicode Emoji。采集时可预取素材，也可在编辑器按版式、榜单和导出容量补取。内置主题可使用随包的自带表情素材。
+- **挑主题、拖模块、预览后分享**。分别调整群聊和个人版式，可导出静态站点 ZIP 或生成 PNG 海报。分析在本机完成，分析快照与分享内容分别设置隐私。
+- **AI 文案按需开启**。可以用 OpenAI 兼容接口生成，也可把提示词或任务 ZIP 交给外部工具。应用内可逐批查看发送内容及预算，采用的文案才会随报告导出。默认版式可直接导出。
+- **可以自己做主题**。在编码 Agent 中打开仓库，说「我想做一个报告模板」，从合成样例、交互样张一路做到验收和发布。[主题开发套件](templates/_toolkit/README.md)
 
-已有 Windows 完整包时，把整个 ZIP 解压到普通文件夹，再打开 `GroupRecap.exe`。保留同级的 `_internal`、`web`、`templates` 和包内运行文件。完整包自带 NapCat，直接获取记录时需要本机安装 QQ。应用会尝试打开浏览器。若没有自动打开，可访问控制台显示的本机地址。
+## 内置主题
 
-可在 [GitHub 发布页](https://github.com/ZiHuixi/GroupRecap/releases)查看是否已有对应版本的 Windows 完整包。已有本版源码时，也可以[从源码运行](#从源码运行)或[自行打包](DEVELOPMENT.md#windows-打包)。
+以下画面从同一份合成样例渲染，表情包榜使用实际聊天中出现的示例贴纸。
 
-「设置 → 关于与更新」可查看应用和已安装模板的版本。安装支持更新签名的 Windows 发行包后，可在这里下载新版，再点「重启并更新」。更新沿用现有数据目录。发布页也提供手动下载，内置模板随应用包交付。
+### 群聊纪事
 
-### 2. 在「聊天记录」添加一段群聊
+默认主题。用简洁的留白、头像地图和图表串起群聊时间线。[主题说明](templates/standard/README.md)
 
-| 入口 | 操作 |
+![群聊纪事的封面、表情包榜、行为字母卡、媒体总览和个人回顾末页](docs/branding/showcase-standard.webp)
+
+| 群聊海报 | 个人海报 |
 | --- | --- |
-| **从 QQ 获取** | 先退出另行启动的 QQ。打开「从 QQ 获取」，点击「启动连接」，在 QQ 窗口完成登录或扫码验证。点击「读取群列表」，选群和日期，可勾选「同时预取报告素材」，然后点击「获取聊天记录」。 |
+| <a href="docs/branding/poster-standard-group.png"><img src="docs/branding/poster-standard-group.png" width="210" alt="群聊纪事群聊海报"></a> | <a href="docs/branding/poster-standard-person.png"><img src="docs/branding/poster-standard-person.png" width="210" alt="群聊纪事个人海报"></a> |
 
-采集日期按北京时间计算，包含起止两天。选到当天时，截止到创建任务的时刻。源码运行时，如页面提示环境尚未准备，可在「从 QQ 获取」里指定本机的 NapCat Framework 目录并点击「准备运行环境」。[获取、续传与补图说明](docs/NAPCAT_USAGE.md)
+### 表情现场
 
-### 3. 开始分析并确认文字结果
+用立体 Emoji、醒目的版式和群友名片呈现同一份聊天记录。
 
-采集完成后，在记录详情点击「开始分析」，选择要纳入报告的日期、统计规则和分析快照隐私，再点「开始分析此记录」。若采集记录显示「已保存 · 有提示」，可以先查看疑似缺口和未展开转发，再决定是否用已保存的记录做报告。
+![表情现场的封面、表情包榜、常用表达、互动搭档和个人回顾末页](docs/branding/showcase-emoji-pop.webp)
 
-分析完成后打开「文字审核」。可搜索词语、表达和数字，点「查原文」核对使用场景，展开「统计依据与写法」查看分词、变体和计数。遇到误拆或重复写法，可调整合词、拆分、归并或排除规则，再应用修改。核对完成后点击「确认文字结果，继续」。
+| 群聊海报 | 个人海报 |
+| --- | --- |
+| <a href="docs/branding/poster-emoji-pop-group.png"><img src="docs/branding/poster-emoji-pop-group.png" width="210" alt="表情现场群聊海报"></a> | <a href="docs/branding/poster-emoji-pop-person.png"><img src="docs/branding/poster-emoji-pop-person.png" width="210" alt="表情现场个人海报"></a> |
 
-### 4. 选择主题并编辑报告
+## 使用指南
 
-在「选模板」页选中主题，点击「使用此模板，进入编辑」。在「版式编辑」中切换「群聊报告」和「个人报告」，用内容库增删、移动或替换模块，并在预览中检查效果。个人报告共用一套个人版式，切换预览成员即可核对不同成员的数据和页面。
 
-需要图片时可打开「报告素材」补取。想加入旁白或短评时可打开「AI 文案」，检查草稿后采用。默认版式可以直接预览和导出，AI 文案按需使用。
+1. **下载和启动**。从 [Releases](https://github.com/ZiHuixi/GroupRecap/releases) 下载对应版本的 Windows 完整包并解压，打开 `GroupRecap.exe` 启动工作台。浏览器未自动打开时，访问控制台显示的本机地址。「设置 → 关于与更新」提供版本检查，签名发行包支持应用内更新。[下载发布包]
+2. **从 QQ 获取记录**。先正常退出另行启动的 QQ。到「聊天记录 → 从 QQ 获取」点「启动连接」，在 QQ 窗口登录。点「读取群列表」，选群和日期，可勾选「同时预取报告素材」，再点「获取聊天记录」。日期按北京时间，包含起止两天。[获取与续传](docs/NAPCAT_USAGE.md#获取聊天记录)
+3. **分析并确认文字结果**。在已保存的记录里点「开始分析」，设置日期、规则和分析快照隐私。完成后进入「文字审核」，用「查原文」抽查热词和表达，修正误分词后点「确认文字结果，继续」。[审核与编辑](docs/NAPCAT_USAGE.md#审核与编辑)
+4. **选主题并编辑两套版式**。选中主题后点「使用此模板，进入编辑」。在「版式编辑」切换群聊与个人报告，增删或调整模块，切换成员核对预览。需要表情包或图片时打开「报告素材」。可按需加 AI 文案。[补图指南](docs/NAPCAT_USAGE.md#报告素材与缺图处理)
+5. **预览隐私并导出**。点「导出报告」，逐项检查分享预览里的群名、成员资料、原文、图片和个人入口，再点「导出站点 ZIP」。在「导出中心」等任务完成并定位文件。[隐私与导出](docs/NAPCAT_USAGE.md#隐私分享与导出)
 
-### 5. 检查隐私并导出
+6. **上传站点，把链接发给群友**。导出的报告可以发布到你选择的任何兼容静态托管服务，这里以[花生壳 Drop](https://hsk.oray.com/drop) 为例。打开 Drop，将导出的站点 ZIP 拖入上传区。发布后，用手机或浏览器的无痕窗口打开生成的公网链接，检查翻页、图片和允许公开的个人回顾入口，确认内容适合分享后，再把链接发给群友。[贝锐静态托管说明](https://service.oray.com/question/57314.html)
 
-回到「版式编辑」，点击「导出报告」。从「群内分享」或「公开传播」预设开始，按需调整成员资料、时间、聊天原文和个人报告的可见范围。在「分享预览」确认实际展示的文字、图片和入口，然后点击「导出站点 ZIP」。
-
-侧栏的「导出中心」统一显示排队位置、当前阶段、进度和预计剩余时间。关闭导出窗口或切换页面不会中断任务。成功的导出保存在本机，可在历史记录中定位文件。
-
-导出默认按花生壳 Drop 的要求校验。解压后的单文件须小于 200 MiB，站点总大小须小于 500 MiB，文件总数须小于 2000。ZIP 本身须小于 200 MiB。「设置 → 导出」可分别修改或恢复这些上限，保存后对新提交的任务生效。
-
-- **本地阅读**：解压 ZIP，双击 `index.html`。报告主体可离线阅读，普通远程头像需要网络。
-- **发链接给群友**：把解压后的完整目录上传到静态托管，分享站点地址。读者可以从群聊报告进入允许分享的个人回顾。
-- **发图片到群里**：在应用了最终分享隐私的报告中，使用标准主题的海报入口保存群聊或个人 PNG。正式托管的页面可在海报中加入当前页二维码。
 
 ## 报告可以看什么
 
@@ -79,42 +88,34 @@
 
 例如，群聊行为字母卡用 **E/I**、**N/S**、**F/T**、**J/P** 表示成员在主动互动、长消息、视觉表达和活跃日覆盖上的群内相对位置，供趣味回顾。样本不足时可能没有字母结果。各维度的分母、分界和样本门槛见[行为字母卡的统计口径](docs/ANALYSIS_CATALOG.md#item-play-mbti)。
 
-## 常用操作
-
-| 遇到的情况 | 在哪里处理 |
-| --- | --- |
-| **QQ 断开，或想补采更多日期** | 在「聊天记录」打开原任务，点「继续获取」或「更新日期范围」。补采会保留已完成区间，已有报告仍引用原数据版本。要让新增消息出现在报告中，从更新后的记录再发起一次分析。 |
-| **统计数字、日期或纳入的成员需要修正** | 用编辑器里的「数据校对」或「统计规则」调整并重新分析。原主题与版式会沿用，新结果需要再次完成文字审核。 |
-| **只想调整页面或隐藏一条榜单记录** | 用「版式编辑」调整，保留原统计值和名次。若希望之后分析同一群时沿用某个合词，可在文字审核中选择「下次分析本群也使用」。 |
-| **报告里有缺图** | 在「报告素材」选择推荐档位或自定义，点击「应用方案」后获取图片。补取图片可能需要连接原 QQ 账号。过期或无法定位的图片会保留缺图状态，统计仍可使用。 |
-| **想找回之前做过的报告** | 打开「报告列表」继续编辑，也可以在「聊天记录」查看同一段记录生成过的分析。 |
-| **想留一份聊天归档** | 对已保存的采集记录点击「保存聊天快照」，可另存为 `.jsonl.zst`。如果要换机后继续编辑、补图或重算，请[备份实际数据目录](#隐私与数据)。 |
-
-### 可选的 AI 文案
-
-编辑器支持按群聊或所选成员批量生成，也可以逐屏重写。两种方式生成的文案都先进入草稿，报告导出使用已经采用且仍有效的文案。
-
-- **应用内生成**：到「设置 → AI 文案」填写接口、模型和密钥。回到编辑器查看预算和发送内容，再启动生成。
-- **外部工具生成**：在编辑器复制分批提示词，或导出含所选图片的任务 ZIP。交给你使用的 AI 工具后，把结果粘贴或导回 GroupRecap。这个方式无需在 GroupRecap 配置 API。
-
-启用内容联动或识图时，发送内容可能包括聊天节选或选中的图片。提交前可以逐批查看；实际费用以所使用的服务商账单为准。[AI 文案、发送内容和费用](docs/AI-COST.md)
-
 ## 隐私与数据
 
-消息归档、统计和报告渲染在本机执行。主动连接 QQ、在线获取素材或使用 AI 时，会访问对应服务。
+分析快照隐私决定本地快照保留哪些字段，原始归档继续保存在实际数据目录。分享隐私应用于本次预览和导出。隐藏原文后，热词、梗和汇总统计仍可能展示。变更已经发出的报告时，请重新导出，并更新或撤下已上传的版本。
 
-| 哪一步 | 设置影响什么 |
-| --- | --- |
-| **分析快照隐私** | 决定保存的分析快照保留哪些字段，影响后续文字审核和编辑。原始聊天记录仍保存在本机。要在快照里恢复已经隐藏的字段，可以从原始记录重新分析。 |
-| **分享隐私** | 决定分享预览和本次导出包含什么。关闭个人报告会移除个人入口及个人阅读数据。隐藏聊天原文后，热词、梗和汇总统计仍可能展示。以后更改设置时，需重新导出并替换已经分享的文件。 |
-
-**备份或换机时**，从启动日志确认实际数据目录，退出应用并等待任务结束，再复制整个目录。关闭网页后后台应用仍可能运行。自制主题也要随备份保留，AI 接口、密钥和费率需在新浏览器中重新设置。站点 ZIP 适合存档和阅读，继续编辑或重算需要恢复本机数据。[数据目录、备份和清理](docs/CORPUS-OPERATIONS.md)
+连接 QQ、在线补取素材、加载远程头像、使用外部 AI 或静态托管时会访问对应服务。发布公网链接前，请在分享预览核对可见范围。开启 AI 内容联动或识图时，可逐批检查将发送的节选和图片。[隐私选项](docs/NAPCAT_USAGE.md#隐私分享与导出) · [AI 发送内容](docs/AI-COST.md#发送内容) · [数据位置](docs/CORPUS-OPERATIONS.md#数据位置)
 
 ## 技术与开发
 
+| 部分 | 实现 |
+| --- | --- |
+| 本机工作台 | Python 3.10+、FastAPI、Uvicorn、Pydantic v2。前端使用 Vue 3、TypeScript、Vite 和 vue-draggable-plus。 |
+| 消息库和分析 | SQLite WAL、Zstandard 分块压缩、jieba-fast 分词，多进程执行与派生产物复用。 |
+| 主题和交付 | 原生 HTML、CSS、JavaScript，随包的 Apache ECharts 6、Pillow，导出静态站点和 PNG 海报。 |
+| QQ 采集和发行 | NapCat Framework、PyInstaller、Ed25519 签名校验的 Windows 更新包。 |
+
+Windows 完整包提供桌面入口和 QQ 采集环境。核心分析、主题工具和测试可从源码运行。后端 CI 在 Windows 和 Linux 上覆盖 Python 3.10–3.12，前端使用 Node.js 22。[CI 配置](.github/workflows/ci.yml)
+
+```text
+NapCat 采集 → 版本化消息库 → 冻结数据集
+   → 数据源 → 指标与配方 → Analysis → 文字审核
+   → Plan → Scene → 分享隐私 → 静态站点与 PNG 海报
+```
+
+`Analysis` 保存计算结果，`Plan` 保存编辑选择，`Scene` 将展示数据绑定到主题模块。[分析架构与数据契约](docs/ANALYSIS_ARCHITECTURE.md)
+
 ### 从源码运行
 
-需要 Python 3.10+、Node.js 22 和 npm。使用包含 `app/` 和 `web/` 的本版源码，在仓库根目录执行：
+准备 Python 3.10+ 和 Node.js 22，在仓库根目录运行以下命令。
 
 ```powershell
 python -m pip install -e ".[dev]"
@@ -123,33 +124,43 @@ npm --prefix web run build
 python -m app.main
 ```
 
-可用 `--port 8765` 指定端口、`--no-browser` 关闭自动打开浏览器、`--data-dir` 指定本机数据目录。[开发模式、测试和浏览器验收](DEVELOPMENT.md#运行与验证) · [Windows 打包](DEVELOPMENT.md#windows-打包)
+| 参数或环境变量 | 用途 |
+| --- | --- |
+| `--port 8765` | 固定本机端口，默认自动选择空闲端口。 |
+| `--no-browser` | 启动时由用户自行打开浏览器。 |
+| `--version` | 打印当前版本并退出。 |
+| `--data-dir`、`GROUPREPORT_DATA_DIR` | 命令行参数优先，其次为环境变量、程序旁可写的 `data/`、系统本地应用数据目录。 |
+| `GROUPREPORT_API` | Vite 开发代理的 API 地址，默认 `http://127.0.0.1:8765`。 |
 
-### 业务与分析架构
+### 仓库入口与验证
 
-```text
-NapCat 采集
-        ↓
-本机消息库 → 版本与冻结数据集
-        ↓
-数据源 → 指标 → 分析配方 → Analysis
-        ↓
-文字审核 → 报告 Plan → Scene → 群聊与个人站点
+| 目录 | 用途 |
+| --- | --- |
+| [`app/`](app/) | `napcat / ingest / corpus` 负责采集与归档，`declare / measure` 定义和计算指标，`view / compose / deliver` 负责展示与交付。 |
+| [`web/`](web/) | Vue 工作台、报告编辑器、素材和导出界面。 |
+| [`templates/`](templates/) | 两套内置主题、共享运行时和主题开发套件。 |
+| [`tools/`](tools/) 和 [`tests/`](tests/) | 开发工具、打包、数据维护和回归测试。 |
+| [`docs/`](docs/) | 用户手册、分析目录和开发说明。 |
+
+```powershell
+python -m pytest
+python -m ruff check app/
+npm --prefix web test
+python tools/theme.py check standard
+python tools/theme.py check emoji-pop
+python tools/build_analysis_methods.py --check-catalog
 ```
 
-来源适配器将记录规范化并写入本机消息库。分析读取指定版本的冻结数据集，按数据、参数和计算版本复用可用产物。文字审核确认分析结果，报告 Plan 保存版式选择，Scene 将已发布的 `Analysis` 绑定到主题模块。站点交付时应用分享隐私，并打包页面、阅读数据和素材。[项目业务流程与数据契约](docs/ANALYSIS_ARCHITECTURE.md)
+Ruff 由 `.[lint]` 安装。前后端联调、浏览器检查、签名与 Windows 打包见[开发说明](docs/DEVELOPMENT.md)。仓库内的 Agent 协作流程见 [AGENTS.md](AGENTS.md)。
 
-| 要做的事 | 入口 |
-| --- | --- |
-| 查分析方法、具名输出和计算边界 | [分析项目录](docs/ANALYSIS_CATALOG.md)、[分析架构](docs/ANALYSIS_ARCHITECTURE.md) |
-| 修改采集和消息存储 | [`app/napcat/`](app/napcat/)、[`app/ingest/`](app/ingest/)、[`app/corpus/`](app/corpus/) |
-| 修改指标与分析配方 | [`app/declare/`](app/declare/)、[`app/measure/`](app/measure/) |
-| 修改工作台、阅读数据和站点交付 | [`web/src/`](web/src/)、[`app/view/`](app/view/)、[`app/compose/`](app/compose/)、[`app/deliver/`](app/deliver/) |
-| 创作报告主题，生成样张和验证导出 | [主题开发套件](templates/_toolkit/README.md)、[主题契约](templates/_toolkit/CONTRACT.md)、[标准主题](templates/standard/README.md) |
-| 运行测试、构建和排查本机数据 | [开发说明](DEVELOPMENT.md)、[工具入口](tools/README.md)、[数据维护](docs/CORPUS-OPERATIONS.md) |
+## 开发协作
 
-## 许可与反馈
+项目由 **GPT-6.2-sol**、**GPT-6.1-sol**、**DeepSeek-V4.1-Flash-1017**、**GPT-6-Astra**、**Gemini-4-Hydrogen**、**Gemini-4-Neon** 和 **Claude-Opus-5.5** 参与开发。**ZiHuixi** 和 **yujingkun1** 在旁协助。
 
-[GNU Affero General Public License v3.0](LICENSE) · [GitHub Issues](https://github.com/ZiHuixi/GroupRecap/issues)
+## 许可、致谢与反馈
 
-仅分析自己有权使用的群聊记录。分享前请在导出预览中检查成员隐私与使用范围。
+GroupRecap 采用 **GNU GPL v3.0（GPL-3.0-only）**。版权所有 © 2026 ZiHuixi 与 yujingkun1。[许可证正文](LICENSE)
+
+感谢 [NapCat](app/napcat/NAPCAT-LICENSE)、[jieba-fast](https://github.com/deepcs233/jieba_fast)、[FastAPI](https://fastapi.tiangolo.com/)、[Vue.js](https://vuejs.org/)、[python-zstandard](https://python-zstandard.readthedocs.io/)、[Pillow](https://python-pillow.org/)、[Apache ECharts](templates/_shared/CHARTS-NOTICES.txt)、[qrcode-generator](templates/standard/vendor/qrcode-LICENSE.txt)、[QFace](templates/_shared/assets/qq-faces/NOTICE.md)、[Unicode Emoji 数据](app/measure/toolkit/UNICODE-LICENSE.txt)、[Fluent Emoji](templates/emoji-pop/assets/FLUENT-EMOJI-LICENSE.txt)、[Inter](templates/standard/assets/fonts/OFL.txt)、[Noto Sans SC](templates/standard/assets/fonts/NotoSansSC-OFL.txt) 和 [tiktoken](app/deliver/ai_data/TIKTOKEN-LICENSE.txt)。第三方组件与素材随各自声明分发。
+
+[问题与建议](https://github.com/ZiHuixi/GroupRecap/issues/new/choose) · [安全反馈](SECURITY.md) · [更新记录](docs/CHANGELOG.md)

@@ -1,5 +1,8 @@
 """Local application settings, templates and exports."""
 from __future__ import annotations
+import os
+import sqlite3
+import stat
 from pathlib import Path
 from typing import Any, Dict
 from fastapi import APIRouter, Body, HTTPException, Request
@@ -8,7 +11,12 @@ from .. import __version__
 from ..infra import lifecycle, updates
 from ..infra import log as log_module
 from ..infra import paths as paths_module
-from ..infra.storage import CLEANUP_TARGETS, cleanup_storage, data_storage
+from ..infra.db import STORAGE_RECORDS
+from ..infra.storage import (CLEANUP_TARGETS, STORAGE_LABELS, cleanup_storage, data_storage,
+                             remove_napcat_runtime, storage_files, storage_path)
+from ..napcat.client import ConnectionError as NapCatConnectionError
+from ..napcat.locking import Lease
+from ..napcat.runtime import AUTO_PREPARE_SETTING
 from ..deliver import exports as exports_module
 from ..deliver.export_limits import DEFAULT_LIMITS, LIMITS_KEY, export_limits, validate_limits
 from ..deliver import html as templates_module
@@ -321,6 +329,123 @@ def clean_storage(request: Request, body: dict = Body(...)):
     with state.analysis_input_lock:
         return cleanup_storage(_paths(request).root, keys,
                                media_busy=lambda: any(not job.done for job in state.media_jobs.all()))
+
+
+@router.get('/settings/storage/files')
+def list_storage_files(request: Request, category: str, after: str = '', limit: int = 50):
+    _require_local_origin(request)
+    if category not in STORAGE_LABELS or not 1 <= limit <= 100:
+        raise _bad('存储类别或页大小无效')
+    try:
+        return storage_files(_paths(request).root, category, after, limit)
+    except OSError as error:
+        raise _bad('无法读取目录明细，请检查文件权限后重试', 500) from error
+
+
+@router.post('/settings/storage/reveal')
+def reveal_storage(request: Request, body: dict = Body(...)):
+    _require_local_origin(request)
+    root = _paths(request).root
+    try:
+        relative = body.get('path')
+        if relative == '':
+            os.startfile(root)
+        else:
+            path, info = storage_path(root, relative)
+            if stat.S_ISDIR(info.st_mode):
+                os.startfile(path)
+            elif not exports_module.reveal_in_explorer(path):
+                raise OSError('file manager unavailable')
+    except ValueError as error:
+        raise _bad(str(error)) from error
+    except (AttributeError, OSError) as error:
+        raise _bad('系统文件管理器无法定位此路径，可以复制路径手动打开', 409) from error
+    return {'ok': True}
+
+
+@router.post('/settings/storage/delete-export')
+def delete_storage_export(request: Request, body: dict = Body(...)):
+    _require_local_origin(request)
+    relative = body.get('path')
+    if body.get('confirmed') is not True or not isinstance(relative, str) or not relative.startswith('exports/'):
+        raise _bad('请选择并确认要删除的导出文件')
+    state = request.app.state
+    with state.analysis_input_lock:
+        if any(row['status'] in ('queued', 'running', 'cancelling') for row in state.export_jobs.list()):
+            raise _bad('请先等待正在进行的导出结束', 409)
+        try:
+            path, info = storage_path(state.paths.root, relative, missing_ok=True)
+            if info is not None and not stat.S_ISREG(info.st_mode):
+                raise ValueError('请选择单个导出文件')
+            export_ids = {row['exportId'] for row in state.db.list_analysis_exports()
+                          if Path(row['path']) == path}
+            path.unlink(missing_ok=True)
+            if export_ids:
+                state.db.delete_export_records(export_ids)
+                state.export_jobs.forget_exports(export_ids)
+            return {'reclaimedBytes': info.st_size if info else 0}
+        except ValueError as error:
+            raise _bad(str(error)) from error
+        except (OSError, sqlite3.Error) as error:
+            raise _bad('导出清理未完成，请关闭占用文件的程序后重试', 409) from error
+
+
+@router.get('/settings/storage/database')
+def storage_database(request: Request):
+    _require_local_origin(request)
+    return _database(request).storage_usage()
+
+
+@router.post('/settings/storage/database')
+def maintain_storage_database(request: Request, body: dict = Body(...)):
+    _require_local_origin(request)
+    action = body.get('action')
+    if body.get('confirmed') is not True or action not in (*STORAGE_RECORDS, 'compact'):
+        raise _bad('请选择并确认数据库维护操作')
+    state = request.app.state
+    with state.analysis_input_lock, state.ai_copy_jobs.lock:
+        if state.ai_copy_jobs.active:
+            raise _bad('请先完成或暂停正在运行的 AI 文案任务', 409)
+        try:
+            removed = state.db.maintain_storage(action)
+            return {'removedRecords': removed, **state.db.storage_usage()}
+        except sqlite3.Error as error:
+            raise _bad('数据库维护未完成，请等任务结束并确认磁盘有足够临时空间后重试', 409) from error
+
+
+@router.post('/settings/storage/remove-napcat')
+def remove_storage_napcat(request: Request, body: dict = Body(...)):
+    _require_local_origin(request)
+    if body.get('confirmed') is not True:
+        raise _bad('请先确认移除 NapCat 运行环境')
+    state = request.app.state
+    runtime, tasks = state.napcat, state.napcat_tasks
+    with state.analysis_input_lock, tasks.lock, runtime.lock:
+        try:
+            storage_path(state.paths.root, 'napcat')
+        except FileNotFoundError:
+            state.db.set_setting(AUTO_PREPARE_SETTING, False)
+            return {'ok': True}
+        except (ValueError, OSError) as error:
+            raise _bad('NapCat 目录不可用', 409) from error
+        lease = Lease(runtime.lease.path)
+        if (tasks.active or (tasks.thread and tasks.thread.is_alive())
+                or any(not job.done for job in state.media_jobs.all()) or not lease.acquire()):
+            raise _bad('请先停止 QQ 连接及正在进行的聊天获取或素材任务', 409)
+        try:
+            try:
+                runtime.client.status()
+            except (ValueError, NapCatConnectionError):
+                state.db.set_setting(AUTO_PREPARE_SETTING, False)
+                remove_napcat_runtime(state.paths.root)
+                runtime.error = ''
+            else:
+                raise _bad('请先停止 QQ 连接', 409)
+        except (ValueError, OSError, sqlite3.Error) as error:
+            raise _bad('运行环境清理未完成，请关闭占用文件的程序后重试', 409) from error
+        finally:
+            lease.release()
+    return {'ok': True}
 
 
 @router.get('/settings/export-limits')

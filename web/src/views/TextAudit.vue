@@ -464,7 +464,7 @@ async function confirm(){
           </details>
           <div v-if="selected.length" class="selection-bar">
             <span>已选 {{ selected.length }} 项</span>
-            <button class="text-button" @click="excludeSelected">移出所选</button>
+            <button class="text-button" @click="excludeSelected">移除所选</button>
             <button class="text-button" @click="selected=[]">清空选择</button>
           </div>
           <div ref="candidateList" class="candidate-list">

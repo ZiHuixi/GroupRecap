@@ -34,6 +34,7 @@ class ExportJob:
     progress: int = 0
     error: str | None = None
     budget: dict | None = None
+    result: dict | None = None
     cancel_requested: bool = False
     started: float = 0
     observed: float = 0
@@ -53,7 +54,8 @@ class ExportJob:
         return {"id": self.id, "analysisId": self.analysis_id, "name": self.name,
                 "createdAt": self.created_at, "status": self.status, "stage": self.stage,
                 "progress": self.progress, "etaSeconds": eta, "queuePosition": position,
-                "error": self.error, "budget": self.budget, "cancelRequested": self.cancel_requested, "canCancel": self.can_cancel}
+                "error": self.error, "budget": self.budget, "result": self.result,
+                "cancelRequested": self.cancel_requested, "canCancel": self.can_cancel}
 
 
 class ExportJobs:
@@ -93,6 +95,10 @@ class ExportJobs:
     def forget_report(self, analysis_id):
         with self._lock:
             self._recent = deque((job for job in self._recent if job.analysis_id != analysis_id), maxlen=self._recent.maxlen)
+
+    def forget_exports(self, export_ids):
+        with self._lock:
+            self._recent = deque((job for job in self._recent if job.id not in export_ids), maxlen=self._recent.maxlen)
 
     def _finish(self, job, status, error=None):
         job.status = status
@@ -156,6 +162,7 @@ class ExportJobs:
         with self._lock:
             job.progress = 100
             job.budget = record.get("site")
+            job.result = {key: record[key] for key in ("name", "path", "bytes")}
             self._finish(job, "done")
         return record
 

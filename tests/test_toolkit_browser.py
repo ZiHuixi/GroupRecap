@@ -603,6 +603,10 @@ def test_emoji_pop_large_report_readings_and_letter_batches(tmp_path, engine):
                 expect(volume.locator('.pop-bubble-green .pop-stat-value')).to_have_text('14,476,118,924 字')
                 single_line(volume, '.pop-main-count strong', '.pop-bubble-main')
                 single_line(volume, '.pop-stat-value', '.pop-bubble-stat')
+                assert volume.locator('.pop-main-count').evaluate("""row => {
+                    const start = row.getBoundingClientRect().left;
+                    return [...row.children].every(child => Math.abs(child.getBoundingClientRect().left - start) < 1);
+                }""")
                 hours_scene = go_to('hours')
                 expect(hours_scene.locator('.period-evening .period-val')).to_have_text('12,900,000')
                 single_line(hours_scene, '.period-val', '.hours-period-cell')
@@ -643,6 +647,107 @@ def test_emoji_pop_large_report_readings_and_letter_batches(tmp_path, engine):
             expect(resource.locator('strong')).to_have_text('2.0 TB')
             resource.click()
             expect(page.get_by_text('旧分析中部分资源体积未知', exact=False)).to_be_visible()
+        finally:
+            browser.close()
+
+
+def test_emoji_pop_personal_gallery_handles_missing_art_and_rankings(tmp_path):
+    from base64 import b64encode
+
+    from playwright.sync_api import expect, sync_playwright
+
+    from app.compose.expand import expand
+    from app.deliver.analysis import render_analysis
+    from app.deliver.site import site_archive
+
+    snapshot = theme.load_analysis()
+    mixed, partial, broken, insufficient, zero, unknown = [m['pid'] for m in snapshot['roster'][:6]]
+    outputs = snapshot['measures']
+    pictures = outputs['pack.top']['personal']['rows']
+    emoji = outputs['emoji.top']['personal']['rows']
+    faces = outputs['face.top']['personal']['rows']
+    pack_count, emoji_count, face_count = (outputs[key]['main']['rows'] for key in
+                                         ('pack.count', 'emoji.count', 'face.count'))
+    for rows in (pictures, emoji, faces, pack_count, emoji_count, face_count):
+        for pid in (mixed, partial, broken, insufficient, zero, unknown):
+            rows.pop(pid, None)
+
+    absent, supplied, second = ('a' * 32, 'c' * 32, 'd' * 32)
+    pictures[mixed] = {'v': 8, 'x': {'top': [{'md5': absent, 'count': 8}]}}
+    pictures[partial] = {'v': 7, 'x': {'top': [
+        {'md5': absent, 'count': 7}, {'md5': supplied, 'count': 3}, {'md5': second, 'count': 2},
+    ]}}
+    pictures[broken] = {'v': 5, 'x': {'imageUrl': './missing-sticker.png'}}
+    emoji[mixed] = {'v': 1, 'x': {'label': '😄'}}
+    pictures[insufficient] = {'state': 'insufficient', 'n': 1, 'minN': 3}
+    pack_count[insufficient] = {'v': 1}
+    for rows in (pack_count, emoji_count, face_count):
+        rows[zero] = {'v': 0}
+
+    folder = theme.THEMES / 'emoji-pop'
+    manifest = theme.html.read_manifest(folder)
+    images = {}
+    for md5, file in ((supplied, 'party.png'), (second, 'popcorn.png')):
+        png = b64encode((folder / 'assets' / 'emoji' / file).read_bytes()).decode('ascii')
+        images[md5] = 'data:image/png;base64,' + png
+    pictures[mixed]['x']['top'].append({'md5': supplied, 'count': 2})
+    media = {'images': images, 'personal': {partial: pictures[partial]['x']['top'][1:]}, 'summary': {}}
+    archive, _ = site_archive(render_analysis(snapshot, expand(manifest, snapshot), media=media))
+    with ZipFile(BytesIO(archive)) as site:
+        site.extractall(tmp_path)
+
+    with sync_playwright() as pw:
+        browser = theme.browser_open(pw, '' if BROWSER == '1' else BROWSER)
+        try:
+            page = browser.new_page(viewport={'width': 390, 'height': 620}, is_mobile=True,
+                                    has_touch=True, reduced_motion='reduce')
+            errors = []
+            page.on('pageerror', lambda error: errors.append(str(error)))
+            gallery = page.locator('#deck > .scene-my-gallery')
+            index = (tmp_path / 'index.html').as_uri()
+
+            def enter(pid):
+                page.goto(index + '#personal/' + pid)
+                expect(page.locator('#deck')).to_have_attribute('data-reader-member', pid)
+                page.evaluate('QQ_STAGE.goTo(1, {instant: true})')
+                expect(gallery).to_have_class(re.compile(r'\bis-active\b'))
+
+            enter(mixed)
+            expect(gallery.locator('.story-tab, .gallery-chip, .photo-placeholder')).to_have_count(0)
+            expect(gallery.locator('.personal-expression-symbol')).to_have_text('😄')
+            expect(gallery.locator('[data-family="pictures"] dd')).to_have_text('8 次')
+
+            enter(partial)
+            expect(gallery.locator('.story-tab, .photo-placeholder')).to_have_count(0)
+            expect(gallery.locator('.gallery-chip')).to_have_count(2)
+            shown = gallery.get_by_role('img', name='常用表情包 2', exact=True)
+            expect(shown).to_be_visible()
+            assert shown.evaluate('image => image.decode().then(() => image.naturalWidth > 0)')
+            expect(gallery.locator('.personal-photo-readout')).to_have_text('3 次')
+            gallery.get_by_role('button', name='查看第 3 款表情包，2 次').click()
+            expect(gallery.locator('.personal-photo-readout')).to_have_text('2 次')
+            expect(gallery.locator('[data-family="pictures"] dd')).to_have_text('7 次')
+
+            enter(broken)
+            expect(gallery.locator('.personal-gallery-summary')).to_be_visible()
+            expect(gallery.locator('.personal-gallery-hero, .gallery-chip, .photo-placeholder')).to_have_count(0)
+            expect(gallery.locator('[data-family="pictures"] dd')).to_have_text('5 次')
+
+            for pid, message in ((insufficient, '样本不足，暂时无法展示常用表情。'),
+                                 (zero, '这段时间没有使用表情包、Emoji 或 QQ 表情。'),
+                                 (unknown, '这段时间暂无可展示的表情使用数据。')):
+                enter(pid)
+                expect(gallery.locator('.story-tab')).to_have_count(0)
+                expect(gallery.get_by_text(message)).to_be_in_viewport()
+                expect(gallery.locator('.personal-gallery-usage')).to_have_count(0)
+            expect(gallery.locator('.personal-expression-counts')).to_have_count(0)
+            enter(insufficient)
+            expect(gallery.locator('.personal-expression-counts dd')).to_have_text('1 次')
+            expect(gallery.locator('.personal-expression-counts')).to_be_in_viewport(ratio=.98)
+            enter(zero)
+            expect(gallery.locator('.personal-expression-counts dd')).to_have_text(['0 次'] * 3)
+            expect(gallery.locator('.personal-expression-counts')).to_be_in_viewport(ratio=.98)
+            assert not errors
         finally:
             browser.close()
 

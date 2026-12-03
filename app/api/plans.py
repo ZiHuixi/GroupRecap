@@ -1,12 +1,16 @@
 """Plan resource; reads preserve saved configuration and named outputs."""
+from stat import S_ISREG
+
 from fastapi import APIRouter, Body, HTTPException, Request
 
 from .analysis import _load, _revision, _saved_plan
+from .system import _require_local_origin
 from ..compose.expand import plan_entries
 from ..compose.normalize import normalize_plan
 from ..compose.manifest import LayoutError
 from ..deliver import html as templates
-from ..infra import plan_store, report_versions
+from ..infra import analysis_store, plan_store, report_versions
+from ..infra.storage import storage_path
 
 router = APIRouter(prefix="/api/plans")
 
@@ -71,12 +75,14 @@ def save_plan(request: Request, analysis_id: str, body: dict = Body(...)):
     _load(request, analysis_id)
     if set(body) != {"plan"}:
         raise HTTPException(400, "请求必须只包含 plan")
-    _saved_plan(request, analysis_id)  # Protect files saved in a newer format.
     database = request.app.state.db
     if body["plan"] is None:
+        if report_versions.newer_plan(database.get_report_versions(analysis_id)):
+            raise HTTPException(409, "保存的版面需要更新版本的 GroupRecap，原文件已保留")
         plan_store.remove(request.app.state.paths.plans, analysis_id)
         database.save_plan_versions(analysis_id, None)
         return {"analysisId": analysis_id, "plan": None}
+    _saved_plan(request, analysis_id)  # Protect unreadable or newer saved plans from replacement.
     plan = _normalize(body["plan"])
     try:
         manifest = templates.installed_manifest(templates.template_dir(plan["theme"]))
@@ -89,3 +95,23 @@ def save_plan(request: Request, analysis_id: str, body: dict = Body(...)):
     except ValueError:
         raise HTTPException(400, "版面包含无效数据") from None
     return {"analysisId": analysis_id, "plan": plan}
+
+
+@router.delete('/{analysis_id}')
+def delete_plan(request: Request, analysis_id: str):
+    """Explicit storage deletion also works for legacy and unreadable plans."""
+    _require_local_origin(request)
+    state = request.app.state
+    with state.analysis_input_lock:
+        try:
+            file = analysis_store.analysis_path(state.paths.plans, analysis_id)
+            _, info = storage_path(state.paths.root, 'plans/' + file.name, missing_ok=True)
+            if info is not None and not S_ISREG(info.st_mode):
+                raise ValueError('版式路径无效')
+            removed = plan_store.remove(state.paths.plans, analysis_id)
+            state.db.save_plan_versions(analysis_id, None)
+        except ValueError as error:
+            raise HTTPException(400, '版式路径无效') from error
+        except OSError as error:
+            raise HTTPException(409, '无法删除版式，请关闭占用此文件的程序后重试') from error
+    return {'removed': removed}

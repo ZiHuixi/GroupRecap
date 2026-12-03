@@ -63,7 +63,7 @@ def options(value=None):
 
 def resolved_options(db, value):
     cfg = options(value)
-    if (value or {}).get("priceModel") or cfg["source"].startswith("LiteLLM:"):
+    if (value or {}).get("priceModel") or cfg["source"] not in ("", "custom"):
         cfg["rates"] = dict.fromkeys(RATE_KEYS)
     cfg["source"] = "custom"
     return cfg

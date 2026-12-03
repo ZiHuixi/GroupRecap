@@ -33,7 +33,7 @@ function toggle(event: Event) {
     <dl v-else-if="rows.length" class="storage-rows">
       <div v-for="row in rows" :key="row.key">
         <dt>{{ row.label }} <small v-if="row.shared" class="muted">共用</small></dt>
-        <dd class="num">{{ bytes(row.bytes) }}</dd>
+        <dd><span class="num">{{ bytes(row.bytes) }}</span><slot name="action" :row="row" :refresh="refresh" /></dd>
       </div>
     </dl>
     <p v-else class="muted">暂无本机文件。</p>
@@ -47,5 +47,5 @@ function toggle(event: Event) {
 .task-storage p, .storage-rows { margin: 6px 0; }
 .storage-rows > div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
 .storage-rows small { display: inline; white-space: nowrap; }
-.storage-rows dd { margin: 0; white-space: nowrap; }
+.storage-rows dd { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin: 0; white-space: nowrap; }
 </style>

@@ -18,6 +18,11 @@ from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence
 
 DATABASE_FORMAT = 1
 
+STORAGE_RECORDS = {
+    'aiImageCache': 'ai_image_cache',
+    'aiUsage': 'ai_requests',
+}
+
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS ai_manual_packages (id TEXT PRIMARY KEY, report_id TEXT NOT NULL, template TEXT NOT NULL, value TEXT NOT NULL);
@@ -103,6 +108,28 @@ class Database:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA foreign_keys=ON")
+
+    def storage_usage(self):
+        with self.connect() as conn:
+            return {
+                'freeBytes': conn.execute('PRAGMA freelist_count').fetchone()[0]
+                * conn.execute('PRAGMA page_size').fetchone()[0],
+                'records': {key: conn.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]
+                            for key, table in STORAGE_RECORDS.items()},
+            }
+
+    def maintain_storage(self, action):
+        with self.connect() as conn:
+            if action in STORAGE_RECORDS:
+                table = STORAGE_RECORDS[action]
+                return conn.execute(f'DELETE FROM {table}').rowcount
+            if action != 'compact':
+                raise ValueError('未知的数据库维护操作')
+            conn.execute('VACUUM')
+            busy, _, _ = conn.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()
+            if busy:
+                raise sqlite3.OperationalError('database checkpoint busy')
+            return 0
 
     @staticmethod
     def _check_format(conn):
@@ -422,6 +449,10 @@ class Database:
             yield conn.execute('SELECT analysis_id, created_at, value FROM analysis_summaries '
                                'ORDER BY created_at DESC, analysis_id DESC')
 
+    def has_analysis_summary(self, analysis_id):
+        with self.connect() as conn:
+            return conn.execute('SELECT 1 FROM analysis_summaries WHERE analysis_id=?', (analysis_id,)).fetchone() is not None
+
     def delete_analysis_summary(self, analysis_id):
         with self.connect() as conn:
             conn.execute('DELETE FROM analysis_summaries WHERE analysis_id=?', (analysis_id,))
@@ -463,6 +494,11 @@ class Database:
             return conn.execute('SELECT COUNT(*) FROM analysis_inputs WHERE upload_id=? AND analysis_id<>?',
                                 (upload_id, excluding)).fetchone()[0]
 
+    def analysis_input(self, analysis_id):
+        with self.connect() as conn:
+            row = conn.execute('SELECT upload_id FROM analysis_inputs WHERE analysis_id=?', (analysis_id,)).fetchone()
+        return row[0] if row else None
+
     def delete_report_metadata(self, analysis_id):
         with self.connect() as conn:
             conn.execute('BEGIN IMMEDIATE')
@@ -482,6 +518,11 @@ class Database:
     def delete_analysis_exports(self, analysis_id: str) -> None:
         with self.connect() as conn:
             conn.execute("DELETE FROM analysis_exports WHERE analysis_id=?", (analysis_id,))
+
+    def delete_export_records(self, export_ids) -> None:
+        with self.connect() as conn, conn:
+            conn.execute('BEGIN IMMEDIATE')
+            conn.executemany('DELETE FROM analysis_exports WHERE export_id=?', ((key,) for key in export_ids))
 
 
 _DB: Optional[Database] = None
