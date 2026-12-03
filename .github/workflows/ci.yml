@@ -3,8 +3,10 @@ name: tests
 on:
   push:
     branches: [main]
+    paths-ignore: ['README.md']
   pull_request:
     branches: [main]
+    paths-ignore: ['README.md']
   workflow_dispatch:
 
 concurrency:
@@ -14,16 +16,20 @@ concurrency:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: pwsh
+
 jobs:
   test:
-    name: py${{ matrix.python-version }} · ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    name: py${{ matrix.python-version }} · Windows
+    runs-on: windows-latest
+    # Windows runs the full suite; Python 3.11 also runs the browser matrix.
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.10", "3.11", "3.12"]
-        os: [ubuntu-latest, windows-latest]
 
     env:
       # 用例里的中文断言信息走 stdout，Windows runner 默认 cp1252 会直接抛
@@ -45,6 +51,7 @@ jobs:
 
       - name: 安装依赖
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev,lint]"
 
@@ -53,27 +60,33 @@ jobs:
         run: python -m app.main --version
 
       - name: 运行单元测试
-        run: python -m pytest tests/ -q
+        run: python -m pytest tests/ -q --durations=10
 
       # 与运行时使用同一模板校验逻辑。
       - name: 校验主题
         run: python tools/check_theme.py
 
-      - name: Verify template editor copy in Chromium
-        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.11'
+      - name: 在 Chromium 中验证主题编辑器
+        if: matrix.python-version == '3.11'
+        env:
+          GROUPREPORT_TEST_BROWSER: "1"
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           python -m pip install playwright
-          python -m playwright install --with-deps chromium webkit
-          GROUPREPORT_TEST_BROWSER=1 python -m pytest tests/test_toolkit_browser.py tests/test_shared_assets.py -q
-          for manifest in templates/[!_.]*/manifest.json; do
-            for layout in defaultPlan personalPlan; do
-              if python -c 'import json,sys; sys.exit(not json.load(open(sys.argv[1], encoding="utf-8")).get(sys.argv[2]))' "$manifest" "$layout"; then
-                scope=group
-                if [ "$layout" = personalPlan ]; then scope=person; fi
-                python tools/theme.py verify "$(basename "${manifest%/manifest.json}")" --editor --scope "$scope" --out "tools/out/$(basename "${manifest%/manifest.json}")-$scope-verification.json"
-              fi
-            done
-          done
+          python -m playwright install chromium
+          python -m pytest tests/test_toolkit_browser.py tests/test_shared_assets.py -q
+          foreach ($theme in Get-ChildItem -LiteralPath templates -Directory) {
+            if ($theme.Name -match '^[_.]') { continue }
+            $manifestPath = Join-Path $theme.FullName 'manifest.json'
+            if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { continue }
+            $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding utf8 | ConvertFrom-Json
+            if ($manifest.defaultPlan) {
+              python tools/theme.py verify $theme.Name --editor --scope group --out "tools/out/$($theme.Name)-group-verification.json"
+            }
+            if ($manifest.personalPlan) {
+              python tools/theme.py verify $theme.Name --editor --scope person --out "tools/out/$($theme.Name)-person-verification.json"
+            }
+          }
 
       - name: Ruff 致命规则检查
         run: python -m ruff check app/ --output-format=concise
@@ -81,8 +94,8 @@ jobs:
   # 前端独立验证类型、正式构建与版面操作。
   web:
     name: web · build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: windows-latest
+    timeout-minutes: 20
 
     steps:
       - name: 检出代码
@@ -112,19 +125,16 @@ jobs:
 
       - name: 运行编辑器、报告交互与站点导出检查
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           python -m pip install -e '.[dev]' playwright
-          python -m playwright install --with-deps chromium
+          python -m playwright install chromium webkit
           python tools/check_preview_motion.py
           python tools/check_standard_interactions.py
           python tools/check_recap_polish.py
           python tools/check_site.py
 
-      - name: 安装 WebKit 浏览器
-        if: runner.os == 'Linux'
-        run: python -m playwright install --with-deps webkit
-
-      - name: 跨设备主题检查
-        if: runner.os == 'Linux'
+      - name: 在 WebKit 中验证标准主题
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           python tools/theme.py verify standard --scope group --engine webkit
           python tools/theme.py verify standard --scope person --engine webkit
