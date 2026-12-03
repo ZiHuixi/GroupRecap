@@ -9,11 +9,12 @@ from math import ceil, isfinite
 import re
 from statistics import median
 import threading
+import time
 import uuid
 
 from . import ai_images, ai_run, ai_cost, ai_budget
 from .ai_cost import now
-from .ai import DEFAULT_BASE_URL, DEFAULT_MODEL, validate_config
+from .ai import DEFAULT_BASE_URL, DEFAULT_MODEL, copy_transport, validate_config
 from .ai_content import cleaner
 from ..infra.log import get
 
@@ -53,6 +54,7 @@ class Jobs:
         self.db, self.paths = db, paths
         self.lock = threading.RLock()
         self.active = {}
+        self.copy_progress = {}
         self.closed = False
         for job in db.list_ai_jobs():
             if job['status'] in ('running', 'pausing'):
@@ -84,6 +86,9 @@ class Jobs:
                    'only_missing': body.get('only_missing', True), 'owners': owners, 'images': image_summary,
                    'resources': resources, 'error': '', 'warnings': [], 'revision': 0,
                    'initialBudget': snapshot}
+            job['config'].update(copy_transport(body))
+            if 'image_tier' in body:
+                job['config']['image_tier'] = body['image_tier']
             if profile_id is not None:
                 job['config']['profile_id'] = profile_id
             units = []
@@ -143,6 +148,10 @@ class Jobs:
                 job['config']['concurrency'] = concurrency
             if cost_options is not None:
                 job['config']['cost_options'] = cost_options
+            for field in ('stream', 'read_timeout'):
+                if field in connection:
+                    job['config'].update(copy_transport({**job['config'], **connection}))
+                    break
             changed_units = []
             if redo is not None:
                 if not reviewing or approve_images or skip_images:
@@ -206,7 +215,14 @@ class Jobs:
             return {}
         tasks = deepcopy(unit['tasks'])
         ai_images.hydrate(tasks, job['resources'], self.db, job.get('imageReviews'))
-        return ai_run.execute(self.db, tasks, config, key)
+        def progress(stage, text):
+            with self.lock:
+                current = self.copy_progress[(job['id'], unit['id'])]
+                if current['signal'] != 'output' or stage == 'output':
+                    current['signal'] = stage
+                current['last'] = time.monotonic()
+                current['tail'] = (current['tail'] + text)[-240:]
+        return ai_run.execute(self.db, tasks, config, key, progress=progress)
 
     def _run(self, job_id, key, event):
         job = self.db.get_ai_job(job_id)
@@ -241,6 +257,9 @@ class Jobs:
                                 unit = pending.pop(0)
                                 unit['status'] = 'running'
                                 self.db.save_ai_unit(job_id, unit)
+                                if kind == 'copy':
+                                    self.copy_progress[job_id, unit['id']] = {
+                                        'start': time.monotonic(), 'last': None, 'signal': 'waiting', 'tail': ''}
                                 running[pool.submit(self._execute, job, unit, key)] = unit
                         if not running:
                             break
@@ -267,6 +286,7 @@ class Jobs:
                                         job['config']['concurrency'] = limit
                                         job['error'] += '\n已降低并发；不会自动重试，点击继续后才重试失败批次。'
                             with self.lock:
+                                self.copy_progress.pop((job_id, unit['id']), None)
                                 job['revision'] += 1
                                 unit['revision'] = job['revision']
                                 job['status'] = 'pausing' if event.is_set() else 'running'
@@ -356,6 +376,18 @@ class Jobs:
                 eta = remaining_time(units, self.db.ai_job_request_durations(job_id), job['config'].get('concurrency', 3))
             copy_units = [u for u in units if u['kind'] == 'copy']
             completed = [u for u in copy_units if u['status'] == 'success']
+            reviewing = job['status'] == 'paused' and needs_image_review(job, units)
+            image_phase = reviewing or any(u['kind'] == 'image' and u['status'] not in ('success', 'skipped') for u in units)
+            now_mono = time.monotonic()
+            batches = []
+            for number, unit in enumerate(copy_units, 1):
+                row = {'number': number, 'status': unit['status'], 'slots': unit['slots']}
+                progress = self.copy_progress.get((job_id, unit['id']))
+                if progress:
+                    row.update(signal=progress['signal'], elapsedSeconds=int(now_mono-progress['start']),
+                               idleSeconds=int(now_mono-progress['last']) if progress['last'] is not None else None,
+                               preview=progress['tail'])
+                batches.append(row)
             rows = []
             for unit in self.db.ai_finished_units(job_id, after):
                 tasks = {t['id']: t for t in unit['tasks']}
@@ -370,7 +402,7 @@ class Jobs:
                 'activeRequests': sum(u['status'] == 'running' for u in units),
                 'failedRequests': sum(u['status'] in ('failed', 'uncertain') for u in units),
                 'imageCompleted': sum(u['kind'] == 'image' and u['status'] == 'success' for u in units),
-                'needsImageReview': job['status'] == 'paused' and needs_image_review(job, units),
+                'needsImageReview': reviewing, 'phase': 'image' if image_phase else 'copy', 'copyBatches': batches,
                 'warnings': job.get('warnings', []), 'failedImages': sum(u['kind'] == 'image' and u['status'] in ('failed', 'uncertain') for u in units),
                 'copies': rows, 'uncertain': any(u['status'] == 'uncertain' for u in units),
                 'initialBudget': job.get('initialBudget'), 'budget': job.get('budget'), 'eta': eta}

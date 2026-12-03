@@ -31,9 +31,53 @@ IMAGE_PROMPTS = {
     ),
 }
 
+IMAGE_TIERS = {'compact': 1, 'balanced': 3, 'extended': 5}
+
+
+def prioritize(tasks, by_key, tier):
+    """Choose evidence per slot, then prioritize first-place coverage across owners."""
+    first_by_owner = {}
+    extra_by_owner = {}
+    group_first, group_extra = [], []
+    missing = set()
+    group_limit = IMAGE_TIERS[tier]
+    for task in tasks:
+        owner = task.get('member', '')
+        ranked = sorted(task.get('_imageKeys', ()), key=lambda key: task.get('_imageUsage', {}).get(key, {}).get('position') or 99)
+        if not ranked:
+            continue
+        available = [key for key in ranked if key in by_key]
+        compare = tier == 'extended' and any(word in task.get('slot', {}).get('purpose', '') for word in ('对比', '比较'))
+        limit = (2 if compare else 1) if owner else group_limit
+        selected = available[:limit]
+        missing.update(set(ranked[:limit]) - by_key.keys())
+        task['_imageKeys'] = selected
+        if not selected:
+            if owner:
+                first_by_owner.setdefault(owner, None)
+            continue
+        ids = [by_key[key]['cacheId'] for key in selected]
+        if owner:
+            first = first_by_owner.get(owner) or ids[0]
+            first_by_owner[owner] = first
+            if compare:
+                extra = next((identity for identity in ids if identity != first), None)
+                if extra:
+                    extra_by_owner.setdefault(owner, extra)
+            allowed = {first, extra_by_owner.get(owner)} if compare else {first}
+            task['_imageKeys'] = [key for key in selected if by_key[key]['cacheId'] in allowed]
+        else:
+            group_first.append(ids[0])
+            group_extra.extend(ids[1:])
+    coverage = Counter(identity for identity in first_by_owner.values() if identity)
+    personal_first = sorted(coverage, key=coverage.get, reverse=True)
+    order = list(dict.fromkeys([*group_first, *personal_first, *group_extra, *extra_by_owner.values()]))
+    return order, first_by_owner, missing
+
 
 def plan(paths, snapshot, batches, config, db):
-    keys = list(dict.fromkeys(k for batch in batches for t in batch for k in t.get('_imageKeys', [])))
+    tasks = [task for batch in batches for task in batch]
+    keys = list(dict.fromkeys(k for task in tasks for k in task.get('_imageKeys', [])))
     saved = store.state(paths, snapshot['analysisId'])['assets']
     resources, missing = [], 0
     limit = config.get('image_limit', 20)
@@ -54,6 +98,23 @@ def plan(paths, snapshot, batches, config, db):
                                              config.get('model') or DEFAULT_MODEL, VERSION]).encode()).hexdigest()
         resources.append({'key': key, 'cacheId': identity, 'resourceId': resource, 'version': VERSION,
                           'inputId': snapshot['provenance'].get('uploadId', snapshot['analysisId'])})
+    tier = config.get('image_tier')
+    if tier is not None:
+        if not isinstance(tier, str) or tier not in IMAGE_TIERS:
+            raise ValueError('识图档位无效')
+        by_key = {r['key']: r for r in resources}
+        order, owners, unavailable = prioritize(tasks, by_key, tier)
+        cached = db.get_ai_images(order)
+        uncached = [identity for identity in order if identity not in cached]
+        allowed = set(cached).union(uncached[:limit])
+        needed = {key for task in tasks for key in task.get('_imageKeys', [])}
+        priority = {identity: index for index, identity in enumerate(order)}
+        chosen = sorted((r for r in resources if r['key'] in needed and r['cacheId'] in allowed),
+                        key=lambda r: (r['cacheId'] not in cached, priority[r['cacheId']]))
+        return chosen, {'referenced': len(order) + len(unavailable), 'missing': len(unavailable),
+                        'cached': len(cached), 'new': min(len(uncached), limit), 'omitted': max(0, len(uncached)-limit),
+                        'limit': limit, 'tier': tier, 'personalCandidates': len(owners),
+                        'personalCovered': sum(identity in allowed for identity in owners.values())}
     # Select the most broadly reused local pictures first, retaining explicit
     # budget/omission counts. Cached pictures don't consume the new-call limit.
     usage = Counter(k for batch in batches for task in batch for k in set(task.get('_imageKeys', [])))

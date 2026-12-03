@@ -68,7 +68,7 @@ def evidence(payload, ref, clean):
             result['excerpt'] = clean(payload['label'])
     if ref.startswith(('pack.top::', 'media.hotImage::')):
         rows = payload.get('top', []) or [payload]
-        for row in rows[:3]:
+        for row in rows[:5]:
             key = row.get('md5') or row.get('key') if isinstance(row, dict) else None
             if isinstance(key, str) and re.fullmatch(r'[a-fA-F0-9]{32}', key):
                 images.append(key.lower())

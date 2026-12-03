@@ -5,7 +5,7 @@ from PIL import Image
 from .ai_batch import contexts, task_groups, excluded
 from .analysis import _load
 from ..deliver import ai_images, ai_cost
-from ..deliver.ai import validate_config, request_messages
+from ..deliver.ai import copy_transport, validate_config, request_messages
 from ..deliver.ai_packing import prepare
 
 router = APIRouter(prefix='/api/ai')
@@ -13,6 +13,7 @@ router = APIRouter(prefix='/api/ai')
 
 def prepared(request, body):
     validate_config(body.get('base_url', ''), body.get('model', ''))
+    copy_transport(body)
     for field in ('content_mode', 'analyze_images', 'review_images'):
         if type(body.get(field, False)) is not bool:
             raise ValueError('内容选项无效')

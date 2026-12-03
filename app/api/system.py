@@ -452,7 +452,7 @@ def ai_test_connection(request: Request, body: dict):
 @router.post("/ai/modules")
 def ai_modules(request: Request, body: dict):
     """Blocking provider work runs in FastAPI's thread pool, never its event loop."""
-    from ..deliver.ai import validate_config, generation_tasks, BATCH_SIZE
+    from ..deliver.ai import copy_transport, validate_config, generation_tasks, BATCH_SIZE
     key = request.headers.get("X-API-Key", "").strip()
     if not key:
         raise _bad("请先在设置里填写 API Key")
@@ -461,6 +461,7 @@ def ai_modules(request: Request, body: dict):
         raise _bad("请指定本批要生成的文案槽位")
     try:
         validate_config(body.get("base_url", ""), body.get("model", ""))
+        copy_transport(body)
         if 'run_id' in body:
             from uuid import UUID
             if not isinstance(body['run_id'], str) or len(body['run_id']) != 36:

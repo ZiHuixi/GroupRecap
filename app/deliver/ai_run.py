@@ -8,7 +8,8 @@ from ..infra.log import get
 _LOG = get('ai')
 
 
-def execute(db, tasks, config, key):
+def execute(db, tasks, config, key, progress=None):
+    transport = ai.copy_transport(config)
     model = config.get('model') or ai.DEFAULT_MODEL
     cfg = cost.resolved_options(db, config.get('cost_options'))
     prediction = cost.estimate_batches([tasks], cfg, model, cost.matching_history(db, model, config.get('base_url', '')))
@@ -36,7 +37,9 @@ def execute(db, tasks, config, key):
         record['cost'] = cost.charge(record['usage'], cfg)
         db.save_ai_request(record)
     try:
-        result = ai.compose_module_copies(tasks, api_key=key, model=model, base_url=config.get('base_url', ''), usage_callback=capture)
+        transport_options = {'stream': True, 'progress': progress} if transport['stream'] else {}
+        result = ai.compose_module_copies(tasks, api_key=key, model=model, base_url=config.get('base_url', ''),
+                                          timeout=transport['read_timeout'], usage_callback=capture, **transport_options)
         notices = getattr(result, 'notices', [])
         issues = {notice['id']: notice for notice in notices}
         for row in record['results']:
