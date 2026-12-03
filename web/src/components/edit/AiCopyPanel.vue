@@ -217,9 +217,9 @@ onBeforeUnmount(() => { stopped.value = true; loadRevision++; estimateRevision++
             <small>{{estimate.batches[0]?.method || '未选择文案'}} · {{estimate.historySamples}} 次相似请求校准 · 缓存字段覆盖 {{(estimate.cacheCoverage*100).toFixed(0)}}%</small>
             <small>正文、推理与缓存分别估计；样本不足时范围较宽。区间不是扣费上限。</small>
           </template>
-          <AiUsage :report-id="context.report_id" :revision="usageRevision"/>
         </details>
           </section>
+          <AiUsage class="copy-usage" :report-id="context.report_id" :revision="usageRevision"/>
           <AiCopyManual v-if="externalSingle" :key="editorMember" :context="context" :connection="profile" :selection="manualSelection" :disabled="busy||applying||loading" expanded @imported="importManual"/>
           <p v-if="!loading && !tasks.length">当前版式没有可生成文案的位置。</p>
           <article v-for="task in tasks" :key="task.id" class="copy-card">
@@ -243,7 +243,7 @@ onBeforeUnmount(() => { stopped.value = true; loadRevision++; estimateRevision++
 .copy-profile label { color: var(--muted); }
 .copy-profile select { width: auto; min-height: var(--control-compact); max-width: min(320px, 100%); padding-block: 4px; }
 .copy-mode button { font-size: var(--text-sm); }
-.cost-preview{padding:12px 24px;font-size:12px;line-height:1.7;max-height:270px;overflow:auto;flex-shrink:0;background:var(--bg-soft,var(--bg))}.cost-preview-heading{display:flex;justify-content:space-between;gap:12px}.cost-preview p{margin:5px 0}.cost-preview small{display:block;color:var(--muted)}.cost-numbers{display:flex;flex-wrap:wrap;gap:8px 20px}.cost-numbers b{font-variant-numeric:tabular-nums}.cost-preview .usage-box{margin-top:10px}
+.cost-preview{padding:12px 24px;font-size:12px;line-height:1.7;max-height:270px;overflow:auto;flex-shrink:0;background:var(--bg-soft,var(--bg))}.cost-preview-heading{display:flex;justify-content:space-between;gap:12px}.cost-preview p{margin:5px 0}.cost-preview small{display:block;color:var(--muted)}.cost-numbers{display:flex;flex-wrap:wrap;gap:8px 20px}.cost-numbers b{font-variant-numeric:tabular-nums}
 .copy-workspace{width:min(100%,1120px);min-height:0;margin-inline:auto;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius)}.copy-heading,.copy-footer{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 24px;border-bottom:1px solid var(--border)}.copy-heading h1{margin:0;font-size:var(--text-section)}.copy-heading small,.copy-footer span{color:var(--muted);font-size:12px}.copy-intro{padding:8px 24px;font-size:13px;line-height:1.7;color:var(--muted)}.copy-intro p{margin:6px 0}.copy-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 24px;border-block:1px solid var(--border)}.copy-tools span{font-size:12px}.copy-list>:deep(.manual-copy){flex:none}.copy-list{flex:1;min-height:0;overflow:auto;padding:16px 24px;display:flex;flex-direction:column;gap:14px}.copy-card{border:1px solid var(--border);border-radius:10px;padding:16px;background:var(--bg-soft,var(--bg))}.copy-select{display:flex;align-items:center;gap:10px}.copy-select strong{font-size:14px;flex:1}.copy-select small{font-size:11px;color:var(--muted)}.copy-requirement{font-size:12px;line-height:1.65;color:var(--muted);margin:10px 0}.copy-card textarea{width:100%;resize:vertical;min-height:80px;font:inherit;font-size:14px;line-height:1.8}.copy-meta{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted)}details{font-size:12px;color:var(--muted)}summary{cursor:pointer}pre{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:var(--panel-2);border-radius:6px}.copy-notice{padding:5px 24px;margin:5px 0;font-size:13px}.copy-quality{font-size:12px;color:#8a6828;line-height:1.7;margin:8px 0}.copy-error{color:#df5b58;white-space:pre-line;overflow-wrap:anywhere}.copy-footer{border-top:1px solid var(--border);border-bottom:0}
 .copy-options { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 12px; }
 .copy-intro, .cost-preview { margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); }
@@ -253,6 +253,7 @@ onBeforeUnmount(() => { stopped.value = true; loadRevision++; estimateRevision++
 .copy-workspace { overflow: hidden; align-self: stretch; width: min(100%, 1220px); box-shadow: 0 10px 28px #23274511; }
 .copy-heading { padding-block: 13px; }
 .copy-list { background: var(--panel-2); }
-.copy-card, .copy-intro, .cost-preview { background: var(--panel); }
+.copy-card, .copy-intro, .cost-preview, .copy-usage { background: var(--panel); }
+.copy-usage { flex: none; }
 @media (max-width: 720px) { .copy-options { grid-template-columns: 1fr; } }
 </style>
