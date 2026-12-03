@@ -18,6 +18,12 @@ export interface AiProfile extends AiConnection {
 export const DEFAULT_COPY_READ_TIMEOUT = 180
 export const IMAGE_TIERS = { compact: '精简', balanced: '均衡', extended: '扩展' } as const
 export type ImageTier = keyof typeof IMAGE_TIERS
+export const IMAGE_TIER_DESCRIPTIONS: Record<ImageTier, string> = {
+  compact: '群聊只取榜首，入选成员各取榜首。',
+  balanced: '先覆盖群聊和入选成员的榜首，再补群聊图至前三。',
+  extended: '先覆盖群聊和入选成员的榜首，再补群聊图至前五。需要对比的个人文案可多用一张。',
+}
+export const IMAGE_TIER_NOTE = '按待生成文案需要选图。同一张图可供多份文案使用，已有识图结果可直接复用，新增识图受张数上限约束。'
 const transport = (config: AiProfile) => ({ stream: config.streamCopy, read_timeout: config.copyReadTimeout })
 
 export function fetchAiModels(config: Pick<AiProfile, 'aiBaseUrl' | 'apiKey'>) {

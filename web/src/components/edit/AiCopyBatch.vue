@@ -3,7 +3,7 @@ import {computed,onBeforeUnmount,onMounted,ref,watch} from 'vue'
 import {fetchCopyMembers,fetchCopySlots,estimateBatchCopies,moneyRange,startCopyJob,latestCopyJob,fetchCopyJob,pauseCopyJob,resumeCopyJob,previewBatchCopies,
   type AiProfile,type CopyContext,type CopyMember,type CopyResult,type CostEstimate,type CopyJob,type BatchPreview} from '../../api/ai'
 import {aiProfileLabel,imageTier,savedCopyJobProfile,settings} from '../../store'
-import {IMAGE_TIERS,type CopyBatchProgress,type ImageTier} from '../../api/ai'
+import {IMAGE_TIERS,IMAGE_TIER_DESCRIPTIONS,IMAGE_TIER_NOTE,type CopyBatchProgress,type ImageTier} from '../../api/ai'
 import AiUsage from './AiUsage.vue'
 import AiCopyManual from './AiCopyManual.vue'
 import AiJobBudget from './AiJobBudget.vue'
@@ -126,6 +126,7 @@ const ownerStatus = (pid: string) => {
 const primaryError = computed(() => (error.value || job.value?.error || '').split('\n')[0])
 const errorDetail = computed(() => (error.value || job.value?.error || '').split('\n').slice(1).join('\n'))
 const costInterval = computed(() => estimate.value?.range.low == null ? estimate.value?.textRange : estimate.value?.range)
+const estimatedImageStage = computed(() => !!(estimate.value?.images?.new || estimate.value?.images?.cached))
 const selection=()=>({members:selectedMembers.value.map(m=>m.pid),include_group:includeGroup.value,only_missing:onlyMissing.value,completed:completed.value,
   content_mode:contentMode.value,analyze_images:contentMode.value&&analyzeImages.value,image_limit:Number(imageLimit.value),image_tier:selectedImageTier.value,batch_members:Number(batchMembers.value),concurrency:Number(concurrency.value)})
 const manualSelection=computed(selection)
@@ -276,7 +277,7 @@ function receive(result:CopyJob,initial=false){
   if(previous!==result.status||previousRevision!==result.revision) usageRevision.value++
   if(previous!==result.status) scheduleEstimate()
   const progressStage = result.phase === 'image' ? 'images' : 'run'
-  if (initial || (['images','run'].includes(stage.value) && (changedJob || previousPhase !== result.phase))) showStage(progressStage)
+  if (initial || submitting.value || (['images','run'].includes(stage.value) && (changedJob || previousPhase !== result.phase))) showStage(progressStage)
   if (result.needsImageReview && stage.value === 'images') imageResultsOpen.value = true
 }
 function pollSoon() {
@@ -307,13 +308,15 @@ async function showPreview(index = 0) {
 }
 async function generate(skipImages=false){const config = props.profile
   if(!config||!canGenerate.value||(skipImages&&!canResume.value))return
+  const current = canResume.value ? job.value : null
+  const requested = selection()
   submitting.value=true;error.value='';message.value='';estimateRevision++;clearTimeout(estimateTimer);estimating.value=false
-  showStage(job.value?.needsImageReview ? 'run' : identifyingImages.value ? 'images' : 'run')
+  if (current) showStage(current.phase === 'image' ? 'images' : 'run')
+  else if (estimate.value || !requested.analyze_images) showStage(estimatedImageStage.value ? 'images' : 'run')
   try {
-    const current = job.value
-    const result = current && canResume.value
+    const result = current
       ? await resumeCopyJob(current.id, config, Number(concurrency.value), {skip_images: skipImages, approve_images: current.needsImageReview})
-      : await startCopyJob(props.context, config, selection())
+      : await startCopyJob(props.context, config, requested)
     if (alive) { receive(result); pollSoon() }
   } catch (cause) {
     if (alive) error.value = cause instanceof Error ? cause.message : String(cause)
@@ -385,7 +388,7 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
     <nav v-if="!external" class="batch-stages" aria-label="批量文案流程">
       <button v-for="step in stages" :key="step.id" type="button" class="stage-button"
         :aria-current="stage === step.id ? 'step' : undefined"
-        :disabled="applying || imageReviewBusy || (step.id === 'run' && (!job || identifyingImages) && stage !== 'run') || (step.id === 'images' && !job?.images.referenced) || (step.id === 'review' && !completeDrafts.length)"
+        :disabled="submitting || applying || imageReviewBusy || (step.id === 'run' && (!job || identifyingImages) && stage !== 'run') || (step.id === 'images' && !job?.images.referenced) || (step.id === 'review' && !completeDrafts.length)"
         @click="showStage(step.id)">
         <span class="stage-icon"><WorkspaceIcon :name="step.icon" :size="17" /></span>
         <strong>{{ step.label }}</strong>
@@ -447,7 +450,6 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
               <p v-if="!loading && !filteredMembers.length" class="batch-empty">{{ query.trim() ? '没有匹配的成员。' : '没有可选成员。' }}</p>
             </div>
           </section>
-          <AiUsage v-if="!external && !job && canEstimate" :report-id="context.report_id" :revision="usageRevision" />
         </div>
         <div class="batch-stack batch-setup-side">
           <aside v-if="!external" class="batch-summary batch-card" aria-labelledby="batch-summary-heading">
@@ -495,11 +497,17 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
                 <span><strong>使用已获取的图片和表情包</strong><small>确认识图结果后生成文案</small></span>
               </label>
             </div>
-            <label v-if="contentMode && analyzeImages" class="batch-number">识图档位
-              <select v-model="selectedImageTier" aria-label="识图档位" :disabled="busy || applying">
-                <option v-for="(label,tier) in IMAGE_TIERS" :key="tier" :value="tier">{{ label }}</option>
-              </select>
-            </label>
+            <div v-if="contentMode && analyzeImages" class="image-tier">
+              <label class="batch-number">识图档位
+                <select v-model="selectedImageTier" aria-describedby="batch-image-tier-help" :disabled="busy || applying">
+                  <option v-for="(label,tier) in IMAGE_TIERS" :key="tier" :value="tier">{{ label }}</option>
+                </select>
+              </label>
+              <div id="batch-image-tier-help" class="image-tier-help muted tiny">
+                <p v-for="(label,tier) in IMAGE_TIERS" :key="tier"><strong>{{ label }}</strong> {{ IMAGE_TIER_DESCRIPTIONS[tier] }}</p>
+                <p>{{ IMAGE_TIER_NOTE }}</p>
+              </div>
+            </div>
             <p v-if="estimate?.images?.tier" class="muted tiny">入选成员首选图片预计覆盖 {{ estimate.images.personalCovered }} / {{ estimate.images.personalCandidates }} 人<span v-if="estimate.images.omitted"> · {{ estimate.images.omitted }} 张超出费用上限</span></p>
             <p v-if="contentMode" class="desk-note privacy-hint"><WorkspaceIcon name="info" :size="16" />发送前会过滤昵称、账号、链接和提及。原文节选仍可能含有可识别的信息。</p>
             <p v-else class="muted tiny">当前仅发送统计数据。</p>
@@ -611,10 +619,7 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
           </template>
           <p v-else class="muted">{{ submitting ? '正在整理批次并提交生成任务。' : '返回准备生成，确认设置后再试。' }}</p>
         </section>
-        <div v-if="job" class="batch-stack run-cost">
-          <AiJobBudget :job="job" />
-          <AiUsage :report-id="context.report_id" :revision="usageRevision" />
-        </div>
+        <AiJobBudget v-if="job && !submitting" class="run-budget" :job="job" />
       </div>
 
       <section v-if="!external && stage === 'review'" class="batch-review" aria-labelledby="batch-review-heading">
@@ -664,11 +669,13 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
           </article>
         </div>
       </section>
+      <AiUsage v-if="job || canEstimate" v-show="!external" class="batch-usage" :report-id="context.report_id" :revision="usageRevision" />
     </div>
 
     <footer v-if="!external" class="batch-footer">
       <p v-if="stage === 'setup'" class="muted">
-        <template v-if="busy">任务正在运行，可随时查看进度。</template>
+        <template v-if="submitting">正在整理批次并提交任务。</template>
+        <template v-else-if="busy">任务正在运行，可随时查看进度。</template>
         <template v-else-if="estimate">{{ estimate.slots }} 处待生成 · {{ estimate.requests }} 批</template>
         <template v-else-if="!ready">配置 AI 接口后可直接生成。</template>
         <template v-else>{{ selected.length }} 位成员{{ includeGroup ? ' · 包含群聊' : '' }}</template>
@@ -686,7 +693,8 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
       </div>
 
       <div v-if="stage === 'setup'" class="batch-actions footer-actions">
-        <button v-if="busy && job" class="btn btn-primary" @click="showStage(identifyingImages ? 'images' : 'run')">查看任务进度</button>
+        <button v-if="submitting" class="btn btn-primary" disabled>正在提交…</button>
+        <button v-else-if="busy && job" class="btn btn-primary" @click="showStage(identifyingImages ? 'images' : 'run')">查看任务进度</button>
         <button v-else-if="ready" class="btn btn-primary" :disabled="!canGenerate" @click="generate()">
           {{ canResume && job?.needsImageReview ? '确认识图并生成文案' : canResume ? '继续生成剩余' : estimate?.images?.new ? '开始识图' : estimate?.images?.cached ? '检查识图缓存' : '开始生成文案' }}
         </button>
@@ -694,10 +702,10 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
       </div>
       <div v-else-if="stage === 'run' || stage === 'images'" class="batch-actions footer-actions">
         <button v-if="completeDrafts.length && job?.status !== 'completed'" class="btn" @click="showStage('review')">检查已有草稿</button>
-        <button v-if="busy && job" class="btn" :disabled="pausing || submitting || job.status === 'pausing'" @click="pause">
+        <button v-if="submitting" class="btn btn-primary" disabled>正在提交…</button>
+        <button v-else-if="busy && job" class="btn" :disabled="pausing || job.status === 'pausing'" @click="pause">
           {{ pausing || job.status === 'pausing' ? '在途完成后暂停' : '暂停后续生成' }}
         </button>
-        <button v-else-if="submitting" class="btn btn-primary" disabled>正在提交…</button>
         <template v-else-if="job?.status === 'paused' && canResume && ready">
           <button v-if="job.failedImages" class="btn" :disabled="!canGenerate" @click="generate(true)">{{ job.config.review_images ? '跳过失败图片' : '跳过剩余识图，继续文案' }}</button>
           <button class="btn btn-primary" :disabled="!canGenerate" @click="generate()">{{ job.needsImageReview ? '确认识图并生成文案' : '继续生成剩余' }}</button>
@@ -753,6 +761,7 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
 .batch-setup, .batch-run, .batch-review { display: grid; gap: 16px; align-items: start; }
 .batch-setup { grid-template-columns: minmax(0, 1.85fr) minmax(275px, 1fr); }
 .batch-run { grid-template-columns: minmax(0, 1.55fr) minmax(268px, 1fr); }
+.batch-run > .batch-progress:only-child { grid-column: 1 / -1; }
 .batch-review { grid-template-columns: minmax(175px, .63fr) minmax(0, 2.37fr); }
 .batch-stack, .review-drafts { display: grid; gap: 14px; min-width: 0; }
 .batch-card {
@@ -792,6 +801,8 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
 .batch-number { gap: 6px; white-space: nowrap; font-size: var(--text-sm); }
 .batch-number input, .batch-number select { min-height: var(--control-compact); padding: 4px 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); }
 .batch-number input { width: 60px; }
+.image-tier, .image-tier-help { display: grid; gap: 6px; }
+.image-tier-help strong { color: var(--fg); margin-inline-end: 4px; }
 .member-search { position: relative; color: var(--muted); }
 .member-search svg { position: absolute; inset-inline-start: 11px; top: 50%; transform: translateY(-50%); pointer-events: none; }
 .member-search .input { padding-inline-start: 36px; color: var(--fg); }
@@ -829,8 +840,9 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
 .batch-thumbnails { display: flex; gap: 8px; overflow: auto; }
 .batch-thumbnails figure { margin: 0; flex: none; font-size: var(--text-xs); }
 .batch-thumbnails img { width: 84px; height: 84px; object-fit: contain; border-radius: var(--radius-sm); background: var(--bg-soft); }
-.batch-stack > :deep(.manual-copy), .run-cost > :deep(.job-budget) { margin: 0; }
-.batch-stack > :deep(.usage-box) { background: var(--panel); }
+.batch-stack > :deep(.manual-copy) { margin: 0; }
+.run-budget { min-width: 0; }
+.batch-usage { margin-top: 16px; background: var(--panel); }
 .batch-summary { gap: 8px; padding: 14px; border-top: 3px solid var(--accent); }
 .batch-setup-side .scope-switches { grid-template-columns: 1fr; }
 .batch-content .batch-section-head { align-items: baseline; }

@@ -3,7 +3,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { aiProfileLabel, newAiProfile, settings, saveLocalSettings, type Settings } from '../store'
-import { IMAGE_TIERS } from '../api/ai'
+import { IMAGE_TIERS, IMAGE_TIER_DESCRIPTIONS, IMAGE_TIER_NOTE } from '../api/ai'
 import { fetchStorage } from '../api/settings'
 import { fetchAiModels, testAiConnection } from '../api/ai'
 import { fetchAnalyses, fetchAnalysisStorage } from '../api/analysis'
@@ -250,10 +250,10 @@ async function save() {
             <article class="desk-card">
               <div class="field">
                 <label for="ai-image-tier">默认识图档位</label>
-                <select id="ai-image-tier" v-model="draft.aiImageTier" class="input">
+                <select id="ai-image-tier" v-model="draft.aiImageTier" class="input" aria-describedby="ai-image-tier-description">
                   <option v-for="(label,tier) in IMAGE_TIERS" :key="tier" :value="tier">{{ label }}</option>
                 </select>
-                <p class="tiny muted">精简保群聊第一，均衡补到前三，扩展按文案需要取至前五。各档优先覆盖入选成员的第一名。</p>
+                <p id="ai-image-tier-description" class="tiny muted">{{ IMAGE_TIER_DESCRIPTIONS[draft.aiImageTier] }} {{ IMAGE_TIER_NOTE }}</p>
               </div>
             </article>
             <AiCostSettings v-if="editedProfile" :cost-options="editedProfile.costOptions" />
