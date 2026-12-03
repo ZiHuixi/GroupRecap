@@ -95,6 +95,18 @@ class AvatarCache:
         except ValueError:
             return None
 
+    def revision(self, urls):
+        stamps = []
+        for url in sorted({url for url in urls if REMOTE_AVATAR.fullmatch(url)}):
+            target = self._path(url)
+            for path in (target, target.with_suffix(f'.{POSTER_AVATAR_SIZE}.webp')):
+                try:
+                    info = path.stat()
+                except OSError:
+                    continue
+                stamps.append((path.name, info.st_mtime_ns, info.st_ctime_ns, info.st_size))
+        return stamps
+
     def fetch_poster(self, url, client):
         target = self._path(url).with_suffix(f'.{POSTER_AVATAR_SIZE}.webp')
         image = self._read(target, POSTER_AVATAR_MAX_BYTES)
