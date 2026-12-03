@@ -2,7 +2,7 @@
 
 ## 运行与验证
 
-需要 Python 3.10+、Node.js 22 和 npm。以下命令从仓库根目录运行。
+本项目目前仅支持 Windows。开发需要 Python 3.10+、Node.js 22 和 npm。以下命令从仓库根目录运行。
 
 ```powershell
 python -m pip install -e ".[dev,lint]"
