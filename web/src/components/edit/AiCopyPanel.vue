@@ -10,7 +10,9 @@ import AiCopyManual from './AiCopyManual.vue'
 
 const props = defineProps<{ context: CopyContext; nodeId?: string; members: {pid:string;name:string}[]; applyCopies:(rows:CopyResult[])=>Promise<void> }>()
 const emit = defineEmits<{ (event: 'close'): void }>()
-const mode=ref(props.nodeId?'single':'batch')
+const mode=ref<'batch'|'single'|'external'>(props.nodeId?'single':'batch')
+const externalScope = ref<'batch'|'single'>(props.nodeId ? 'single' : 'batch')
+const externalSingle = computed(() => mode.value === 'external' && externalScope.value === 'single')
 const batchBusy=ref(false),batchProfileLocked=ref(false),applying=ref(false)
 const profileId = ref(settings.defaultAiProfileId)
 const profile = computed(() => settings.aiProfiles.find(candidate => candidate.id === profileId.value))
@@ -31,6 +33,7 @@ const context = computed<CopyContext>(() => ({
   scope: editorMember.value ? 'person' : 'group',
   member: editorMember.value || undefined,
   content_mode: contentMode.value,
+  image_tier: settings.aiImageTier,
 }))
 const tasks = ref<CopyTask[]>([])
 const selected = ref<string[]>([])
@@ -54,7 +57,7 @@ let estimateTimer: ReturnType<typeof setTimeout> | undefined
 let estimateRevision = 0
 const chosen = computed(() => tasks.value.filter(task => task.eligible && selected.value.includes(task.id)))
 const manualSelection=computed(()=>({tasks:chosen.value.map(t=>t.id),content_mode:contentMode.value,analyze_images:contentMode.value,image_limit:20}))
-function importManual(rows:CopyResult[]){for(const row of rows){const task=tasks.value.find(t=>t.id===row.id&&t.fingerprint===row.fingerprint);if(task)edit(task,row.text)}message.value='已接收外部 AI 文案，请检查后采用。'}
+function importManual(rows:CopyResult[]){for(const row of rows){const task=tasks.value.find(t=>t.id===row.id&&t.fingerprint===row.fingerprint);if(task)edit(task,row.text)}message.value='已接收外部 AI 文案，请检查后采用。';mode.value='single'}
 const repetition = computed(() => copyRepetition(tasks.value.filter(t=>t.fresh||!!edited.value[t.id]).map(t=>({id:t.id,text:drafts.value[t.id]||''}))))
 const canEstimate = computed(() => settings.aiEnabled && !!profile.value?.aiModel.trim())
 const ready = computed(() => canEstimate.value && !!profile.value?.apiKey.trim())
@@ -133,7 +136,7 @@ function scheduleEstimate() {
     finally {if(revision===estimateRevision)estimating.value=false}
   },400)
 }
-watch([mode, context, onlyNode], () => { if (mode.value === 'single') void load() }, { immediate: true })
+watch([mode, externalSingle, context, onlyNode], () => { if (mode.value === 'single' || externalSingle.value) void load() }, { immediate: true })
 watch([() => profile.value?.aiBaseUrl, () => profile.value?.aiModel], () => {
   if (mode.value === 'single' && contentMode.value) void load(true)
 })
@@ -158,8 +161,9 @@ onBeforeUnmount(() => { stopped.value = true; loadRevision++; estimateRevision++
         </header>
         <div class="copy-toolbar">
           <nav class="copy-mode desk-segments" aria-label="文案工作">
-            <button type="button" :aria-pressed="mode==='batch'" :disabled="busy||batchBusy||applying" @click="mode='batch'">生成与检查</button>
+            <button type="button" :aria-pressed="mode==='batch'" :disabled="busy||batchBusy||applying" @click="mode='batch'">批量文案</button>
             <button type="button" :aria-pressed="mode==='single'" :disabled="busy||batchBusy||applying" @click="mode='single'">逐屏编辑</button>
+            <button type="button" :aria-pressed="mode==='external'" :disabled="busy||batchBusy||applying" @click="externalScope = mode === 'single' ? 'single' : 'batch'; mode='external'">使用外部 AI</button>
           </nav>
           <div class="copy-profile" v-if="settings.aiProfiles.length">
             <label for="copy-profile">生成配置</label>
@@ -171,7 +175,10 @@ onBeforeUnmount(() => { stopped.value = true; loadRevision++; estimateRevision++
             <RouterLink to="/settings?section=copy">管理模型配置</RouterLink>
           </div>
         </div>
-        <AiCopyBatch v-if="mode==='batch'" :context="batchContext" :profile="profile" :apply-copies="applyCopies" @job-profile="restoreJobProfile" @profile-lock="batchProfileLocked=$event" @busy="batchBusy=$event" @close="emit('close')"/>
+        <label v-if="mode === 'external'" class="copy-tools">提示词范围
+          <select v-model="externalScope" class="select" aria-label="外部 AI 提示词范围"><option value="batch">批量选择成员和群聊</option><option value="single">逐屏选择</option></select>
+        </label>
+        <AiCopyBatch v-if="mode==='batch'||(mode==='external'&&!externalSingle)" :external="mode==='external'" :context="batchContext" :profile="profile" :apply-copies="applyCopies" @imported="mode='batch'" @job-profile="restoreJobProfile" @profile-lock="batchProfileLocked=$event" @busy="batchBusy=$event" @close="emit('close')"/>
         <template v-else>
         <div class="copy-tools">
           <label>报告范围 <select v-model="editorMember" class="select" :disabled="busy||applying" aria-label="逐屏编辑范围">
@@ -181,7 +188,7 @@ onBeforeUnmount(() => { stopped.value = true; loadRevision++; estimateRevision++
           <label v-if="nodeId && context.scope===batchContext.scope"><input v-model="onlyNode" type="checkbox" :disabled="busy||applying"> 当前模块</label>
           <button class="btn btn-sm" :disabled="busy || loading" @click="selected=tasks.filter(task=>task.eligible).map(task=>task.id)">全选可生成项</button>
           <button class="btn btn-sm" :disabled="busy || loading" @click="selected=tasks.filter(task=>task.eligible&&!task.fresh).map(task=>task.id)">只选缺失或已过期</button>
-          <button class="btn btn-sm btn-primary" :disabled="!ready || busy || !chosen.length" @click="generate()">一键生成所选 {{chosen.length}} 处</button>
+          <button v-if="!externalSingle" class="btn btn-sm btn-primary" :disabled="!ready || busy || !chosen.length" @click="generate()">一键生成所选 {{chosen.length}} 处</button>
           <button v-if="busy" class="btn btn-sm" :disabled="stopped" @click="stopped=true">{{stopped?'本批完成后停止':'停止后续请求'}}</button>
           <span v-if="busy" role="status">已生成 {{done}} / {{generationTotal}} 处，每批最多 {{batchSize}} 处</span>
         </div>
@@ -213,7 +220,7 @@ onBeforeUnmount(() => { stopped.value = true; loadRevision++; estimateRevision++
           <AiUsage :report-id="context.report_id" :revision="usageRevision"/>
         </details>
           </section>
-          <AiCopyManual :key="editorMember" :context="context" :connection="profile" :selection="manualSelection" :disabled="busy||applying||loading" @imported="importManual"/>
+          <AiCopyManual v-if="externalSingle" :key="editorMember" :context="context" :connection="profile" :selection="manualSelection" :disabled="busy||applying||loading" expanded @imported="importManual"/>
           <p v-if="!loading && !tasks.length">当前版式没有可生成文案的位置。</p>
           <article v-for="task in tasks" :key="task.id" class="copy-card">
             <label class="copy-select"><input v-model="selected" type="checkbox" :value="task.id" :disabled="busy||!task.eligible"><strong>{{task.label}} · {{task.slot.label}}</strong><small>{{!task.eligible?'事实不足，保留主题文案':task.fresh?'已有有效文案':task.existing?'数据已变化，原文案暂不展示':'使用主题默认文案'}}</small></label>

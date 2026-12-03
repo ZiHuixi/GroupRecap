@@ -1,10 +1,12 @@
 """Theme-directed AI copy: bounded, identity-free facts and explicit generation."""
 from __future__ import annotations
 
+import asyncio
 from copy import deepcopy
 import hashlib
 import json
 import math
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from ..compose.copy import STORAGE_KEY, fingerprint
@@ -15,6 +17,12 @@ DEFAULT_MODEL = "gpt-4o-mini"
 MAX_MODEL_LENGTH = 120
 BATCH_SIZE = 8
 MAX_BATCH_SLOTS = 48
+COPY_READ_TIMEOUT = 180
+COPY_STREAM_DEADLINE = 900
+
+
+class StreamDeadline(ValueError):
+    """The streaming request exceeded its local total wait limit."""
 
 # Kept as an import so fact projections remain independently testable.
 from .ai_facts import facts as _facts
@@ -196,11 +204,62 @@ def writing_budget(slot):
             'suggestedMax': aim_high, 'targetChars': target, 'hardMaxChars': high}
 
 
-def _chat_completion(messages, *, api_key, base_url, model, timeout, connection_test=False):
+def copy_transport(options):
+    stream = options.get('stream', False)
+    timeout = options.get('read_timeout', COPY_READ_TIMEOUT)
+    if type(stream) is not bool or type(timeout) is not int or not 30 <= timeout <= 600:
+        raise ValueError('文案等待时间须为 30–600 秒，流式输出须为开或关')
+    return {'stream': stream, 'read_timeout': timeout}
+
+
+async def _collect_stream(events, progress):
+    text, refusal, finish, usage = [], False, None, None
+    async for event in events:
+        usage = getattr(event, 'usage', None) or usage
+        if not event.choices:
+            continue
+        choice = event.choices[0]
+        delta = choice.delta
+        content = getattr(delta, 'content', None)
+        if content:
+            text.append(content)
+        refusal = refusal or bool(getattr(delta, 'refusal', None))
+        finish = getattr(choice, 'finish_reason', None) or finish
+        if progress and (content or getattr(delta, 'reasoning_content', None) or getattr(delta, 'reasoning', None)):
+            progress('output' if content else 'reasoning', content or '')
+    message = SimpleNamespace(content=''.join(text), refusal=refusal)
+    return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason=finish)], usage=usage)
+
+
+async def _stream_completion(messages, *, api_key, base_url, model, timeout, progress):
+    from openai import AsyncOpenAI
+
+    async def receive():
+        async with AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=timeout, max_retries=0) as client:
+            events = await client.chat.completions.create(model=model, messages=messages, stream=True,
+                                                          stream_options={'include_usage': True})
+            async with events:
+                if progress:
+                    progress('connected', '')
+                return await _collect_stream(events, progress)
+
     try:
+        return await asyncio.wait_for(receive(), COPY_STREAM_DEADLINE)
+    except asyncio.TimeoutError:
+        raise StreamDeadline('流式文案生成已达到 15 分钟上限，已保留先前完成的文案。') from None
+
+
+def _chat_completion(messages, *, api_key, base_url, model, timeout, connection_test=False, stream=False, progress=None):
+    try:
+        base_url, model = base_url or DEFAULT_BASE_URL, model or DEFAULT_MODEL
+        if stream:
+            return asyncio.run(_stream_completion(messages, api_key=api_key, base_url=base_url, model=model,
+                                                  timeout=timeout, progress=progress))
         from openai import OpenAI
-        client = OpenAI(api_key=api_key, base_url=base_url or DEFAULT_BASE_URL, timeout=timeout, max_retries=0)
-        return client.chat.completions.create(model=model or DEFAULT_MODEL, messages=messages)
+        client = OpenAI(api_key=api_key, base_url=base_url, timeout=timeout, max_retries=0)
+        return client.chat.completions.create(model=model, messages=messages)
+    except StreamDeadline:
+        raise
     except Exception as error:
         from .ai_errors import provider_error
         operation = 'connection_test' if connection_test else 'generation'
@@ -243,13 +302,14 @@ def check_connection(*, api_key, base_url, model):
         raise ValueError("测试连接失败：接口已响应，但模型没有返回文本，请检查所选模型。")
 
 
-def compose_module_copies(tasks, *, api_key, base_url="", model="", timeout=90.0, usage_callback=None):
+def compose_module_copies(tasks, *, api_key, base_url="", model="", timeout=COPY_READ_TIMEOUT, usage_callback=None, stream=False, progress=None):
     if not api_key:
         raise ValueError("没有 API Key")
     validate_config(base_url, model)
     if not tasks or len(tasks) > MAX_BATCH_SLOTS:
         raise ValueError("每批最多生成 %d 个文案槽位" % MAX_BATCH_SLOTS)
-    response = _chat_completion(request_messages(tasks), api_key=api_key, base_url=base_url, model=model, timeout=timeout)
+    options = {'stream': True, 'progress': progress} if stream else {}
+    response = _chat_completion(request_messages(tasks), api_key=api_key, base_url=base_url, model=model, timeout=timeout, **options)
     # Usage is captured before parsing: an invalid completion can still be billed.
     if usage_callback:
         usage_callback(response)

@@ -356,6 +356,79 @@ def test_confirmed_image_redo_and_edits_feed_the_copy_request(api, context, monk
     assert client.patch(url+'/images/0', json={'action': 'edit', 'description': '迟到的修改'}).status_code == 400
 
 
+def test_image_tier_covers_personal_firsts_before_filling_group_ranks(api, context):
+    import io
+    from PIL import Image
+    from app.deliver import ai_images
+
+    snapshot, config = context
+    paths, db = api.client.app.state.paths, api.client.app.state.db
+    input_id = snapshot['provenance'].get('uploadId', snapshot['analysisId'])
+    keys = [str(index)*32 for index in range(1, 8)]
+    assets = {}
+    for index, key in enumerate(keys):
+        buf = io.BytesIO()
+        Image.new('RGB', (16, 16), (index*30, 0, 0)).save(buf, 'WEBP', lossless=True)
+        assets[key] = {'status': 'ready', 'resourceId': asset_store.publish(paths.assets, input_id, buf.getvalue())}
+    store.save(paths, snapshot['analysisId'], {'options': None, 'assets': assets})
+
+    def task(owner, rankings):
+        return {'member': owner, '_imageKeys': [keys[n-1] for n in rankings],
+                '_imageUsage': {keys[n-1]: {'position': rank} for rank, n in enumerate(rankings, 1)}}
+
+    def select(tier, limit):
+        tasks = [task('', [1, 2, 3, 4, 7]), task('a', [5, 2, 3]), task('a', [5, 2, 3]),
+                 task('b', [6, 2, 3]), task('c', [6, 2, 3])]
+        selected, summary = ai_images.plan(paths, snapshot, [tasks], {**config, 'image_tier': tier, 'image_limit': limit}, db)
+        return [row['key'] for row in selected], summary, tasks
+
+    chosen, summary, tasks = select('balanced', 3)
+    assert chosen == [keys[n-1] for n in (1, 6, 5)]
+    assert summary['personalCovered'] == 3 and summary['omitted'] == 2
+    assert tasks[0]['_imageKeys'] == keys[:3] and tasks[1]['_imageKeys'] == [keys[4]]
+    assert select('compact', 100)[1]['new'] == 3
+    assert select('extended', 100)[1]['new'] == 7
+
+
+def test_streamed_copy_keeps_usage_and_emits_live_progress(api, context, monkeypatch):
+    from app.deliver import ai
+
+    _, ctx = context
+    tasks = api.client.post('/api/ai/slots', json=ctx).json()['tasks'][:1]
+    generated = json.dumps({'items': [{'id': tasks[0]['id'], 'text': '这聊天阵仗，键盘先申请工伤。'}]}, ensure_ascii=False)
+    events = [SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(reasoning_content='x'))]),
+              SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=generated[:15]))]),
+              SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=generated[15:]), finish_reason='stop')]),
+              SimpleNamespace(choices=[], usage={'prompt_tokens': 123, 'completion_tokens': 45})]
+    calls, signals, usages = [], [], []
+
+    class Stream:
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return None
+        async def __aiter__(self):
+            for event in events:
+                yield event
+
+    class Client:
+        def __init__(self, **options):
+            calls.append(options)
+            self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return None
+        async def create(self, **options):
+            calls.append(options)
+            return Stream()
+
+    monkeypatch.setattr('openai.AsyncOpenAI', Client)
+    result = ai.compose_module_copies(tasks, api_key='mock', timeout=220, stream=True,
+        progress=lambda stage, text: signals.append((stage, text)), usage_callback=lambda value: usages.append(value.usage))
+    assert result[tasks[0]['id']]
+    assert calls[0]['timeout'] == 220 and calls[0]['max_retries'] == 0
+    assert calls[1]['stream'] is True and calls[1]['stream_options']['include_usage'] is True
+    assert [stage for stage, _ in signals] == ['connected', 'reasoning', 'output', 'output']
+    assert usages == [{'prompt_tokens': 123, 'completion_tokens': 45}]
+
+
 def test_group_content_slots_have_real_evidence_and_statistics_mode_stays_private(api, context):
     _, ctx = context
     content = api.client.post('/api/ai/slots', json={**ctx, 'content_mode': True}).json()['tasks']

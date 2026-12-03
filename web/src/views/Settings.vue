@@ -3,6 +3,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { aiProfileLabel, newAiProfile, settings, saveLocalSettings, type Settings } from '../store'
+import { IMAGE_TIERS } from '../api/ai'
 import { fetchStorage } from '../api/settings'
 import { fetchAiModels, testAiConnection } from '../api/ai'
 import { fetchAnalyses, fetchAnalysisStorage } from '../api/analysis'
@@ -230,6 +231,15 @@ async function save() {
                     </template>
                   </template>
                 </div>
+                <div class="field">
+                  <label class="row"><input v-model="editedProfile.streamCopy" type="checkbox"> 流式接收文案</label>
+                  <p class="tiny muted">兼容接口支持流式时，批量工作台会显示已收到的响应片段和最近回传时间。</p>
+                </div>
+                <div class="field">
+                  <label for="ai-copy-timeout">文案读取超时（秒）</label>
+                  <input id="ai-copy-timeout" v-model.number="editedProfile.copyReadTimeout" type="number" min="30" max="600" step="1" class="input" />
+                  <p class="tiny muted">默认 180 秒。流式请求按连续没有收到数据的时间计算，单批最长等候 15 分钟。</p>
+                </div>
                 <div class="profile-actions">
                   <button class="btn btn-sm" type="button" :disabled="editedProfile.id === draft.defaultAiProfileId" @click="draft.defaultAiProfileId = editedProfile.id">设为生成默认</button>
                   <button class="btn btn-sm btn-ghost" type="button" @click="removeProfile">删除此配置</button>
@@ -237,6 +247,15 @@ async function save() {
               </template>
             </article>
 
+            <article class="desk-card">
+              <div class="field">
+                <label for="ai-image-tier">默认识图档位</label>
+                <select id="ai-image-tier" v-model="draft.aiImageTier" class="input">
+                  <option v-for="(label,tier) in IMAGE_TIERS" :key="tier" :value="tier">{{ label }}</option>
+                </select>
+                <p class="tiny muted">精简保群聊第一，均衡补到前三，扩展按文案需要取至前五。各档优先覆盖入选成员的第一名。</p>
+              </div>
+            </article>
             <AiCostSettings v-if="editedProfile" :cost-options="editedProfile.costOptions" />
             <AiUsage />
           </div>
