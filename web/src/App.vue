@@ -59,22 +59,26 @@ async function quit() {
         <RouterLink class="rail-item" :class="{ 'rail-current': route.meta.source }" :to="{ name: 'history' }" aria-label="聊天记录" data-label="聊天记录">
           <WorkspaceIcon name="history" />
         </RouterLink>
-        <RouterLink class="rail-item" :to="{ name: 'exports' }" aria-label="导出中心" data-label="导出中心">
-          <WorkspaceIcon name="publish" />
-        </RouterLink>
       </div>
       <div v-if="id && route.name !== 'unavailable'" class="rail-group rail-steps" aria-label="当前报告">
         <RouterLink v-for="step in steps" :key="step.name" class="rail-item" :to="{ name: step.name, params: { id } }" :aria-label="step.label" :data-label="step.label">
           <WorkspaceIcon :name="step.name" />
         </RouterLink>
       </div>
-      <div class="rail-group rail-system">
-        <RouterLink class="rail-item" :to="hasUpdates ? { name: 'settings', query: { section: 'about' } } : { name: 'settings' }" :aria-label="hasUpdates ? '设置，有可用更新' : '设置'" :data-label="hasUpdates ? '有可用更新' : '设置'">
-          <WorkspaceIcon name="settings" /><span v-if="hasUpdates" class="rail-update-dot" aria-hidden="true"></span>
-        </RouterLink>
-        <button class="rail-item" :disabled="exiting" aria-label="退出程序" data-label="退出程序" @click="quit">
-          <WorkspaceIcon name="exit" />
-        </button>
+      <div class="rail-bottom">
+        <div class="rail-group">
+          <RouterLink class="rail-item" :to="{ name: 'exports' }" aria-label="导出中心" data-label="导出中心">
+            <WorkspaceIcon name="publish" />
+          </RouterLink>
+        </div>
+        <div class="rail-group rail-system">
+          <RouterLink class="rail-item" :to="hasUpdates ? { name: 'settings', query: { section: 'about' } } : { name: 'settings' }" :aria-label="hasUpdates ? '设置，有可用更新' : '设置'" :data-label="hasUpdates ? '有可用更新' : '设置'">
+            <WorkspaceIcon name="settings" /><span v-if="hasUpdates" class="rail-update-dot" aria-hidden="true"></span>
+          </RouterLink>
+          <button class="rail-item" :disabled="exiting" aria-label="退出程序" data-label="退出程序" @click="quit">
+            <WorkspaceIcon name="exit" />
+          </button>
+        </div>
       </div>
     </nav>
     <main class="app-main" :class="{ 'editor-main': route.name === 'editor' }">
