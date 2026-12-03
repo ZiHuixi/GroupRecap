@@ -49,9 +49,11 @@ def main():
         page.get_by_role('button', name='查看名片', exact=True).click()
         expect(page.locator('dialog')).not_to_contain_text('应遮住的真实姓名')
         page.locator('dialog button').click()
-        page.get_by_role('button', name='遮住 / 揭晓名字', exact=True).click()
+        page.get_by_role('button', name='揭晓名字', exact=True).click()
         expect(page.locator('.rc-language-who')).to_contain_text('应遮住的真实姓名')
         assert page.locator('.rc-language-who [data-recap-key]').count() == 1
+        page.get_by_role('button', name='遮住名字', exact=True).click()
+        expect(page.locator('.rc-language-who')).not_to_contain_text('应遮住的真实姓名')
         page.evaluate('''() => mount('links',{rows:[{key:'其他',label:'其他',value:200},{key:'bilibili',label:'bilibili',value:90},{key:'github',label:'github',value:12}]})''')
         assert page.locator('.rc-browser-domain').all_inner_texts() == ['bilibili', 'github', '其他']
         page.evaluate('''() => mount('calendar',{rows:[{key:'2026-01-01',value:3},{key:'2026-01-02',value:10},{key:'2026-01-03',value:5}]},{months:{podium:[{month:'2026-01',members:[{pid:'a',count:18}]}]}})''')

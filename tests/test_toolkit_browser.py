@@ -239,6 +239,8 @@ def test_standard_export_applies_module_data_settings(tmp_path):
     not os.environ.get('GROUPREPORT_TEST_WEBKIT'), reason='set GROUPREPORT_TEST_WEBKIT=1 to also test WebKit',
 ))])
 def test_emoji_pop_reading_paginates_by_input_and_fits_visual_viewport(tmp_path, engine):
+    from base64 import b64encode
+
     from playwright.sync_api import expect, sync_playwright
     from app.compose.expand import expand
     from app.deliver.analysis import render_analysis
@@ -246,7 +248,19 @@ def test_emoji_pop_reading_paginates_by_input_and_fits_visual_viewport(tmp_path,
 
     snapshot = theme.load_analysis()
     manifest = theme.html.read_manifest(theme.THEMES / 'emoji-pop')
-    archive, _ = site_archive(render_analysis(snapshot, expand(manifest, snapshot)))
+    layout = expand(manifest, snapshot)
+    sticker_scene = next(scene for scene in layout['scenes'] if scene['id'] == 'stickers')
+    sticker_rows = sticker_scene['modules'][0]['payload']['rows']
+    assert len(sticker_rows) == 16
+    expected_ranks = [f"{row['rank']:02d}" for row in sticker_rows]
+    assert len(set(expected_ranks)) < len(expected_ranks)  # This fixture includes ties.
+    # Pick a fixture member with all three expression types and supply offline artwork.
+    member = snapshot['roster'][1]['pid']
+    picture = snapshot['measures']['pack.top']['personal']['rows'][member]['x']['top'][0]
+    art = theme.THEMES / 'emoji-pop/assets/emoji/popcorn.png'
+    image = 'data:image/png;base64,' + b64encode(art.read_bytes()).decode('ascii')
+    media = {'images': {picture['md5']: image}, 'personal': {member: [picture]}, 'summary': {}}
+    archive, _ = site_archive(render_analysis(snapshot, layout, media=media))
     with ZipFile(BytesIO(archive)) as site:
         site.extractall(tmp_path)
 
@@ -421,16 +435,17 @@ def test_emoji_pop_reading_paginates_by_input_and_fits_visual_viewport(tmp_path,
             for _ in range(pages):
                 ranks.extend(tiles.locator('.sticker-print-stats span').all_text_contents())
                 batch.tap()
-            assert ranks == [f'{rank:02d}' for rank in range(1, 17)]
+            assert ranks == expected_ranks
             tiles.last.tap()
             expect(page.get_by_role('dialog')).to_be_visible()
             page.keyboard.press('Escape')
             result.tap()
             dialog = page.locator('dialog[data-member-picker="dialog"][open]')
-            dialog.locator('[data-member-picker="option"]').first.tap()
+            dialog.locator(f'[data-member-picker="option"][data-pid="{member}"]').tap()
             page.evaluate('QQ_STAGE.goTo(0, {instant:true})')
             opener.tap()
-            expect(page.locator('#deck[data-reader-member] > [data-scene]').first).to_be_visible()
+            expect(page.locator('#deck')).to_have_attribute('data-reader-member', member)
+            expect(page.locator('#deck > [data-scene]').first).to_be_visible()
             check_scenes(658, count=10)
             page.evaluate("QQ_STAGE.goTo(9, {instant:true})")
             assert abs(page.locator('#deck > [data-scene]').last.bounding_box()['y']) < 2
@@ -445,12 +460,14 @@ def test_emoji_pop_reading_paginates_by_input_and_fits_visual_viewport(tmp_path,
                 for area in areas:
                     expect(page.locator(f'{selector} {area}')).to_be_in_viewport(ratio=.98)
             go_to('.scene-my-gallery')
-            for tab in page.locator('.scene-my-gallery .story-tab').all():
+            tabs = page.locator('.scene-my-gallery .story-tab')
+            expect(tabs).to_have_count(3)
+            for tab in tabs.all():
                 tab.tap()
                 assert page.locator('.scene-my-gallery .personal-gallery-caption').evaluate("""caption => {
                     const copy = caption.querySelector('.personal-gallery-caption-copy').getBoundingClientRect();
                     const art = caption.querySelector('.gallery-edge-reaction').getBoundingClientRect();
-                    return art.top >= copy.bottom - 1;
+                    return art.left >= copy.right - 1 || art.top >= copy.bottom - 1;
                 }""")
             page.evaluate("QQ_STAGE.goTo(9, {instant:true})")
             assert page.evaluate('QQ_STAGE.current()') == 9

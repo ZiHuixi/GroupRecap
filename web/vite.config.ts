@@ -35,6 +35,7 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
+    license: { fileName: 'THIRD-PARTY-LICENSES.md' },
     assetsDir: 'assets',
     target: 'es2020',
     cssCodeSplit: false,

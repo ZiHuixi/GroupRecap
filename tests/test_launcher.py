@@ -215,14 +215,19 @@ def test_console_close_handler_ignores_ctrl_c():
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows 专属的事件循环修复")
-def test_use_stable_event_loop_sets_selector_policy():
-    """Proactor 下 uvicorn 跑在后台线程里会让每个请求超时（WinError 64）。"""
-
+def test_windows_server_runs_on_selector_loop():
     import asyncio
+    from types import SimpleNamespace
 
-    launcher._use_stable_event_loop()
-    policy = asyncio.get_event_loop_policy()
-    assert isinstance(policy, asyncio.WindowsSelectorEventLoopPolicy)
+    loops = []
+
+    async def serve():
+        loops.append(asyncio.get_running_loop())
+
+    launcher._run_server(SimpleNamespace(serve=serve))
+    assert len(loops) == 1
+    assert isinstance(loops[0], asyncio.SelectorEventLoop)
+    assert loops[0].is_closed()
 
 
 class _Logs:
