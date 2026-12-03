@@ -689,10 +689,23 @@ class ArtifactStore:
         self._space_checked = now
         if shutil.disk_usage(self.root).free < DISK_RESERVE_BYTES:
             raise OSError('磁盘可用空间不足 256 MiB，请释放空间后重试')
-        # Windows directory enumeration already supplies sizes and attributes.
-        # Path.stat() would reopen every file on each budget check.
+        # Windows directory metadata can lag while SQLite has the file open.
+        # Refresh growing scratch files and SQLite sidecars; published artifacts
+        # are immutable and can still use the fast directory-entry metadata.
+        work_bytes = 0
         with os.scandir(self.root) as entries:
-            work_bytes = sum(entry.stat().st_size for entry in entries if entry.is_file())
+            for entry in entries:
+                try:
+                    if not entry.is_file():
+                        continue
+                    live_size = os.name == 'nt' and (
+                        '.tmp' in entry.name or entry.name.endswith(('-wal', '-journal', '-shm'))
+                    )
+                    info = os.stat(entry.path) if live_size else entry.stat()
+                    work_bytes += info.st_size
+                except FileNotFoundError:
+                    # Another worker may have removed or published this scratch file.
+                    continue
         if work_bytes > DISK_WORK_BYTES:
             raise OSError('单群分析缓存超过 32 GiB 工作预算，请清理缓存或缩小分析范围')
 
