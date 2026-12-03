@@ -26,6 +26,7 @@ const scheme = ref<number | 'custom'>()
 const edgeSizes = [128, 192, 256, 384, 512]
 const tierNames = ['仅群聊', '基础', '均衡', '丰富']
 const error = ref(''), busy = ref(false), fetching = ref(false), status = ref(''), jobId = ref('')
+const showCalculating = ref(false)
 const resourceFilter = ref<'all'|'ready'|'missing'>('all')
 const resourcePageSize = 100
 const resourceLimit = ref(resourcePageSize)
@@ -58,6 +59,7 @@ const qq = ref<MediaConnection>(), startingQQ = ref(false), qqError = ref('')
 const qqStatusError = ref(false)
 let timer: ReturnType<typeof setTimeout>|undefined, disposed = false
 let connectionTimer: ReturnType<typeof setTimeout>|undefined
+let calculationTimer: ReturnType<typeof setTimeout>|undefined
 let connectionCheck = 0
 const mediaPath = () => '/analysis/'+props.reportId+'/media'
 const usesNapCat = computed(() => !!manifest.value?.resources.length)
@@ -83,10 +85,11 @@ function choosePreset(preset:Preset) {
     memberScope:preset.memberScope, memberValue:preset.memberValue}
 }
 
-async function refresh() {
+async function refresh(remeasure = false) {
   busy.value = true; error.value = ''
+  calculationTimer = setTimeout(() => { showCalculating.value = true }, 900)
   try {
-    const current = await post<Manifest>(mediaPath()+'/manifest', context())
+    const current = await post<Manifest>(mediaPath()+'/manifest', {...context(), remeasure})
     manifest.value = current
     options.value = {...current.options}
     if (scheme.value !== 'custom') {
@@ -98,7 +101,12 @@ async function refresh() {
       void poll()
     }
   }
-  catch(e) { error.value = e instanceof Error ? e.message : String(e) } finally { busy.value = false }
+  catch(e) { error.value = e instanceof Error ? e.message : String(e) }
+  finally {
+    clearTimeout(calculationTimer)
+    showCalculating.value = false
+    busy.value = false
+  }
 }
 async function apply() {
   if (!dirty.value || !validOptions.value) return
@@ -180,16 +188,16 @@ watch(usesNapCat, (enabled) => {
   if (enabled) void pollConnection()
 })
 watch(resourceFilter, () => { resourceLimit.value = resourcePageSize })
-onMounted(refresh)
+onMounted(() => { void refresh() })
 defineExpose({ running: fetching })
-onBeforeUnmount(()=>{disposed=true;clearTimeout(timer);clearTimeout(connectionTimer)})
+onBeforeUnmount(()=>{disposed=true;clearTimeout(timer);clearTimeout(connectionTimer);clearTimeout(calculationTimer)})
 const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
 </script>
 <template>
   <section class="media-panel" aria-labelledby="media-title">
       <header><div class="desk-title"><span class="desk-glyph"><WorkspaceIcon name="media" :size="22" /></span><h1 id="media-title">报告素材</h1></div><button class="btn btn-sm" :disabled="fetching" @click="emit('close')">返回版式编辑</button></header>
       <div class="media-body">
-        <div v-if="error" class="warn" role="alert">{{error}}</div><p v-if="busy" role="status">正在计算素材方案…</p>
+        <div v-if="error" class="warn" role="alert">{{error}}</div><p v-if="showCalculating" role="status">正在计算素材方案…</p>
         <template v-if="manifest">
           <fieldset class="media-schemes" :disabled="busy || fetching">
             <legend>素材方案</legend>
@@ -285,7 +293,7 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
               <div><dt>不含聊天图片的 ZIP</dt><dd>{{ mb(manifest.capacity.baseline.zipBytes) }}</dd></div>
             </dl>
             <div class="media-actions">
-              <button class="btn btn-sm" :disabled="busy || fetching || dirty" @click="refresh()">重新计算容量</button>
+              <button class="btn btn-sm" :disabled="busy || fetching || dirty" @click="refresh(true)">重新计算容量</button>
               <button v-if="!manifest.resources.length" class="btn btn-sm" :disabled="busy || fetching || dirty" @click="downloadList()">下载清单</button>
             </div>
           </details>

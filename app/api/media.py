@@ -1,39 +1,71 @@
 """Report demand manifests and explicit selective downloads."""
 
+from pathlib import Path
 import sqlite3
+import sys
 import uuid
 
 from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import Response
 
 from .analysis import (
-    _load, _scene, _UNSET_PLAN, _saved_plan, _dataset_reference, _report_expressions,
+    _load, _revision, _scene, _UNSET_PLAN, _saved_plan, _dataset_reference, _report_expressions,
     export_privacy, inline_avatars,
 )
 from .system import _require_local_origin
 from ..compose.expand import expand
+from ..declare.analysis import fingerprint
+from ..deliver import html as template_files
 from ..deliver.analysis import render_analysis
 from ..deliver.export_limits import MIB, export_limits
 from ..deliver.raster_avatars import AvatarCache
 from ..deliver.site import measure_baseline
 from ..infra import asset_store, plan_store
 from ..infra.jobs import start_task
+from ..infra.paths import is_frozen
 from ..media import plan, store
 from ..media.budget import MediaBudget
 
 router = APIRouter(prefix="/api")
 
 
+def _baseline_build_revision():
+    files = (Path(sys.executable),) if is_frozen() else (
+        Path(__file__), Path(render_analysis.__code__.co_filename), Path(measure_baseline.__code__.co_filename),
+    )
+    return [(str(path), template_files._manifest_stamp(path)) for path in files]
+
+
 def layouts(request, analysis_id, body, privacy, limits):
+    path, revision = _revision(request, analysis_id)
     snapshot, manifest, group = _scene(
         request, analysis_id, body.get("template"), body.get("plan", _UNSET_PLAN),
         privacy,
     )
     personal = personal_layout(manifest, snapshot, group)
-    baseline = media_baseline(
-        snapshot, group, inline_avatars(request, snapshot), _report_expressions(request, snapshot, manifest, group),
-        AvatarCache(request.app.state.paths.root, offline=True), limits,
-    )
+    avatars = inline_avatars(request, snapshot)
+    expressions = _report_expressions(request, snapshot, manifest, group)
+    avatar_cache = AvatarCache(request.app.state.paths.root, offline=True)
+    template_dir = template_files.template_dir(manifest["id"])
+    key = fingerprint([
+        "media-baseline-v1", _baseline_build_revision(),
+        str(path), revision, snapshot["privacy"], group.get("plan"), limits,
+        manifest, template_files.runtime_revision(template_dir, manifest),
+        avatars, avatar_cache.revision(avatars.values()), expressions,
+    ])
+    cache = request.app.state.paths.cache / "media-baselines"
+    if body.get("remeasure") is not True:
+        try:
+            saved = plan_store.read(cache, analysis_id)
+        except (OSError, ValueError):
+            saved = None
+        if saved and saved.get("key") == key and isinstance(saved.get("baseline"), dict):
+            return snapshot, group, personal, saved["baseline"]
+    baseline = media_baseline(snapshot, group, avatars, expressions, avatar_cache, limits)
+    try:
+        plan_store.write(cache, analysis_id, {"key": key, "baseline": baseline})
+    except OSError:
+        pass  # Measurement remains usable when the optional cache cannot be written.
     return snapshot, group, personal, baseline
 
 

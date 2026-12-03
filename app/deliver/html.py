@@ -182,6 +182,13 @@ def _runtime_files(base: Path, manifest: Mapping[str, Any]) -> tuple[Path, ...]:
     return document, *styles, *scripts, *assets
 
 
+def runtime_revision(base: Path, manifest: Mapping[str, Any]):
+    files = _runtime_files(base, manifest)
+    # Shared scripts, styles and catalogs can also change the exported site.
+    shared = sorted(path for path in (base.parent / SHARED_DIRNAME).rglob("*") if path.is_file())
+    return [(str(path), _manifest_stamp(path)) for path in (*files, *shared)]
+
+
 def _require_runtime_files(base: Path, files: tuple[Path, ...]) -> None:
     for path in files:
         if not path.is_file():

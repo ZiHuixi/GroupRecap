@@ -304,6 +304,16 @@ def test_media_api_recovers_assets_and_exports_one_animated_file(tmp_path, monke
         snapshot = analyze_fixture(client, raw).json()
         base = "/api/analysis/" + snapshot["analysisId"]
         context = dict(template="standard", plan=plan)
+        from app.api import media
+
+        measurements = []
+        measure = media.media_baseline
+
+        def count_measurement(*args, **kwargs):
+            measurements.append(True)
+            return measure(*args, **kwargs)
+
+        monkeypatch.setattr(media, "media_baseline", count_measurement)
         manifest = client.post(base + "/media/manifest", json=context).json()
         assert (
             manifest["selected"] == [key]
@@ -311,10 +321,15 @@ def test_media_api_recovers_assets_and_exports_one_animated_file(tmp_path, monke
             and manifest["recommendedPersonalTop"] == 1
         )
         assert manifest["capacity"]["baseline"]["zipBytes"] > 0
+        assert client.post(base + "/media/manifest", json=context).json() == manifest
+        assert len(measurements) == 1
+        assert client.post(base + "/media/manifest", json={**context, "remeasure": True}).status_code == 200
+        assert len(measurements) == 2
         limit_url = "/api/settings/export-limits"
         tight = {**DEFAULT_LIMITS, "fileCountLimit": manifest["capacity"]["baseline"]["fileCount"] + 1}
         assert client.put(limit_url, json=tight).status_code == 200
         blocked = client.post(base + "/media/manifest", json=context).json()
+        assert len(measurements) == 3
         assert blocked["capacity"]["files"] == blocked["capacity"]["bytes"] == 0
         assert blocked["selected"] == [] and blocked["omitted"] == 1
         assert client.post(base + "/media/fetch", json={**context, "keys": [key]}).status_code == 409
