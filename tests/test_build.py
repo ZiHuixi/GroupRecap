@@ -6,6 +6,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 import build  # noqa: E402 - 需要先把 tools/ 放进 sys.path
@@ -70,6 +72,10 @@ def test_build_cli_defaults_to_console(tmp_path, monkeypatch):
     monkeypatch.setattr(build, "ROOT", tmp_path)
     monkeypatch.setattr(build, "DIST", dist)
     monkeypatch.setattr(build, "BUILD", tmp_path / "build")
+
+    with pytest.raises(SystemExit, match=build.WEB_LICENSES):
+        build.main(["--no-zip", "--keep"])
+    (frontend / build.WEB_LICENSES).write_text('# Licenses', encoding='utf-8')
 
     build.main(["--no-zip", "--keep"])
     assert seen == [False]

@@ -41,6 +41,7 @@ BUILD = ROOT / "build"
 NAME = "GroupRecap"
 ENTRY = ROOT / "tools" / "entry.py"
 REPO_ONLY_DOCS = {"NAPCAT_USAGE.md", "CORPUS-OPERATIONS.md"}
+WEB_LICENSES = "THIRD-PARTY-LICENSES.md"
 
 #: 本机装了但这份程序一行都没用到的重依赖。
 #: 不排的话光 paddle+cv2 就能把产物撑到 190 MiB 以上。
@@ -264,6 +265,8 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"[build] 入口桩不存在：{ENTRY}")
     if not (ROOT / "web" / "dist" / "index.html").exists():
         raise SystemExit("[build] web/dist/index.html 不存在，先构建前端")
+    if not (ROOT / "web" / "dist" / WEB_LICENSES).is_file():
+        raise SystemExit(f"[build] web/dist/{WEB_LICENSES} 不存在，请重新构建前端")
 
     if not ns.keep:
         for path in (DIST, BUILD):

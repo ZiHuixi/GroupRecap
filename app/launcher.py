@@ -196,7 +196,6 @@ def run(
 
     from .server import create_app
 
-    _use_stable_event_loop()
     #: 用 get() 而不是 init()：main.py 可能已经用 --data-dir 初始化过了
     data_paths = paths_module.get()
     data_paths.ensure()
@@ -212,7 +211,7 @@ def run(
     config = uvicorn.Config(app, host=host, port=bind_port, log_level="warning", access_log=False)
     server = uvicorn.Server(config)
 
-    thread = threading.Thread(target=server.run, name="uvicorn", daemon=True)
+    thread = threading.Thread(target=_run_server, args=(server,), name="uvicorn", daemon=True)
     thread.start()
     if not _wait_ready(url + "/api/health"):
         logger.error("服务没能在 20 秒内起来，端口 %d", bind_port)
@@ -307,18 +306,22 @@ def _start_warm_up(logger) -> None:
     threading.Thread(target=_worker, name="warm-up", daemon=True).start()
 
 
-def _use_stable_event_loop() -> None:
-    """Windows 上必须用 Selector 事件循环，不能用默认的 Proactor。
-
-    实测踩到的坑：Proactor 下 uvicorn 能绑端口、日志也打「Uvicorn running on」，
-    但每一个请求都超时，服务端刷一屏
-    OSError: [WinError 64] 指定的网络名不再可用（accept 失败）。换成 Selector
-    （IOCP 的旧实现）后同样的代码立刻正常。这个坑只在「uvicorn 跑在后台线程里」
-    时出现，主线程直接跑 uvicorn.run() 不会 —— 而桌面壳正好是后台线程，所以必须显式设。
-    """
-
+def _run_server(server) -> None:
     if sys.platform != "win32":
+        server.run()
         return
-    policy = getattr(asyncio, "WindowsSelectorEventLoopPolicy", None)
-    if policy is not None and not isinstance(asyncio.get_event_loop_policy(), policy):
-        asyncio.set_event_loop_policy(policy())
+
+    # Proactor can stop accepting connections in the desktop service thread (WinError 64).
+    # Drive serve() directly because Server.run() can select its own loop factory.
+    if hasattr(asyncio, "Runner"):
+        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+            runner.run(server.serve())
+        return
+
+    # Python 3.10's asyncio.run() creates the loop through the current policy.
+    policy = asyncio.get_event_loop_policy()
+    try:
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+        asyncio.run(server.serve())
+    finally:
+        asyncio.set_event_loop_policy(policy)

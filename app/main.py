@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
 import multiprocessing
 from pathlib import Path
 import threading
@@ -62,10 +61,6 @@ def main(argv=None) -> int:
 
     # 冻结后必须在任何子进程创建之前调，否则 PyInstaller 打包的多进程会无限重启
     multiprocessing.freeze_support()
-
-    # Windows 上先把事件循环策略换掉：Proactor 在后台线程里跑 uvicorn 会 accept 失败
-    if sys.platform == "win32" and hasattr(asyncio, "WindowsSelectorEventLoopPolicy"):
-        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
     from .infra import paths
 

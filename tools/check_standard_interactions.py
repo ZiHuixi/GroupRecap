@@ -2,6 +2,7 @@
 from pathlib import Path
 import argparse
 from base64 import b64encode
+import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,6 +12,7 @@ from app.declare.avatars import REMOTE_AVATAR
 from app.compose.expand import expand
 from app.deliver import html
 from app.deliver.analysis import render_analysis
+from app.deliver.shared_assets import shared_asset_path
 
 
 def main():
@@ -23,7 +25,8 @@ def main():
     folder = ROOT / 'templates/standard'
     manifest = html.read_manifest(folder)
     snapshot = load_analysis(args.analysis)
-    sticker_url = 'data:image/png;base64,' + b64encode((folder / 'assets/faces/0.png').read_bytes()).decode('ascii')
+    face = shared_asset_path(folder.parent, 'qq-faces/0.webp')
+    sticker_url = 'data:image/webp;base64,' + b64encode(face.read_bytes()).decode('ascii')
     sticker_keys = snapshot['measures'].get('pack.top', {}).get('main', {}).get('rows', {})
     media = {'images': dict.fromkeys(sticker_keys, sticker_url), 'personal': {}, 'summary': {}}
     modules = ['time-hour', 'social-balance', 'social-reply',
@@ -54,18 +57,6 @@ def main():
             page.wait_for_timeout(80)
             return node
 
-        def coordinate_click(node, index, *, scatter=False):
-            chart = node.locator('.interactive-chart').first
-            chart.scroll_into_view_if_needed()
-            page.wait_for_timeout(80)
-            point = chart.evaluate('''(el, arg) => {
-                const c=QQ_CHARTS.getInstanceByDom(el), s=c.getOption().series[0];
-                const val=arg.scatter?s.data[arg.index].value:[s.data[arg.index].value,arg.index];
-                const p=c.convertToPixel({seriesIndex:0},val),r=el.getBoundingClientRect();
-                return [r.left+p[0],r.top+p[1]];
-            }''', {'index': index, 'scatter': scatter})
-            page.touchscreen.tap(*point)
-
         hour = module('time-hour')
         hour.get_by_role('button', name='时间曲线').click()
         assert hour.locator('.chart-button[aria-pressed=true]').inner_text() == '时间曲线'
@@ -77,14 +68,29 @@ def main():
         before = pairs.locator('.balance-people').inner_text()
         pairs.get_by_role('button', name='下一组').click()
         assert pairs.locator('.balance-people').inner_text() != before
-        coordinate_click(pairs, 0, scatter=True)
-        assert pairs.locator('.pair-pager span').inner_text().startswith('1 /')
+        pager = pairs.locator('.pair-pager span')
+        selected = int(pager.inner_text().split('/')[0]) - 1
+        chart = pairs.locator('.balance-scatter')
+        chart.scroll_into_view_if_needed()
+        point, overlapping = chart.evaluate('''(el, selected) => {
+            const plot = QQ_CHARTS.getInstanceByDom(el);
+            const points = plot.getOption().series[0].data;
+            const samePosition = (a, b) => a.value.every((value, i) => value === b.value[i]);
+            const target = points.find(row => !samePosition(row, points[selected]));
+            const [x, y] = plot.convertToPixel({seriesIndex: 0}, target.value);
+            const rect = el.getBoundingClientRect();
+            return [[rect.left + x, rect.top + y],
+                    points.filter(row => samePosition(row, target)).map(row => row.pairIndex + 1)];
+        }''', selected)
+        page.touchscreen.tap(*point)
+        expect(pager).to_have_text(re.compile(r'^(?:' + '|'.join(map(str, overlapping)) + r') / '))
 
         graph = module('social-reply')
         graph.get_by_role('button', name='局部矩阵', exact=True).click()
         assert graph.locator('.interactive-chart').evaluate('(el)=>QQ_CHARTS.getInstanceByDom(el).getOption().series[0].type') == 'heatmap'
         graph.get_by_role('button', name='关系概览', exact=True).click()
-        assert graph.locator('.interactive-chart').evaluate('(el)=>QQ_CHARTS.getInstanceByDom(el).getOption().series[0].layout') == 'none'
+        expect(graph.get_by_role('button', name='关系概览', exact=True)).to_have_attribute('aria-pressed', 'true')
+        assert graph.locator('.interactive-chart').evaluate('(el)=>QQ_CHARTS.getInstanceByDom(el).getOption().series[0].type') == 'graph'
 
         cloud = module('word-cloud')
         svg_text = cloud.locator('.expressive-cloud text').first
