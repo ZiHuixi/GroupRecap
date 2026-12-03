@@ -28,12 +28,14 @@ const contentMode=ref(true),analyzeImages=ref(true),imageLimit=ref(20),batchMemb
 const preview=ref<BatchPreview|null>(null),previewLoading=ref(false)
 const previewError = ref('')
 const imageResultsOpen = ref(false)
+const imageReviewBusy = ref(false)
 const busy=computed(()=>submitting.value||job.value?.status==='running'||job.value?.status==='pausing')
 watch(busy, locked => emit('profile-lock', locked))
 const progressTitle=computed(()=>{
   const j=job.value
   if (submitting.value) return '正在准备任务'
   if (j?.status === 'completed') return completeDrafts.value.length ? '文案已生成' : '任务已完成'
+  if (j?.needsImageReview) return '请确认识图结果'
   if (j?.status === 'paused') return '任务已暂停'
   if (j?.status === 'pausing') return '正在等待在途请求结束'
   return identifyingImages.value ? '正在识图' : '正在生成文案'
@@ -51,6 +53,7 @@ const usingOriginalProfile = computed(() => !!props.profile && originalProfile.v
 const progressHint=computed(()=>{
   const j=job.value
   if (j?.status === 'pausing') return '正在保存已返回的结果，剩余批次可在暂停后继续。'
+  if (j?.needsImageReview) return '确认后，文案会使用当前显示的描述。'
   if (j?.status === 'paused' && !canResume.value) return '选择原模型配置并恢复任务范围后，可以继续剩余批次。'
   if (j?.status === 'paused') return '已完成结果已保留。继续时会重试失败和未完成的批次。'
   if (j?.status === 'completed') return completeDrafts.value.length ? '草稿已保存，可按成员检查并采用。' : '本次任务没有待检查的草稿。'
@@ -131,12 +134,15 @@ const canResume=computed(()=>{
     ['content_mode','analyze_images','image_limit','batch_members'].every(k=>c[k]===(s as Record<string,unknown>)[k])
 })
 const canGenerate = computed(() => !loading.value && !busy.value && !applying.value && ready.value &&
-  owners.value.length > 0 && (canResume.value || (!estimating.value && estimate.value?.slots !== 0)))
+  !imageReviewBusy.value && owners.value.length > 0 && (canResume.value || (!estimating.value && estimate.value?.slots !== 0)))
 
 function showStage(next: Stage) {
   if (stage.value === next) return
   stage.value = next
-  if (next !== 'run') imageResultsOpen.value = false
+  if (next !== 'run') {
+    imageResultsOpen.value = false
+    imageReviewBusy.value = false
+  }
   if (scrollArea.value) scrollArea.value.scrollTop = 0
   if (next === 'review') {
     const owner = reviewOwners.value.includes(reviewOwner.value) ? reviewOwner.value : reviewOwners.value[0]
@@ -251,6 +257,7 @@ function receive(result:CopyJob,initial=false){
   if(result.status==='paused')concurrency.value=Number(result.config.concurrency??3)
   job.value=result;cursor=result.revision;savedJobId=result.id;error.value='';persist()
   if(previous!==result.status){usageRevision.value++;scheduleEstimate()}
+  if (result.needsImageReview && (initial || stage.value === 'run')) imageResultsOpen.value = true
   if (result.status === 'completed' && completeDrafts.value.length && (initial || (stage.value === 'run' && !imageResultsOpen.value))) showStage('review')
   else if (initial) showStage('run')
 }
@@ -287,13 +294,22 @@ async function generate(skipImages=false){const config = props.profile
   try {
     const current = job.value
     const result = current && canResume.value
-      ? await resumeCopyJob(current.id, config, skipImages, Number(concurrency.value))
+      ? await resumeCopyJob(current.id, config, Number(concurrency.value), {skip_images: skipImages, approve_images: current.needsImageReview})
       : await startCopyJob(props.context, config, selection())
     if (alive) { receive(result); pollSoon() }
   } catch (cause) {
     if (alive) error.value = cause instanceof Error ? cause.message : String(cause)
   } finally {
     if (alive) { submitting.value = false; scheduleEstimate() }
+  }
+}
+async function redoImage(index: number, feedback?: string) {
+  const current = job.value, config = props.profile
+  if (!current?.needsImageReview || !config || !ready.value || !canResume.value) throw new Error('请恢复本次任务的模型配置')
+  const result = await resumeCopyJob(current.id, config, Number(concurrency.value), {redo_image: {index, feedback}})
+  if (alive && job.value?.id === current.id) {
+    receive(result)
+    pollSoon()
   }
 }
 async function pause() {
@@ -458,7 +474,7 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
               </label>
               <label class="batch-option" :class="{ 'option-unavailable': !contentMode }">
                 <input v-model="analyzeImages" type="checkbox" :disabled="busy || applying || !contentMode">
-                <span><strong>使用已获取的图片和表情包</strong><small>新素材会先识图，再用于文案</small></span>
+                <span><strong>使用已获取的图片和表情包</strong><small>确认识图结果后生成文案</small></span>
               </label>
             </div>
             <p v-if="contentMode" class="desk-note privacy-hint"><WorkspaceIcon name="info" :size="16" />发送前会过滤昵称、账号、链接和提及。原文节选仍可能含有可识别的信息。</p>
@@ -535,7 +551,7 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
                 <progress v-if="job.images.new" :value="job.imageCompleted" :max="job.images.new" aria-label="识图进度"></progress>
                 <small v-if="job.failedImages" class="batch-quality">{{ job.failedImages }} 张识图失败</small>
                 <button type="button" class="btn btn-sm btn-ghost image-results-toggle" :aria-expanded="imageResultsOpen"
-                  aria-controls="batch-image-results" @click="imageResultsOpen = !imageResultsOpen">
+                  aria-controls="batch-image-results" :disabled="imageReviewBusy" @click="imageResultsOpen = !imageResultsOpen">
                   {{ imageResultsOpen ? '收起识图结果' : '查看识图结果' }}
                 </button>
               </div>
@@ -546,7 +562,8 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
               </div>
             </div>
             <div v-if="job.images.referenced" id="batch-image-results" :hidden="!imageResultsOpen">
-              <AiImageResults v-if="imageResultsOpen" :key="job.id" :job="job" />
+              <AiImageResults v-if="imageResultsOpen" :key="job.id" :job="job" :can-redo="ready && canResume" :redo-image="redoImage"
+                @editing="imageReviewBusy = $event" />
             </div>
             <div class="batch-section-head progress-info">
               <p>{{ progressHint }}</p>
@@ -633,7 +650,7 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
       <div v-if="stage === 'setup'" class="batch-actions footer-actions">
         <button v-if="busy && job" class="btn btn-primary" @click="showStage('run')">查看任务进度</button>
         <button v-else-if="ready" class="btn btn-primary" :disabled="!canGenerate" @click="generate()">
-          {{ canResume ? '继续生成剩余' : '开始批量生成' }}
+          {{ canResume && job?.needsImageReview ? '确认识图并生成文案' : canResume ? '继续生成剩余' : '开始批量生成' }}
         </button>
         <RouterLink v-else class="btn" to="/settings?section=copy">管理模型配置</RouterLink>
       </div>
@@ -644,8 +661,8 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
         </button>
         <button v-else-if="submitting" class="btn btn-primary" disabled>正在提交…</button>
         <template v-else-if="job?.status === 'paused' && canResume && ready">
-          <button v-if="job.failedImages" class="btn" :disabled="!canGenerate" @click="generate(true)">跳过剩余识图，继续文案</button>
-          <button class="btn btn-primary" :disabled="!canGenerate" @click="generate()">继续生成剩余</button>
+          <button v-if="job.failedImages" class="btn" :disabled="!canGenerate" @click="generate(true)">{{ job.config.review_images ? '跳过失败图片' : '跳过剩余识图，继续文案' }}</button>
+          <button class="btn btn-primary" :disabled="!canGenerate" @click="generate()">{{ job.needsImageReview ? '确认识图并生成文案' : '继续生成剩余' }}</button>
         </template>
         <button v-else-if="completeDrafts.length && job?.status === 'completed'" class="btn btn-primary" @click="showStage('review')">检查并采用</button>
         <button v-else-if="job?.status === 'paused' && !canResume && originalProfile?.apiKey && settings.aiEnabled" class="btn btn-primary" @click="restoreJobSetup(job,true)">恢复原任务设置</button>

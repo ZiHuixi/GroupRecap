@@ -14,6 +14,7 @@ import uuid
 from . import ai_images, ai_run, ai_cost, ai_budget
 from .ai_cost import now
 from .ai import DEFAULT_BASE_URL, DEFAULT_MODEL, validate_config
+from .ai_content import cleaner
 from ..infra.log import get
 
 _LOG = get('ai')
@@ -36,6 +37,15 @@ def remaining_time(units, durations, concurrency):
     seconds = list(estimates.values())
     return {'phase': phase, 'phaseRemainingSeconds': estimates[phase],
             'remainingSeconds': None if None in seconds else sum(seconds)}
+
+
+def needs_image_review(job, units):
+    if not job.get('config', {}).get('review_images') or job.get('imagesReviewed'):
+        return False
+    images = [unit['status'] for unit in units if unit['kind'] == 'image']
+    return (all(status in ('success', 'skipped') for status in images)
+            and (bool(job['images'].get('cached')) or 'success' in images)
+            and any(unit['kind'] == 'copy' and unit['status'] == 'queued' for unit in units))
 
 
 class Jobs:
@@ -69,7 +79,7 @@ class Jobs:
             if any(j['report_id'] == body['report_id'] and j['template'] == body['template'] and j['status'] in ('running', 'pausing') for j in self.db.list_ai_jobs()):
                 raise ValueError('这份 Recap 已有进行中的任务，请先暂停或等待完成')
             job = {'id': uuid.uuid4().hex, 'report_id': body['report_id'], 'template': body['template'], 'status': 'paused',
-                   'createdAt': now(), 'config': {k: body[k] for k in ('report_id', 'template', 'base_url', 'model', 'cost_options', 'concurrency', 'batch_members', 'content_mode', 'analyze_images', 'image_limit') if k in body},
+                   'createdAt': now(), 'config': {k: body[k] for k in ('report_id', 'template', 'base_url', 'model', 'cost_options', 'concurrency', 'batch_members', 'content_mode', 'analyze_images', 'image_limit', 'review_images') if k in body},
                    'members': body.get('members', []), 'include_group': body.get('include_group', False),
                    'only_missing': body.get('only_missing', True), 'owners': owners, 'images': image_summary,
                    'resources': resources, 'error': '', 'warnings': [], 'revision': 0,
@@ -83,11 +93,16 @@ class Jobs:
             units.extend({'kind': 'copy', 'tasks': batch, 'budgetBasis': basis} for batch, basis in zip(batches, bases))
             for i, unit in enumerate(units):
                 unit.update(id=i, status='queued')
+            reviewing = needs_image_review(job, units)
+            if reviewing:
+                ai_budget.update(self.db, job, units)
             self.db.create_ai_job(job, units)
-            self.resume(job['id'], key, connection=job['config'])
+            if not reviewing:
+                self.resume(job['id'], key, connection=job['config'])
             return job['id']
 
-    def resume(self, job_id, key, *, skip_images=False, concurrency=None, cost_options=None, connection=None):
+    def resume(self, job_id, key, *, skip_images=False, approve_images=False, redo=None, roster=(),
+               concurrency=None, cost_options=None, connection=None):
         with self.lock:
             job = self.db.get_ai_job(job_id)
             if not job:
@@ -95,11 +110,21 @@ class Jobs:
             if self.closed:
                 raise ValueError('程序正在退出，请重新启动后继续')
             if job_id in self.active:
+                if redo is not None:
+                    raise ValueError('已有识图请求正在处理')
                 return
             if any(self.db.get_ai_job(k)['report_id'] == job['report_id'] and self.db.get_ai_job(k)['template'] == job['template'] for k in self.active):
                 raise ValueError('这份 Recap 已有进行中的任务')
             if not key:
                 raise ValueError('请填写 API Key 后继续，任务不会保存密钥')
+            units = self.db.ai_units(job_id)
+            reviewing = job['status'] == 'paused' and needs_image_review(job, units)
+            if reviewing and redo is None:
+                if not approve_images:
+                    raise ValueError('请确认识图结果后再生成文案')
+                job['imagesReviewed'] = True
+            elif approve_images and not job.get('imagesReviewed'):
+                raise ValueError('识图尚未完成，暂不能确认')
             config = job['config']
             connection = connection or {}
             mismatch = '请使用创建任务时的模型配置继续生成'
@@ -118,24 +143,49 @@ class Jobs:
                 job['config']['concurrency'] = concurrency
             if cost_options is not None:
                 job['config']['cost_options'] = cost_options
+            changed_units = []
+            if redo is not None:
+                if not reviewing or approve_images or skip_images:
+                    raise ValueError('请在确认识图结果前打回重做')
+                changed_units.append(self._queue_image_redo(job, units, redo, roster))
             skipped_images = 0
-            for unit in self.db.ai_units(job_id):
+            for unit in units:
                 if skip_images and unit['kind'] == 'image' and unit['status'] in ('queued', 'failed', 'uncertain'):
                     unit['status'] = 'skipped'
                     skipped_images += 1
-                    self.db.save_ai_unit(job_id, unit)
+                    changed_units.append(unit)
                 elif unit['status'] in ('failed', 'uncertain'):
                     unit.update(status='queued', error='')
-                    self.db.save_ai_unit(job_id, unit)
+                    changed_units.append(unit)
             if skipped_images:
                 job.setdefault('warnings', []).append(f'{skipped_images} 张尚未识别完成的图片已由用户跳过；评价不使用这些图片的画面语义，已成功识别的描述仍可使用。')
             job.update(status='running', error='')
-            ai_budget.update(self.db, job, self.db.ai_units(job_id))
-            self.db.save_ai_job(job)
+            ai_budget.update(self.db, job, units)
+            self.db.save_ai_job(job, units=changed_units)
             event = threading.Event()
             thread = threading.Thread(target=self._run, args=(job_id, key, event), daemon=True)
             self.active[job_id] = (event, thread)
             thread.start()
+
+    def _queue_image_redo(self, job, units, redo, roster):
+        index, feedback = redo.get('index'), redo.get('feedback', '')
+        if type(index) is not int or not 0 <= index < len(job['resources']):
+            raise ValueError('本次任务没有这张图片')
+        if not isinstance(feedback, str) or len(feedback) > 500:
+            raise ValueError('修改意见最多 500 个字符')
+        resource = job['resources'][index]
+        cache_id = resource['cacheId']
+        original = self.db.get_ai_image(cache_id)
+        if not original:
+            raise ValueError('这张图没有可重做的描述')
+        unit = next((u for u in units if u['kind'] == 'image' and u['resource']['cacheId'] == cache_id), None)
+        if unit is None:
+            unit = {'id': max(u['id'] for u in units) + 1, 'kind': 'image', 'resource': resource}
+            units.append(unit)
+            job['images']['new'] += 1
+        unit.update(status='queued', roster=roster, error='', redoError='',
+                    redo={'original': original['description'], 'feedback': cleaner(roster)(feedback, 500)})
+        return unit
 
     def pause(self, job_id):
         with self.lock:
@@ -150,10 +200,12 @@ class Jobs:
     def _execute(self, job, unit, key):
         config = {**job['config'], 'job_id': job['id'], 'unit_id': unit['id']}
         if unit['kind'] == 'image':
+            if 'redo' in unit:
+                return ai_images.describe(self.paths, self.db, unit['resource'], config, key, unit['roster'], redo=unit['redo'])
             ai_images.describe(self.paths, self.db, unit['resource'], config, key, unit['roster'])
             return {}
         tasks = deepcopy(unit['tasks'])
-        ai_images.hydrate(tasks, job['resources'], self.db)
+        ai_images.hydrate(tasks, job['resources'], self.db, job.get('imageReviews'))
         return ai_run.execute(self.db, tasks, config, key)
 
     def _run(self, job_id, key, event):
@@ -166,19 +218,22 @@ class Jobs:
             with ThreadPoolExecutor(max_workers=limit, thread_name_prefix='ai-copy') as pool:
                 for kind in ('image', 'copy'):
                     pending = [u for u in units if u['kind'] == kind and u['status'] == 'queued']
-                    if pending:
+                    pause_for_review = kind == 'copy' and needs_image_review(job, units)
+                    if pending and not pause_for_review:
                         _LOG.info('AI 批量文案 %s · %s %d 批', job_id[-8:], '识图' if kind == 'image' else '生成文案', len(pending))
-                    if kind == 'copy' and job.get('initialBudget') and job['images']['new']:
+                    if kind == 'copy' and job.get('initialBudget') and (job['images']['new'] or job.get('imageReviews')):
                         # Captions are now available. Recount once per phase,
                         # then reuse bases for all later progress predictions.
                         cfg = ai_cost.resolved_options(self.db, job['config'].get('cost_options'))
                         for unit in pending:
                             tasks = deepcopy(unit['tasks'])
-                            ai_images.hydrate(tasks, job['resources'], self.db)
+                            ai_images.hydrate(tasks, job['resources'], self.db, job.get('imageReviews'))
                             unit['budgetBasis'] = ai_cost.estimate_basis(tasks, job['config'].get('model') or DEFAULT_MODEL, cfg)
                             self.db.save_ai_unit(job_id, unit)
                         ai_budget.update(self.db, job, units)
                         self.db.save_ai_job(job)
+                    if pause_for_review:
+                        break
                     running = {}
                     while pending or running:
                         with self.lock:
@@ -195,23 +250,28 @@ class Jobs:
                             try:
                                 result = future.result()
                                 unit.update(status='success', result=result)
+                                if 'redo' in unit:
+                                    job.setdefault('imageReviews', {})[unit['resource']['cacheId']] = {
+                                        'description': result['description'], 'source': 'redone'}
                             except Exception as error:
                                 # Expected provider errors are credential-sanitized upstream.
                                 detail = str(error) if isinstance(error, ValueError) else '本地任务异常（'+type(error).__name__+'），已暂停；请查看程序日志。'
-                                unit.update(status='failed', error=detail)
-                                event.set()
-                                job['error'] = detail
-                                if '429' in detail:
-                                    limit = max(1, limit//2)
-                                    job['config']['concurrency'] = limit
-                                    job['error'] += '\n已降低并发；不会自动重试，点击继续后才重试失败批次。'
+                                if 'redo' in unit:
+                                    unit.update(status='success', redoError=detail)
+                                else:
+                                    unit.update(status='failed', error=detail)
+                                    event.set()
+                                    job['error'] = detail
+                                    if '429' in detail:
+                                        limit = max(1, limit//2)
+                                        job['config']['concurrency'] = limit
+                                        job['error'] += '\n已降低并发；不会自动重试，点击继续后才重试失败批次。'
                             with self.lock:
                                 job['revision'] += 1
                                 unit['revision'] = job['revision']
-                                self.db.save_ai_unit(job_id, unit)
                                 job['status'] = 'pausing' if event.is_set() else 'running'
                                 ai_budget.update(self.db, job, units)
-                                self.db.save_ai_job(job)
+                                self.db.save_ai_job(job, units=[unit])
                         if event.is_set() and not running:
                             break
                     if event.is_set():
@@ -225,9 +285,33 @@ class Jobs:
                 self.active.pop(job_id, None)
                 counts = {status: sum(u['status'] == status for u in units)
                           for status in ('success', 'failed', 'skipped')}
-                _LOG.info('AI 批量文案 %s · %s · 成功 %d，失败 %d，跳过 %d 批', job_id[-8:],
-                          '已完成' if job['status'] == 'completed' else '已暂停，可继续',
+                status = '待确认识图' if needs_image_review(job, units) else '已完成' if job['status'] == 'completed' else '已暂停，可继续'
+                _LOG.info('AI 批量文案 %s · %s · 成功 %d，失败 %d，跳过 %d 批', job_id[-8:], status,
                           counts['success'], counts['failed'], counts['skipped'])
+
+    def review_image(self, job_id, index, action, description, roster):
+        with self.lock:
+            job = self.db.get_ai_job(job_id)
+            if not job or not 0 <= index < len(job.get('resources', [])):
+                raise ValueError('本次任务没有这张图片')
+            if job['status'] != 'paused' or not needs_image_review(job, self.db.ai_unit_summaries(job_id)):
+                raise ValueError('请在确认识图结果前修改')
+            cache_id = job['resources'][index]['cacheId']
+            if not self.db.get_ai_image(cache_id):
+                raise ValueError('这张图没有可审查的描述')
+            reviews = job.setdefault('imageReviews', {})
+            if action == 'restore':
+                reviews.pop(cache_id, None)
+            elif action == 'edit':
+                if not isinstance(description, str) or len(description) > 180:
+                    raise ValueError('描述最多 180 个字符')
+                cleaned = cleaner(roster)(description, 180)
+                if not cleaned:
+                    raise ValueError('请输入识图描述')
+                reviews[cache_id] = {'description': cleaned, 'source': 'edited'}
+            else:
+                raise ValueError('无效的识图审查操作')
+            self.db.save_ai_job(job)
 
     def image_results(self, job_id):
         with self.lock:
@@ -239,6 +323,7 @@ class Jobs:
                 resources.setdefault(resource['cacheId'], index)
             units = {u['resource']['cacheId']: u for u in self.db.ai_units(job_id, kind='image')}
             cached = self.db.get_ai_images(resources)
+            reviews = job.get('imageReviews', {})
             rows = []
             for cache_id, index in resources.items():
                 unit = units.get(cache_id)
@@ -247,9 +332,15 @@ class Jobs:
                 if status in ('success', 'cached') and not description:
                     status = 'unavailable'
                 row = {'index': index, 'status': status}
-                if status in ('success', 'cached'):
-                    row['description'] = description
-                elif status in ('failed', 'uncertain'):
+                if description and (status in ('success', 'cached') or (unit and 'redo' in unit)):
+                    review = reviews.get(cache_id, {})
+                    row['description'] = review.get('description', description)
+                    if review:
+                        row['review'] = review['source']
+                        row['originalDescription'] = description
+                    if unit and unit.get('redoError'):
+                        row['redoError'] = unit['redoError'].partition('\n')[0]
+                if status in ('failed', 'uncertain'):
                     row['error'] = unit.get('error', '').partition('\n')[0]
                 rows.append(row)
             return rows
@@ -279,6 +370,7 @@ class Jobs:
                 'activeRequests': sum(u['status'] == 'running' for u in units),
                 'failedRequests': sum(u['status'] in ('failed', 'uncertain') for u in units),
                 'imageCompleted': sum(u['kind'] == 'image' and u['status'] == 'success' for u in units),
+                'needsImageReview': job['status'] == 'paused' and needs_image_review(job, units),
                 'warnings': job.get('warnings', []), 'failedImages': sum(u['kind'] == 'image' and u['status'] in ('failed', 'uncertain') for u in units),
                 'copies': rows, 'uncertain': any(u['status'] == 'uncertain' for u in units),
                 'initialBudget': job.get('initialBudget'), 'budget': job.get('budget'), 'eta': eta}

@@ -152,10 +152,14 @@ class Database:
                                (report_id, template, mode, mode, scope, member)).fetchone()
         return json.loads(row['value']) if row else None
 
-    def save_ai_job(self, value):
-        with self.connect() as conn:
+    def save_ai_job(self, value, *, units=()):
+        with self.connect() as conn, conn:
+            if units:
+                conn.execute('BEGIN IMMEDIATE')
             conn.execute("INSERT INTO ai_jobs VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
                          (value['id'], value['report_id'], value['template'], json.dumps(value, ensure_ascii=False)))
+            for unit in units:
+                self._write_ai_unit(conn, value['id'], unit)
 
     def get_ai_job(self, job_id):
         with self.connect() as conn:
@@ -186,9 +190,12 @@ class Database:
 
     def save_ai_unit(self, job_id, unit):
         with self.connect() as conn:
-            conn.execute("INSERT INTO ai_job_units(job_id,id,value,status,kind,revision,slots) VALUES(?,?,?,?,?,?,?) "
-                         "ON CONFLICT(job_id,id) DO UPDATE SET value=excluded.value,status=excluded.status,kind=excluded.kind,revision=excluded.revision,slots=excluded.slots",
-                         self._ai_unit_values(job_id, unit))
+            self._write_ai_unit(conn, job_id, unit)
+
+    def _write_ai_unit(self, conn, job_id, unit):
+        conn.execute("INSERT INTO ai_job_units(job_id,id,value,status,kind,revision,slots) VALUES(?,?,?,?,?,?,?) "
+                     "ON CONFLICT(job_id,id) DO UPDATE SET value=excluded.value,status=excluded.status,kind=excluded.kind,revision=excluded.revision,slots=excluded.slots",
+                     self._ai_unit_values(job_id, unit))
 
     def ai_units(self, job_id, *, kind=None):
         query = 'SELECT value FROM ai_job_units WHERE job_id=?'

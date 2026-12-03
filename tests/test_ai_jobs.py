@@ -290,6 +290,72 @@ def test_optional_failed_images_can_be_skipped_without_inventing_captions(api, c
     assert all(not any('images' in e for e in t.get('contentEvidence', [])) for t in seen)
 
 
+@pytest.mark.parametrize('cached', [False, True])
+def test_confirmed_image_redo_and_edits_feed_the_copy_request(api, context, monkeypatch, cached):
+    import io
+    from PIL import Image
+    from app.deliver.ai_images import VERSION
+
+    snapshot, ctx = context
+    client = api.client
+    state = client.app.state
+    headers = {'X-API-Key': 'test-key'}
+    task = client.post('/api/ai/slots', json={**ctx, 'content_mode': True}).json()['tasks'][0]
+    task['_imageKeys'] = ['a'*32]
+    task['_imageUsage'] = {'a'*32: {'position': 2, 'count': 17}}
+    buf = io.BytesIO()
+    Image.new('RGB', (32, 32), 'red').save(buf, 'WEBP')
+    input_id = snapshot['provenance'].get('uploadId', snapshot['analysisId'])
+    resource = {'key': 'a'*32, 'cacheId': 'b'*64, 'inputId': input_id, 'version': VERSION,
+                'resourceId': asset_store.publish(state.paths.assets, input_id, buf.getvalue())}
+    if cached:
+        state.db.save_ai_image(resource['cacheId'], {'description': '首次描述'})
+    requests, copies = [], []
+    outcomes = iter(([] if cached else ['首次描述']) + ['无意见重做', '带意见重做', None])
+
+    def vision(**kwargs):
+        requests.append(kwargs['messages'][1]['content'])
+        caption = next(outcomes)
+        if caption is None:
+            raise ValueError('模拟识图失败')
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps({'description': caption})))],
+                               usage={'prompt_tokens': 100, 'completion_tokens': 20})
+
+    def copy(tasks, **kwargs):
+        copies.extend(tasks)
+        return fake(tasks)
+
+    monkeypatch.setattr('openai.OpenAI', lambda **kwargs: SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=vision))))
+    monkeypatch.setattr('app.deliver.ai.compose_module_copies', copy)
+    body = {**options(ctx, snapshot, 0), 'include_group': True, 'review_images': True, 'concurrency': 1}
+    images = {'referenced': 1, 'cached': int(cached), 'new': int(not cached), 'missing': 0, 'omitted': 0, 'limit': 20}
+    job_id = state.ai_copy_jobs.create(body, [[task]], [''], [resource], images, snapshot['roster'], 'test-key')
+    url = '/api/ai/jobs/'+job_id
+    assert until(client, job_id, 'paused')['needsImageReview'] and not copies
+    assert client.post(url+'/resume', json={}, headers=headers).status_code == 400
+    assert client.post(url+'/resume', json={'redo_image': {'index': 0}}, headers=headers).status_code == 200
+    assert until(client, job_id, 'paused')['needsImageReview']
+    assert len(requests[-1]) == 1
+    assert client.post(url+'/resume', json={'redo_image': {'index': 0, 'feedback': '看看手势'}}, headers=headers).status_code == 200
+    assert until(client, job_id, 'paused')['needsImageReview']
+    assert requests[-1][0] == requests[-2][0]
+    assert json.loads(requests[-1][1]['text']) == {'首次识图结果': '首次描述', '修改意见': '看看手势'}
+    assert client.get(url+'/images').json()['images'][0]['description'] == '带意见重做'
+
+    assert client.post(url+'/resume', json={'redo_image': {'index': 0}}, headers=headers).status_code == 200
+    assert until(client, job_id, 'paused')['needsImageReview']
+    row = client.get(url+'/images').json()['images'][0]
+    assert row['description'] == '带意见重做' and row['redoError'] == '模拟识图失败'
+    assert client.patch(url+'/images/0', json={'action': 'edit', 'description': '人工核对的描述'}).status_code == 200
+    assert client.get(url+'/images').json()['images'][0]['review'] == 'edited'
+    assert not copies and len(requests) == (3 if cached else 4)
+    assert client.post(url+'/resume', json={'approve_images': True}, headers=headers).status_code == 200
+    until(client, job_id)
+    assert copies[0]['contentEvidence'][-1]['images'] == [{'description': '人工核对的描述', 'position': 2, 'count': 17}]
+    assert state.db.get_ai_image(resource['cacheId'])['description'] == '首次描述'
+    assert client.patch(url+'/images/0', json={'action': 'edit', 'description': '迟到的修改'}).status_code == 400
+
+
 def test_group_content_slots_have_real_evidence_and_statistics_mode_stays_private(api, context):
     _, ctx = context
     content = api.client.post('/api/ai/slots', json={**ctx, 'content_mode': True}).json()['tasks']
