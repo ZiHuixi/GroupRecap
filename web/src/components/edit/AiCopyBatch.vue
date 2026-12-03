@@ -557,7 +557,7 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
         </div>
       </div>
 
-      <div v-if="!external && (stage === 'run' || stage === 'images')" class="batch-run">
+      <div v-if="stage === 'run' || stage === 'images'" v-show="!external" class="batch-run">
         <section class="batch-progress batch-card" aria-labelledby="batch-progress-heading" :data-state="job?.status">
           <div class="progress-heading" role="status">
             <span class="progress-icon"><WorkspaceIcon name="progress" :size="23" /></span>
