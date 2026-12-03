@@ -4,13 +4,8 @@ import { useRoute } from 'vue-router'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { aiProfileLabel, newAiProfile, settings, saveLocalSettings, type Settings } from '../store'
 import { IMAGE_TIERS, IMAGE_TIER_DESCRIPTIONS, IMAGE_TIER_NOTE } from '../api/ai'
-import { fetchStorage } from '../api/settings'
 import { fetchAiModels, testAiConnection } from '../api/ai'
-import { fetchAnalyses, fetchAnalysisStorage } from '../api/analysis'
-import { fetchHistory, fetchHistoryStorage, historyDate } from '../api/napcat'
-import TaskStorage from '../components/TaskStorage.vue'
-import StorageCleanup from '../components/StorageCleanup.vue'
-import { bytes } from '../lib/format'
+import StorageManager from '../components/StorageManager.vue'
 import AiCostSettings from '../components/edit/AiCostSettings.vue'
 import AiUsage from '../components/edit/AiUsage.vue'
 import AnalysisExecution from '../components/edit/AnalysisExecution.vue'
@@ -79,13 +74,6 @@ function removeProfile() {
   if (draft.value.defaultAiProfileId === editedProfileId.value) draft.value.defaultAiProfileId = profiles[0]?.id ?? ''
   editedProfileId.value = draft.value.defaultAiProfileId
 }
-const storage = ref<Awaited<ReturnType<typeof fetchStorage>>>()
-const storageLoading = ref(false)
-const storageCleaning = ref(false)
-const storageError = ref('')
-const taskStorageError = ref('')
-const captureTasks = ref<Awaited<ReturnType<typeof fetchHistory>>>([])
-const analysisTasks = ref<Awaited<ReturnType<typeof fetchAnalyses>>['analyses']>([])
 const sections = [
   { id: 'storage', name: '本机存储', icon: 'history' },
   { id: 'analysis', name: '分析性能', icon: 'progress' },
@@ -94,7 +82,7 @@ const sections = [
   { id: 'about', name: '关于与更新', icon: 'info' },
 ] as const
 const sectionQuery = useRoute().query.section
-const current = ref<(typeof sections)[number]['id']>(sectionQuery === 'copy' || sectionQuery === 'exports' || sectionQuery === 'about' ? sectionQuery : 'analysis')
+const current = ref<(typeof sections)[number]['id']>(sectionQuery === 'copy' || sectionQuery === 'exports' || sectionQuery === 'about' || sectionQuery === 'storage' ? sectionQuery : 'analysis')
 
 const dirty = computed(() => {
   if (current.value === 'analysis') return !!execution.value?.dirty
@@ -107,31 +95,6 @@ function selectSection(section: typeof current.value) {
   current.value = section
   saveError.value = ''
   savedSection.value = ''
-  if (section === 'storage') void loadStorage()
-}
-
-async function loadAnalysisTasks() {
-  const tasks: typeof analysisTasks.value = []
-  const limit = 500
-  while (true) {
-    const { analyses } = await fetchAnalyses(limit, tasks.length)
-    tasks.push(...analyses)
-    if (analyses.length < limit) return tasks
-  }
-}
-
-async function loadStorage() {
-  if (storageLoading.value) return
-  storageLoading.value = true
-  storageError.value = ''
-  taskStorageError.value = ''
-  const [data, captures, analyses] = await Promise.allSettled([fetchStorage(), fetchHistory(), loadAnalysisTasks()])
-  if (data.status === 'fulfilled') storage.value = data.value
-  else storageError.value = (data.reason as Error).message
-  captureTasks.value = captures.status === 'fulfilled' ? captures.value : []
-  analysisTasks.value = analyses.status === 'fulfilled' ? analyses.value : []
-  if (captures.status === 'rejected' || analyses.status === 'rejected') taskStorageError.value = '部分任务明细暂不可用。'
-  storageLoading.value = false
 }
 
 async function save() {
@@ -261,45 +224,7 @@ async function save() {
           </div>
           <div class="settings-body" v-show="current === 'analysis'"><AnalysisExecution ref="execution" /></div>
           <div class="settings-body" v-show="current === 'exports'"><ExportLimitSettings ref="exportLimits" /></div>
-          <section v-if="current === 'storage'" class="settings-body desk-section" aria-labelledby="storage-heading">
-            <div class="row storage-heading">
-              <h2 id="storage-heading">本机存储</h2>
-              <button class="btn btn-sm" type="button" :disabled="storageLoading || storageCleaning" @click="loadStorage">刷新</button>
-            </div>
-            <p v-if="storageLoading" class="muted" role="status">正在统计数据目录…</p>
-            <p v-if="storageError" class="desk-alert" role="alert">{{ storageError }}<template v-if="storage">，当前显示上次统计。</template></p>
-            <template v-if="storage">
-              <dl class="desk-overview"><div><dt>数据目录总大小</dt><dd>{{ bytes(storage.bytes) }}</dd></div></dl>
-              <div class="field">数据目录 <code class="storage-path muted">{{ storage.root }}</code></div>
-              <StorageCleanup :items="storage.cleanup" :loading="storageLoading || !!storageError"
-                @busy="storageCleaning = $event" @cleaned="loadStorage" />
-              <table v-if="storage.rows.length" class="desk-table storage-table" aria-label="磁盘占用明细">
-                <thead><tr><th scope="col">类别</th><th scope="col">大小</th></tr></thead>
-                <tbody>
-                  <tr v-for="row in storage.rows" :key="row.key">
-                    <th scope="row">{{ row.label }}</th><td class="num">{{ bytes(row.bytes) }}</td>
-                  </tr>
-                </tbody>
-              </table>
-              <section aria-labelledby="task-storage-heading" class="storage-tasks">
-                <h3 id="task-storage-heading">按任务查看</h3>
-                <p v-if="taskStorageError" class="muted" role="status">{{ taskStorageError }}</p>
-                <p v-if="!captureTasks.length && !analysisTasks.length && !taskStorageError" class="muted">暂无聊天获取或分析任务。</p>
-                <template v-if="captureTasks.length">
-                  <h4>聊天获取</h4>
-                  <TaskStorage v-for="task in captureTasks" :key="task.id"
-                    :label="`${task.spec.name || task.spec.group} · ${historyDate(task.spec.start)} 至 ${historyDate(task.spec.end)}`"
-                    :load="() => fetchHistoryStorage(task.id)" />
-                </template>
-                <template v-if="analysisTasks.length">
-                  <h4>分析</h4>
-                  <TaskStorage v-for="task in analysisTasks" :key="task.analysisId"
-                    :label="`${task.group.name || '群聊报告'} · ${task.createdAt.replace('T', ' ').slice(0, 19)} · ${task.analysisId.slice(-6)}`"
-                    :load="() => fetchAnalysisStorage(task.analysisId)" />
-                </template>
-              </section>
-            </template>
-          </section>
+          <StorageManager v-if="current === 'storage'" />
           <VersionSettings v-if="current === 'about'" class="settings-body" />
         </fieldset>
         <footer v-if="current !== 'storage' && current !== 'about'" class="panel-actions settings-actions">
@@ -420,12 +345,4 @@ async function save() {
 .connection-result { margin: 0; white-space: pre-wrap; }
 .connection-result.desk-alert { max-height: 30vh; overflow: auto; }
 .ai-endpoint-help { overflow-wrap: anywhere; }
-.storage-heading { justify-content: space-between; }
-.storage-path { overflow-wrap: anywhere; }
-.storage-table { margin-top: 12px; }
-.storage-tasks { display: grid; gap: 8px; }
-.storage-tasks h3, .storage-tasks h4 { margin: 8px 0 0; }
-.storage-tasks :deep(.task-storage) { padding: 8px 0; border-bottom: 1px solid var(--border); }
-.storage-table tbody th { font-weight: normal; }
-.storage-table tr > :last-child { text-align: right; white-space: nowrap; }
 </style>

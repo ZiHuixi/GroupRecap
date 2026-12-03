@@ -8,4 +8,4 @@
 
 主题使用当前 `Analysis / Plan / Scene` 契约。优先在 `templates/_workshop/` 迭代，通过套件生成预览与导出。完整创建任务可以安装为新的本地可选主题。替换现有主题、设为默认或推送远端需要用户明确要求。
 
-其他开发任务按 [开发说明](DEVELOPMENT.md) 和相关模块文档推进。
+其他开发任务按 [开发说明](docs/DEVELOPMENT.md) 和相关模块文档推进。

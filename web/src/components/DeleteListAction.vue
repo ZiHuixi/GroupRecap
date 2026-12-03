@@ -9,6 +9,8 @@ const props = defineProps<{
   remove: () => Promise<void>
   disabled?: boolean
   disabledReason?: string
+  direct?: boolean
+  pendingLabel?: string
 }>()
 
 const trigger = ref<HTMLButtonElement>()
@@ -49,7 +51,7 @@ function positionActions() {
 }
 
 function openConfirmation() {
-  popover.value?.hidePopover()
+  dismissActions()
   trigger.value?.focus()
   error.value = ''
   dialog.value?.showModal()
@@ -81,12 +83,15 @@ onBeforeUnmount(removePositionListeners)
 
 <template>
   <div class="delete-list-action">
-    <button ref="trigger" type="button" class="btn btn-sm btn-icon btn-ghost more-trigger"
+    <button v-if="direct" ref="trigger" type="button" class="btn btn-sm"
+      :aria-label="`${label} · ${item}`" :disabled="disabled" :title="disabled ? disabledReason : undefined"
+      @click="openConfirmation">{{ label }}</button>
+    <button v-else ref="trigger" type="button" class="btn btn-sm btn-icon btn-ghost more-trigger"
       :aria-label="`更多操作 · ${item}`" :aria-controls="`${id}-actions`" :aria-expanded="expanded"
       :popovertarget="`${id}-actions`" :title="disabled && disabledReason ? disabledReason : '更多操作'" :disabled="disabled">
       <WorkspaceIcon name="more" :size="18" />
     </button>
-    <div :id="`${id}-actions`" ref="popover" popover="auto" class="list-actions" @toggle="positionActions">
+    <div v-if="!direct" :id="`${id}-actions`" ref="popover" popover="auto" class="list-actions" @toggle="positionActions">
       <button type="button" class="delete-action" @click="openConfirmation"><WorkspaceIcon name="trash" :size="16" />{{ label }}</button>
     </div>
     <Teleport to="body">
@@ -100,7 +105,7 @@ onBeforeUnmount(removePositionListeners)
           <p v-if="error" class="desk-alert" role="alert">{{ error }}</p>
           <div class="confirm-actions">
             <button ref="cancellingButton" type="button" class="btn" :disabled="pending" @click="closeConfirmation">取消</button>
-            <button type="submit" class="btn confirm-delete" :disabled="pending">{{ pending ? '正在删除…' : label }}</button>
+            <button type="submit" class="btn confirm-delete" :disabled="pending">{{ pending ? pendingLabel || '正在删除…' : label }}</button>
           </div>
         </form>
       </dialog>

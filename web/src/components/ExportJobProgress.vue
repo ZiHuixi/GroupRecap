@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import type { ExportJob } from '../api/export'
-import { duration } from '../lib/format'
+import { computed, ref } from 'vue'
+import { revealExport, type ExportJob } from '../api/export'
+import { bytes, duration } from '../lib/format'
 import ExportBudgetUsage from './ExportBudgetUsage.vue'
 
 const props = defineProps<{ job: ExportJob }>()
+const revealing = ref(false)
+const revealError = ref('')
 const stages: Record<ExportJob['stage'], string> = {
   queued: '等待导出', prepare: '准备报告', assets: '加载素材', render: '渲染报告',
   package: '整理站点文件', compress: '打包并测量 ZIP', optimize: '优化资源并复核上限', saving: '保存 ZIP',
@@ -16,6 +18,14 @@ const label = computed(() => {
   if (job.status === 'cancelled') return '已取消'
   return job.cancelRequested ? '正在取消' : stages[job.stage]
 })
+
+async function reveal(path: string) {
+  revealing.value = true
+  revealError.value = ''
+  try { await revealExport(path) }
+  catch (failure) { revealError.value = (failure as Error).message }
+  finally { revealing.value = false }
+}
 </script>
 
 <template>
@@ -30,6 +40,14 @@ const label = computed(() => {
       {{ job.etaSeconds === null ? '正在估算剩余时间…' : `预计还需 ${duration(job.etaSeconds)}` }}
     </small>
     <p v-if="job.error" class="desk-alert failure-detail" role="alert">{{ job.error }}</p>
+    <div v-if="job.result" class="job-result">
+      <div class="result-file">
+        <strong>{{ job.result.name }}</strong>
+        <small class="muted">{{ bytes(job.result.bytes) }}</small>
+      </div>
+      <button class="btn btn-sm" :disabled="revealing" :aria-label="`在文件夹中显示 ${job.result.name}`" @click="reveal(job.result.path)">在文件夹中显示</button>
+    </div>
+    <p v-if="revealError" class="desk-alert failure-detail" role="alert">{{ revealError }}</p>
     <ExportBudgetUsage v-if="job.budget" :budget="job.budget" />
   </div>
 </template>
@@ -44,4 +62,6 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
 @media (forced-colors: active) { progress { appearance: auto; } }
 .failed { color: var(--danger); }
 .failure-detail { margin: 0; overflow-wrap: anywhere; }
+.job-result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.result-file { display: grid; flex: 1 1 160px; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
 </style>

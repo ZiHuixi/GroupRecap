@@ -432,69 +432,76 @@
       return { stage, mount, label, reading, meta };
     }
 
-    function pictures(target, record) {
-      const items = (record?.top || []).slice(0, 4).filter(item => personalImages.has(item.md5));
-      const { stage, mount, label, reading, meta } = galleryStage('popcorn');
-      if (!items.length) {
-        add(mount, el('div', 'story-image personal-gallery-message', '没有可展示的贴纸'));
-        label.textContent = '常用表情包';
-        reading.textContent = '—';
-        add(target, stage);
-        return;
+    async function loadPicture(item, rank, urls) {
+      const image = el('img');
+      image.referrerPolicy = 'no-referrer';
+      for (const url of urls) {
+        image.src = url;
+        try {
+          await image.decode();
+          return { item, rank, image };
+        } catch {
+          // Try the next source before dropping this print from the gallery.
+        }
       }
+      return null;
+    }
+
+    function pictures(target, record, prints) {
+      const { stage, mount, label, reading, meta } = galleryStage('popcorn');
+      const pictureFrame = (image, caption) => {
+        const print = image.cloneNode(false);
+        print.alt = caption;
+        return add(el('div', 'story-image'), print);
+      };
       const wall = el('div', 'personal-photo-wall');
       const tiles = [];
       function show(index) {
-        const item = items[index];
+        const { item, rank, image } = prints[index];
         clear(mount);
-        add(mount, stories.media(item, data, '常用表情包 ' + (index + 1)));
-        label.textContent = '收藏 #' + String(index + 1).padStart(2, '0');
-        reading.textContent = Number.isFinite(item.count) ? stories.fmt(item.count) + ' 次' : stories.display(item, ' 次');
+        add(mount, pictureFrame(image, '常用表情包 ' + rank));
+        label.textContent = '表情包 #' + String(rank).padStart(2, '0');
+        reading.textContent = stories.fmt(item.count) + ' 次';
         tiles.forEach((tile, i) => tile.setAttribute('aria-pressed', String(index === i)));
         window.QQ_POP_MOTION.refresh(mount);
         window.QQ_POP_MOTION.refresh(reading);
       }
-      meta.textContent = Number.isFinite(record.total) ? '本期共发 ' + stories.fmt(record.total) + ' 次' : '本期使用';
-      items.forEach((item, i) => {
-        const count = Number.isFinite(item.count) ? stories.fmt(item.count) + ' 次' : stories.display(item, ' 次');
+      meta.textContent = Number.isFinite(record.total) ? '本期共发 ' + stories.fmt(record.total) + ' 次' : '';
+      prints.forEach(({ item, rank, image }, i) => {
+        const count = stories.fmt(item.count) + ' 次';
         const tile = button('', () => show(i), 'gallery-chip');
-        tile.setAttribute('aria-label', '查看第 ' + (i + 1) + ' 张，' + count);
-        add(tile, stories.media(item, data, ''), el('small', '', count));
+        tile.setAttribute('aria-label', '查看第 ' + rank + ' 款表情包，' + count);
+        add(tile, pictureFrame(image, ''), el('small', '', count));
         tiles.push(tile);
         add(wall, tile);
       });
-      add(target, stage, items.length > 1 ? wall : null);
+      add(target, stage, prints.length > 1 ? wall : null);
       show(0);
     }
 
-    function expressionFeature(target, record, type, usage) {
+    function expressionFeature(target, choices, type, total) {
       const qq = type === 'QQ 表情';
       const { stage, mount, label, reading, meta } = galleryStage(qq ? 'shush' : 'laugh');
-      const fallback = record?.glyph || record?.label || stories.display(record);
-      const ranked = (record?.top || []).filter(item => item.label && Number.isFinite(item.count) && item.count > 0).slice(0, 4);
-      const choices = ranked.length ? ranked : record?.value > 0 ? [{ label: fallback, faceId: record.faceId, count: record.value }] : [];
       const track = el('span', 'personal-glyph-usage-track');
       const fill = el('i');
       track.setAttribute('aria-hidden', 'true');
       add(track, fill);
       const share = el('div', 'personal-glyph-usage');
       const percent = el('strong');
-      const total = !usage?.state ? usage?.value : null;
       add(share, el('span', '', '这款占该类使用次数'), percent, track);
       const wall = el('div', 'personal-photo-wall');
       const tiles = [];
       const glyphView = item => {
         const art = el('div', 'story-image personal-glyph-mat');
-        const key = item ? String(item.label).replace(/^\//, '') : '';
-        const url = qq && window.REPORT_SHARED_ASSETS.image('qq-faces', item?.faceId || key);
+        const key = String(item.label).replace(/^\//, '');
+        const url = qq && window.REPORT_SHARED_ASSETS.image('qq-faces', item.faceId || key);
         if (url) {
           const symbol = el('img', 'personal-expression-symbol');
           symbol.src = url;
           symbol.alt = key;
           add(art, symbol);
         } else {
-          const isLabel = qq || !key;
-          add(art, el('span', 'personal-expression-symbol' + (isLabel ? ' personal-glyph-label' : ''), key || '暂无记录'));
+          add(art, el('span', 'personal-expression-symbol' + (qq ? ' personal-glyph-label' : ''), key));
         }
         return art;
       };
@@ -502,11 +509,11 @@
         const item = choices[index];
         clear(mount);
         add(mount, glyphView(item));
-        label.textContent = item && choices.length > 1 ? type + ' #' + String(index + 1).padStart(2, '0') : '常用 ' + type;
-        reading.textContent = item ? stories.fmt(item.count) + ' 次' : '—';
-        meta.textContent = qq && item ? String(item.label).replace(/^\//, '') : Number.isFinite(total) ? '本期共用 ' + stories.fmt(total) + ' 次' : '';
+        label.textContent = choices.length > 1 ? type + ' #' + String(index + 1).padStart(2, '0') : '常用 ' + type;
+        reading.textContent = stories.fmt(item.count) + ' 次';
+        meta.textContent = qq ? String(item.label).replace(/^\//, '') : Number.isFinite(total) ? '本期共用 ' + stories.fmt(total) + ' 次' : '';
         tiles.forEach((tile, i) => tile.setAttribute('aria-pressed', String(index === i)));
-        if (item && total > 0 && item.count <= total) {
+        if (total > 0 && item.count <= total) {
           const fraction = (item.count / total * 100).toFixed(1) + '%';
           percent.textContent = fraction;
           fill.style.width = fraction;
@@ -530,19 +537,19 @@
     }
 
     function galleryUsage(target, categories) {
-      if (!categories.every(([, record]) => !record?.state && Number.isFinite(record?.value) && record.value >= 0)) return;
-      const total = categories.reduce((sum, [, record]) => sum + record.value, 0);
+      if (categories.some(([, count]) => count === null)) return;
+      const total = categories.reduce((sum, [, count]) => sum + count, 0);
       if (!total) return;
       const panel = el('section', 'personal-gallery-usage');
       const track = el('div', 'personal-gallery-usage-bar');
       track.setAttribute('aria-hidden', 'true');
       const legend = el('div', 'personal-gallery-usage-readings');
-      categories.forEach(([label, record]) => {
-        const percent = (record.value / total * 100).toFixed(1) + '%';
+      categories.forEach(([label, count]) => {
+        const percent = (count / total * 100).toFixed(1) + '%';
         const fill = el('span');
         fill.style.width = percent;
         const piece = el('span');
-        piece.title = stories.fmt(record.value) + ' 次';
+        piece.title = stories.fmt(count) + ' 次';
         add(piece, el('i'), el('span', '', label), el('strong', '', percent));
         add(track, fill);
         add(legend, piece);
@@ -782,49 +789,81 @@
       }
       case 'gallery': {
         const counts = el('dl', 'personal-expression-counts');
+        const usable = record => record && (!record.state || record.state === 'ok');
         const families = [
-          ['pictures', '表情包', 'camera-with-flash'],
-          ['emoji', 'Emoji', 'laugh'],
-          ['face', 'QQ 表情', 'shush']
-        ];
-        for (const [key, label, art] of families) {
+          ['pictures', 'count', '表情包', 'camera-with-flash'],
+          ['emoji', 'emojiCount', 'Emoji', 'laugh'],
+          ['face', 'faceCount', 'QQ 表情', 'shush']
+        ].map(([key, countKey, label, art]) => {
           const record = row(key);
-          if (!record || record.state && record.state !== 'ok') continue;
+          const usage = row(countKey);
+          const total = usable(usage) && Number.isFinite(usage.value) && usage.value >= 0 ? usage.value : null;
+          const isPicture = key === 'pictures';
+          const hasItem = item => (isPicture ? item.md5 || item.imageUrl : item.label)
+            && Number.isFinite(item.count) && item.count > 0;
+          const choices = usable(record) ? (record.top || []).filter(hasItem).slice(0, 4) : [];
+          if (usable(record) && !choices.length) {
+            const lead = { ...record, label: record.glyph || record.label, count: record.value };
+            if (hasItem(lead)) choices.push(lead);
+          }
+          const insufficient = [record?.state, usage?.state, data.reader?.outputs?.[output(key)]?.status,
+            data.reader?.outputs?.[output(countKey)]?.status].includes('insufficient');
+          return { key, label, art, record, total, choices, insufficient };
+        });
+
+        const types = families.filter(family => family.choices.length);
+        for (const { key, label, art, record, total, choices, insufficient } of families) {
+          const ranked = choices.length > 0;
+          if (!ranked && total === null) continue;
           const cell = el('div');
           cell.dataset.family = key;
-          const maximum = Number.isFinite(record?.value) ? stories.fmt(record.value) + ' 次' : '—';
-          const kinds = Number.isFinite(record?.distinct) ? '用过 ' + stories.fmt(record.distinct) + ' 种' : '种类未统计';
-          add(cell, emoji(art), el('dt', '', label), el('span', 'personal-gallery-metric-label', '单款最高'),
-            el('dd', '', maximum), el('small', '', kinds));
+          const metric = ranked ? '单款最高' : '本期使用';
+          let note = '';
+          if (ranked && Number.isFinite(record.distinct)) note = '用过 ' + stories.fmt(record.distinct) + ' 种';
+          if (!ranked && total > 0 && types.length) note = insufficient ? '样本不足' : '暂无单款记录';
+          const value = ranked ? (Number.isFinite(record.value) && record.value > 0 ? record.value : choices[0].count) : total;
+          add(cell, emoji(art), el('dt', '', label), el('span', 'personal-gallery-metric-label', metric),
+            el('dd', '', stories.fmt(value) + ' 次'), note ? el('small', '', note) : null);
           add(counts, cell);
         }
-        function galleryView(key, draw) {
-          return target => {
-            counts.dataset.activeFamily = key;
-            draw(target);
-          };
-        }
-        const types = families.filter(([key]) => row(key)?.value > 0 && !row(key).state);
+
         if (!types.length) {
-          noPersonalData('这段时间暂无可展示的贴纸或表情。', 'popcorn');
-          break;
+          let message = '这段时间暂无可展示的表情使用数据。';
+          if (families.every(family => family.total === 0)) message = '这段时间没有使用表情包、Emoji 或 QQ 表情。';
+          else if (families.some(family => family.insufficient)) message = '样本不足，暂时无法展示常用表情。';
+          else if (families.some(family => family.total > 0)) message = '已统计使用次数，暂无可展示的单款表情。';
+          noPersonalData(message, 'popcorn');
         }
-        const pictureCount = row('count');
-        const showPictures = types.some(([key]) => key === 'pictures');
-        const visibleTypes = showPictures ? types : [families[0], ...types];
-        if (!showPictures && !counts.querySelector('[data-family="pictures"]')) {
-          const cell = el('div');
-          cell.dataset.family = 'pictures';
-          const known = !pictureCount?.state && Number.isFinite(pictureCount?.value);
-          add(cell, emoji('camera-with-flash'), el('dt', '', '表情包'), el('dd', '', known ? stories.fmt(pictureCount.value) + ' 次' : '暂无数据'));
-          counts.prepend(cell);
-        }
-        stories.tabs(content, visibleTypes.map(([key, label]) => key === 'pictures'
-          ? ['常用表情包', galleryView(key, target => pictures(target, row(key)))]
-          : [label, galleryView(key, target => expressionFeature(target, row(key), label, row(key + 'Count')))]),
-          null, showPictures ? 0 : 1);
         if (counts.children.length) add(content, counts);
-        galleryUsage(content, [['表情包', row('count')], ['Emoji', row('emojiCount')], ['QQ 表情', row('faceCount')]]);
+        if (!types.length) break;
+        galleryUsage(content, families.map(({ label, total }) => [label, total]));
+
+        const [stickers] = families;
+        const candidates = stickers.choices.map((item, index) => ({ item, rank: index + 1, urls: stories.mediaSources(item, data) }))
+          .filter(candidate => personalImages.has(candidate.item.md5) && candidate.urls.length);
+        function renderGallery(prints) {
+          const views = types.filter(({ key }) => key !== 'pictures' || prints.length);
+          if (!views.length) {
+            content.classList.add('personal-gallery-summary');
+          } else {
+            const gallery = document.createDocumentFragment();
+            stories.tabs(gallery, views.map(({ key, label, record, total, choices }) => [
+              key === 'pictures' ? '常用表情包' : label,
+              target => {
+                counts.dataset.activeFamily = key;
+                if (key === 'pictures') pictures(target, record, prints);
+                else expressionFeature(target, choices, label, total);
+              }
+            ]));
+            content.prepend(gallery);
+          }
+          content.dispatchEvent(new Event('storycontentchange', { bubbles: true }));
+        }
+        if (candidates.length) {
+          Promise.all(candidates.map(({ item, rank, urls }) => loadPicture(item, rank, urls))).then(prints => {
+            if (content.isConnected) renderGallery(prints.filter(Boolean));
+          });
+        } else renderGallery([]);
         break;
       }
       case 'expressions': {

@@ -1,10 +1,12 @@
-"""File accounting and cleanup of disposable files in the data directory."""
+"""Account for application files and handle local storage maintenance."""
 from __future__ import annotations
 
 import os
 import re
+import shutil
 import stat
 from contextlib import ExitStack
+from heapq import nsmallest
 from pathlib import Path
 
 from ..napcat.locking import Lease
@@ -20,6 +22,7 @@ STORAGE_LABELS = {
     **CORPUS_LABELS,
     'analyses': '分析结果',
     'assets': '报告素材',
+    'uploads': '旧版导入文件',
     'plans': '报告版式',
     'exports': '报告导出文件',
     'text-reviews': '文本审核记录',
@@ -36,6 +39,34 @@ STORAGE_LABELS = {
     'jobs': '任务记录',
     'logs': '运行日志',
     'other': '其他数据文件',
+}
+DIRECT_CATEGORIES = {'analyses', 'assets', 'uploads', 'plans', 'exports', 'text-reviews', 'media', 'jobs', 'logs'}
+NAPCAT_RUNTIME_FILES = ('runtime-manifest.json', 'connection.json', 'endpoint.json', 'groups.json')
+
+STORAGE_IMPACT = {
+    'messages': '随聊天获取任务或报告管理。删除最后一个引用时可能同时移除本机消息，之后需要重新获取。',
+    'derived': '可清理后重新计算。下次分析和审核可能更慢。',
+    'evidence': '审核证据按报告维护。手动移除数据库可能导致文本审核无法重新打开。',
+    'archiveOther': '包含消息快照的身份映射和归档辅助数据。手动移除可能使关联报告无法审核或重算。',
+    'analyses': '删除报告会移除分析结果及关联版式、审核、导出和专属素材。',
+    'assets': '报告专用素材随报告删除。仍被其他报告引用的素材会保留。手动移除会使这些报告缺图。',
+    'uploads': '可能含旧版导入的原始聊天文件。手动移除后，旧报告可能失去重算来源。',
+    'plans': '删除版式会丢失模板选择、排版和保存在版式里的文案。',
+    'exports': '删除本机文件及对应的导出记录。报告仍可编辑并重新导出，已复制或发布的副本仍可访问。',
+    'text-reviews': '删除报告会同时移除审核记录。手动移除会丢失审核选择，报告可能需要重新审核。',
+    'media': '删除报告会同时移除其素材记录。手动移除可能丢失素材选择和获取进度。',
+    'napcatRuntime': '移除运行环境会清除其配置、登录状态和缓存。下次获取聊天前需重新准备并登录。',
+    'napcatTasks': '删除获取记录会丢失进度。原消息在最后一个引用移除后也可能被清理。',
+    'napcatOther': '连接配置随运行环境移除。删除其他状态文件可能使 QQ 连接中断或需要重新配置。',
+    'chatMedia': '需要时重新获取。部分过期图片可能无法再次下载。',
+    'avatars': '需要时重新下载。头像暂时可能显示为占位图。',
+    'jieba': '下次分词时重新生成。',
+    'temporary': '分析临时文件可清理。其他临时文件可能仍被程序占用。',
+    'cacheOther': '应用没有登记这些文件的用途。手动移除前可先备份。',
+    'database': '可回收 SQLite 空闲页。手动移除数据库或其日志会危及设置、报告索引和 AI 记录。',
+    'jobs': '任务记录随报告删除。手动移除可能中断分析或丢失续跑状态，锁文件在运行期间必须保留。',
+    'logs': '可清理历史诊断日志。当前日志仍由程序打开，退出后才适合手动移除。',
+    'other': '应用没有登记这些文件的用途。手动移除前可先备份。',
 }
 
 
@@ -87,8 +118,8 @@ def file_sizes(root: Path, start: Path | None = None, *, on_error=None):
     while pending:
         path = pending.pop()
         try:
-            info = path.lstat()
-            if _is_link(info):
+            info = _local_stat(root, path)
+            if info is None:
                 continue
             if stat.S_ISDIR(info.st_mode):
                 with os.scandir(path) as entries:
@@ -134,7 +165,9 @@ def _storage_category(parts):
         }.get(child, 'cacheOther')
     if top in {'groupreport.db', 'groupreport.db-wal', 'groupreport.db-shm', 'groupreport.db-journal'}:
         return 'database'
-    return top if top in STORAGE_LABELS else 'other'
+    if top == 'reviews':
+        return 'text-reviews'
+    return top if top in DIRECT_CATEGORIES else 'other'
 
 
 def _breakdown(files, category, labels, *, shared=False):
@@ -150,10 +183,17 @@ def data_storage(root: Path):
     root = root.resolve()
     cleanup = {key: dict(key=key, bytes=0, files=0, recommended=recommended)
                for key, (_, _, recommended) in CLEANUP_TARGETS.items()}
+    runtime = dict(bytes=0, files=0)
 
     def files():
         for path, size in file_sizes(root):
             relative = path.relative_to(root)
+            parts = relative.parts
+            if parts[:2] == ('napcat', 'runtime') or (
+                len(parts) == 2 and parts[0] == 'napcat' and parts[1] in NAPCAT_RUNTIME_FILES
+            ):
+                runtime['bytes'] += size
+                runtime['files'] += 1
             if relative.parts[0] in ('cache', 'logs', 'napcat'):
                 for key in CLEANUP_TARGETS:
                     if _matches_target(relative, key):
@@ -163,8 +203,75 @@ def data_storage(root: Path):
             yield relative, size
 
     rows = _breakdown(files(), _storage_category, STORAGE_LABELS)
+    for row in rows:
+        row['impact'] = STORAGE_IMPACT[row['key']]
     return dict(root=str(root), bytes=sum(row['bytes'] for row in rows), rows=rows,
-                cleanup=list(cleanup.values()))
+                cleanup=list(cleanup.values()), napcatRuntime=runtime)
+
+
+def storage_files(root: Path, category: str, after: str, limit: int):
+    """Page by relative name and keep only a page of results in memory."""
+    root = root.resolve()
+    folders = {
+        **dict.fromkeys(CORPUS_LABELS, 'napcat/corpora'),
+        'napcatRuntime': 'napcat/runtime', 'napcatTasks': 'napcat/tasks', 'napcatOther': 'napcat',
+        **dict.fromkeys(('temporary', 'cacheOther'), 'cache'),
+        'chatMedia': 'cache/napcat-media', 'avatars': 'cache/avatars', 'jieba': 'cache/jieba',
+    }
+    starts = [root / folders.get(category, category)]
+    if category in ('database', 'other'):
+        starts = [root]
+    if category == 'text-reviews':
+        starts.append(root / 'reviews')
+
+    def entries():
+        for start in starts:
+            for path, size in file_sizes(root, start):
+                relative = path.relative_to(root)
+                name = relative.as_posix()
+                if name > after and _storage_category(relative.parts) == category:
+                    yield name, size
+
+    page = nsmallest(limit + 1, entries())
+    return dict(files=[dict(path=name, bytes=size) for name, size in page[:limit]],
+                next=page[limit - 1][0] if len(page) > limit else None)
+
+
+def storage_path(root: Path, value: str, *, missing_ok=False):
+    """Validate a relative path from the inventory before opening or unlinking it."""
+    if not isinstance(value, str) or any(
+        not part or part in ('.', '..') or ':' in part or '\\' in part or '\0' in part
+        or part.endswith(('.', ' ')) for part in value.split('/')
+    ):
+        raise ValueError('数据目录内的相对路径无效')
+    root = root.resolve()
+    path = root.joinpath(*value.split('/'))
+    try:
+        info = _local_stat(root, path)
+    except FileNotFoundError:
+        if missing_ok:
+            return path, None
+        raise
+    if info is None or not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)):
+        raise ValueError('此路径不是数据目录内的普通文件或目录')
+    return path, info
+
+
+def remove_napcat_runtime(root: Path):
+    paths = []
+    for name in ('runtime', *NAPCAT_RUNTIME_FILES):
+        try:
+            path, info = storage_path(root, 'napcat/' + name)
+        except FileNotFoundError:
+            continue
+        if (name == 'runtime') != stat.S_ISDIR(info.st_mode):
+            raise ValueError('NapCat 运行环境路径无效')
+        paths.append((name, path))
+    for name, path in paths:
+        if name == 'runtime':
+            shutil.rmtree(path)
+        else:
+            path.unlink(missing_ok=True)
 
 
 def _matches_target(path, key):

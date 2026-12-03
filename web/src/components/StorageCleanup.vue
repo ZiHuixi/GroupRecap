@@ -72,8 +72,8 @@ async function confirmCleanup() {
   <section class="storage-cleanup" aria-labelledby="cleanup-heading">
     <div class="cleanup-header">
       <div>
-        <h3 id="cleanup-heading" ref="heading" tabindex="-1">清理本机存储</h3>
-        <p class="muted">聊天记录、已保存的报告及素材、导出文件和设置都会保留。</p>
+        <h3 id="cleanup-heading" ref="heading" tabindex="-1">批量清理</h3>
+        <p class="muted">可按用途清理缓存、分析中间数据和历史日志。</p>
       </div>
       <span class="num muted">可清理 {{ bytes(totalBytes) }}</span>
     </div>

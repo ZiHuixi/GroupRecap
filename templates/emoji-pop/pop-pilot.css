@@ -472,7 +472,7 @@
 }
 .pop-main-count {
   display: grid;
-  justify-items: center;
+  justify-items: start;
   gap: 2cqw;
 }
 .pop-main-count strong {

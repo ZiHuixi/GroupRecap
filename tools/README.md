@@ -1,6 +1,6 @@
 # 开发工具
 
-源码环境和 Windows 打包见 [开发说明](../DEVELOPMENT.md)。创建、预览和发布主题见 [主题操作指南](../templates/_toolkit/GUIDE.md)。备份、回收和性能基准见 [数据维护](../docs/CORPUS-OPERATIONS.md)。
+源码环境和 Windows 打包见 [开发说明](../docs/DEVELOPMENT.md)。创建、预览和发布主题见 [主题操作指南](../templates/_toolkit/GUIDE.md)。备份、回收和性能基准见 [数据维护](../docs/CORPUS-OPERATIONS.md)。
 
 ## 分析方法与产物
 

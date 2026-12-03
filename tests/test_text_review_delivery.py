@@ -136,6 +136,7 @@ def test_export_queue_progress_cancellation_and_persistent_history(tmp_path, mon
         failed = wait_job(client, third_id, "failed")
         assert "单文件上限 1 MiB" in failed["error"]
         assert failed["budget"]["largestFileBytes"] == failed["budget"]["fileLimit"] == 1_048_576
+        assert failed["result"] is None
         render_entered.clear()
         continue_render.clear()
         try:
@@ -148,6 +149,7 @@ def test_export_queue_progress_cancellation_and_persistent_history(tmp_path, mon
         wait_job(client, fourth_id, "cancelled")
         records = client.get("/api/export/history").json()["exports"]
         assert [(row["exportId"], row["analysisId"], row["exists"]) for row in records] == [(first_id, analysis_id, True)]
+        assert completed["result"] == {key: records[0][key] for key in ("name", "path", "bytes")}
         assert records[0]["site"]["fileLimit"] == 209_715_200
         assert list(app.state.paths.exports.iterdir()) == [Path(records[0]["path"])]
 

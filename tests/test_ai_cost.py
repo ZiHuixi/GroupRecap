@@ -72,6 +72,8 @@ def test_only_user_rates_are_used_for_new_requests(api):
     db.set_setting("ai_price_catalog", {"models": [{"id": "m", "rates": {"input": 1}}]})
     cfg = cost.resolved_options(db, {"priceModel": "m", "rates": {"input": 1}})
     assert all(value is None for value in cfg["rates"].values())
+    automatic = cost.resolved_options(db, {"source": "legacy-catalog", "rates": {"input": 1}})
+    assert all(value is None for value in automatic["rates"].values())
     custom = cost.resolved_options(db, {"rates": {"input": .01}, "currency": "CNY"})
     assert custom["rates"]["input"] == .01 and custom["currency"] == "CNY"
     assert api.client.get('/api/ai/prices').status_code == 404

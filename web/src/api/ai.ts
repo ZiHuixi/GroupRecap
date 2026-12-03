@@ -166,7 +166,6 @@ export interface CostOptions {
   outputFillRatio: number
   reasoningTokens: number
   source: string
-  priceModel?: string
 }
 export interface TokenUsage {input: number | null; output: number | null; cacheRead: number | null; cacheWrite: number | null; reasoning?: number | null; reported?: boolean}
 export interface UsageRecord {

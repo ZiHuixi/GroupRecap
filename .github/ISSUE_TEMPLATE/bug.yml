@@ -1,0 +1,30 @@
+name: 报告问题
+description: 反馈采集、分析、编辑、阅读或导出中出现的问题
+title: "[问题] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请勿上传真实群聊记录、QQ 号、API 密钥或未打码的截图。可以用合成数据、脱敏错误提示或最小示例说明。
+        涉及安全问题时请按 [安全反馈说明](https://github.com/ZiHuixi/GroupRecap/blob/main/SECURITY.md) 联系维护者。
+  - type: input
+    id: version
+    attributes:
+      label: 版本与环境
+      description: 填写 GroupRecap 版本、系统和浏览器，并注明使用完整包还是源码。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 操作步骤
+      description: 说明从哪个页面开始，并写出触发问题的按钮和选项。
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 实际结果和预期结果
+      description: 可附脱敏后的错误提示或截图。
+    validations:
+      required: true

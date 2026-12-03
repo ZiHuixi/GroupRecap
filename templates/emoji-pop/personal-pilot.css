@@ -873,7 +873,6 @@ img.personal-expression-symbol { width: 29cqw; }
   object-fit: contain;
   object-position: center;
 }
-.scene-my-gallery .personal-photo-mount .story-image:has(.photo-placeholder) { grid-template-rows: auto auto; align-content: center; }
 .scene-my-gallery .personal-gallery-caption {
   position: relative;
   display: flex;
@@ -894,7 +893,6 @@ img.personal-expression-symbol { width: 29cqw; }
   grid-template: minmax(0,1fr) / minmax(0,1fr);
   background: #e3d8ed;
 }
-.scene-my-gallery .gallery-chip .story-image:has(.photo-placeholder) .photo-placeholder { width: 4.6cqw; }
 .scene-my-gallery .personal-expression-counts { flex: 1; gap: 1.3cqw; }
 .scene-my-gallery .personal-expression-counts > div {
   border: 1px solid #8a71b7;
@@ -1353,7 +1351,9 @@ img.personal-expression-symbol { width: 29cqw; }
 }
 .scene-my-gallery .personal-glyph-mat > img.personal-expression-symbol { font-size: 3.8cqw; }
 .scene-my-gallery .personal-glyph-mat > .personal-glyph-label { font-size: 6cqw; font-weight: 850; }
-.scene-my-gallery .personal-gallery-message { font-size: 3.8cqw; color: #35264d; }
+.scene-my-gallery .personal-gallery-summary > .personal-expression-counts {
+  margin-top: clamp(12px, 4cqw, 24px);
+}
 .scene-my-gallery .personal-expression-counts { column-gap: 1.3cqw; }
 .scene-my-gallery .personal-expression-counts > div {
   align-content: start;
@@ -1733,6 +1733,14 @@ img.personal-expression-symbol { width: 29cqw; }
   flex: 1;
   flex-direction: column;
 }
+.scene-my-gallery .personal-data-empty {
+  flex: 1 1 auto;
+  min-height: 36cqw;
+}
+.scene-my-gallery .personal-data-empty-art {
+  max-height: 66%;
+  object-fit: contain;
+}
 .scene-my-identity .pop-person-count .identity-count-empty {
   padding-block: 1.5cqw;
   color: #fff6e2;
@@ -1745,14 +1753,17 @@ img.personal-expression-symbol { width: 29cqw; }
 .scene-my-gallery .personal-sheet:not(:has(.gallery-chip)) .personal-expression-counts {
   flex: 0 0 auto;
 }
-.scene-my-gallery .personal-sheet:not(:has(.gallery-chip)) .personal-expression-counts:has(> :only-child) > div {
+.scene-my-gallery .personal-expression-counts:has(> :only-child) > div {
   grid-template-columns: auto 1fr auto;
   grid-template-rows: auto auto;
+  align-content: center;
   align-items: center;
   column-gap: 2.5cqw;
   min-height: 17cqw;
 }
 .scene-my-gallery .personal-expression-counts:has(> :only-child) .emoji { grid-row: span 2; }
+.scene-my-gallery .personal-expression-counts:has(> :only-child) dt { grid-column: 2; grid-row: 1; }
+.scene-my-gallery .personal-expression-counts:has(> :only-child) .personal-gallery-metric-label { grid-column: 2; grid-row: 2; }
 .scene-my-gallery .personal-expression-counts:has(> :only-child) dd { grid-column: 3; grid-row: 1; }
 .scene-my-gallery .personal-expression-counts:has(> :only-child) small { grid-column: 3; grid-row: 2; }
 

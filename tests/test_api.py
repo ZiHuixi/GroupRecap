@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from app.server import create_app
 from app.infra import lifecycle
 from app.napcat.locking import Lease
+from app.napcat.runtime import AUTO_PREPARE_SETTING
 from app.declare.registry import ITEMS_BY_ID
 
 @pytest.fixture
@@ -148,6 +149,106 @@ def test_storage_cleanup_does_not_follow_directory_links(api):
     }).json()
     assert result['removedFiles'] == 0
     assert outside.read_bytes() == b'keep'
+
+
+def test_storage_inventory_pages_and_deletes_only_the_selected_export(api):
+    client = api.client
+    state = client.app.state
+    endpoint = '/api/settings/storage'
+    first = state.paths.exports / 'a.zip'
+    second = state.paths.exports / 'b.zip'
+    first.write_bytes(b'export')
+    second.write_bytes(b'orphan')
+    outside = state.paths.root / 'keep.zip'
+    outside.write_bytes(b'keep')
+    state.db.save_analysis_export(dict(exportId='export', analysisId='report', path=str(first)))
+    rows = client.get(endpoint).json()['rows']
+    assert next(row for row in rows if row['key'] == 'exports')['impact']
+    query = {'category': 'exports', 'limit': 1}
+    page = client.get(endpoint + '/files', params=query).json()
+    assert page == {'files': [{'path': 'exports/a.zip', 'bytes': 6}], 'next': 'exports/a.zip'}
+    assert client.get(endpoint + '/files', params={**query, 'after': page['next']}).json() == {
+        'files': [{'path': 'exports/b.zip', 'bytes': 6}], 'next': None}
+    url = endpoint + '/delete-export'
+    assert client.post(url, json={'path': 'exports/a.zip'}).status_code == 400
+    for path in ('exports/../keep.zip', 'exports/sub\\a.zip', 'exports/a.zip:stream'):
+        assert client.post(url, json={'path': path, 'confirmed': True}).status_code == 400
+    payload = {'path': 'exports/a.zip', 'confirmed': True}
+    assert client.post(url, json=payload, headers={'Origin': 'https://example.com'}).status_code == 403
+    assert client.post(url, json=payload).json() == {'reclaimedBytes': 6}
+    assert not first.exists()
+    assert state.db.list_analysis_exports() == []
+    assert client.post(url, json=payload).json() == {'reclaimedBytes': 0}
+    assert second.is_file() and outside.is_file()
+
+
+def test_storage_database_cleanup_can_reclaim_pages_and_preserve_settings(api):
+    client = api.client
+    db = client.app.state.db
+    endpoint = '/api/settings/storage/database'
+    db.set_setting('fixture', 'preserved')
+    db.save_ai_image('one', {'payload': 'a' * 32768})
+    db.save_ai_request({'id': 'request', 'analysisId': 'report'})
+    assert client.get(endpoint).json()['records'] == {'aiImageCache': 1, 'aiUsage': 1}
+    assert client.post(endpoint, json={'action': 'aiImageCache'}).status_code == 400
+    cleared = client.post(endpoint, json={'action': 'aiImageCache', 'confirmed': True}).json()
+    assert cleared['removedRecords'] == 1 and cleared['freeBytes'] > 0
+    assert cleared['records'] == {'aiImageCache': 0, 'aiUsage': 1}
+    compacted = client.post(endpoint, json={'action': 'compact', 'confirmed': True}).json()
+    assert compacted['freeBytes'] == 0
+    assert compacted['records'] == cleared['records']
+    assert db.get_setting('fixture') == 'preserved'
+
+
+def test_storage_napcat_removal_preserves_chat_archives(api):
+    client = api.client
+    state = client.app.state
+    home = state.napcat.home
+    home.mkdir(parents=True)
+    (home / 'fixture.bin').write_bytes(b'runtime')
+    connection = home.parent / 'connection.json'
+    connection.write_text('{}', encoding='utf-8')
+    archive = home.parent / 'corpora'
+    archive.mkdir()
+    (archive / 'fixture.bin').write_bytes(b'messages')
+    endpoint = '/api/settings/storage/remove-napcat'
+    assert client.post(endpoint, json={}).status_code == 400
+    assert state.napcat.lease.acquire()
+    try:
+        assert client.post(endpoint, json={'confirmed': True}).status_code == 409
+        assert home.is_dir()
+    finally:
+        state.napcat.lease.release()
+    assert client.post(endpoint, json={'confirmed': True}).json() == {'ok': True}
+    assert not home.exists() and not connection.exists()
+    assert (archive / 'fixture.bin').read_bytes() == b'messages'
+    assert state.db.get_setting(AUTO_PREPARE_SETTING) is False
+
+
+def test_storage_can_remove_a_damaged_report_and_its_index(api):
+    client = api.client
+    state = client.app.state
+    exists = state.paths.analyses / 'damaged.json'
+    exists.write_bytes(b'not valid JSON')
+    plan = state.paths.plans / exists.name
+    plan.write_bytes(b'plan')
+    assert {row['key'] for row in client.get('/api/analysis/damaged/storage').json()['rows']} == {'result', 'plan'}
+    result = client.delete('/api/analysis/damaged').json()
+    assert result['removed'] and result['referencesUnknown']
+    assert not exists.exists() and not plan.exists()
+    assert client.delete('/api/analysis/damaged').status_code == 404
+
+
+def test_storage_can_remove_an_unreadable_plan_without_deleting_the_report(api):
+    client = api.client
+    state = client.app.state
+    report = state.paths.analyses / 'existing.json'
+    plan = state.paths.plans / report.name
+    report.write_bytes(b'report fixture')
+    plan.write_bytes(b'invalid plan')
+    assert client.delete('/api/plans/existing').json() == {'removed': True}
+    assert not plan.exists()
+    assert report.read_bytes() == b'report fixture'
 
 
 def test_execution_settings_are_local_validated_and_separate_from_report_parameters(api):

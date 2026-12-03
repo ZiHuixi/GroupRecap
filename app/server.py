@@ -38,7 +38,7 @@ from .api.ai_manual import router as ai_manual_router
 from .deliver.ai_jobs import Jobs as AiCopyJobs
 from .api.media import router as media_router
 from .api.napcat import router as napcat_router
-from .napcat.runtime import Runtime, error_message as napcat_error_message
+from .napcat.runtime import AUTO_PREPARE_SETTING, Runtime, error_message as napcat_error_message
 from .napcat.history import Tasks
 from contextlib import asynccontextmanager, suppress
 from starlette.concurrency import run_in_threadpool
@@ -79,7 +79,7 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
             await run_in_threadpool(history_tasks.recover)
             await run_in_threadpool(app.state.analysis_supervisor.recover)
         bundled = paths_module.program_dir() / 'napcat-runtime'
-        if not runtime.configured() and bundled.is_dir():
+        if database.get_setting(AUTO_PREPARE_SETTING, True) and not runtime.configured() and bundled.is_dir():
             try:
                 await run_in_threadpool(runtime.prepare, bundled)
             except (OSError, ValueError) as error:

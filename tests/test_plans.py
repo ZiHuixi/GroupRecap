@@ -56,6 +56,10 @@ def test_saved_plan_drives_scene_and_export_and_invalid_writes_are_atomic(tmp_pa
         assert client.get(f"/api/plan/{analysis_id}").status_code == 404
         assert client.post(f"/api/plan/{analysis_id}", json={"plan": None}).status_code == 404
         assert path.read_text(encoding="utf-8") == "{broken"
+        client.app.state.db.save_plan_versions(analysis_id, {"format": 2})
+        assert client.put(f"/api/plans/{analysis_id}", json={"plan": None}).status_code == 409
+        assert path.read_text(encoding="utf-8") == "{broken"
+        client.app.state.db.save_plan_versions(analysis_id, None)
         assert client.put(f"/api/plans/{analysis_id}", json={"plan": None}).status_code == 200
         assert not path.exists()
 

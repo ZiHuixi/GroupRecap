@@ -22,7 +22,7 @@ npm --prefix web run build
 python tools/check_theme.py
 ```
 
-需要浏览器验收时先安装 Playwright 和 Chromium，再运行编辑器或站点检查。工作台检查需要本地应用已启动，并提供已完成的 NapCat 测试任务 ID。站点检查自行生成样例。更多浏览器命令见 [CI](.github/workflows/ci.yml)。
+需要浏览器验收时先安装 Playwright 和 Chromium，再运行编辑器或站点检查。工作台检查需要本地应用已启动，并提供已完成的 NapCat 测试任务 ID。站点检查自行生成样例。更多浏览器命令见 [CI](../.github/workflows/ci.yml)。
 
 ```powershell
 python -m pip install playwright
@@ -76,6 +76,6 @@ python tools/build.py --update-signing-key D:\private\grouprecap-release.pem
 | API、事实投影、拼装与交付 | `app/api`、`app/view`、`app/compose`、`app/deliver` |
 | 工作台和模板 | `web/src`、`templates` |
 
-开发按 [分析架构](docs/ANALYSIS_ARCHITECTURE.md) 核对数据边界。报告创建依次经过文字审核、选模板和编辑，导出面板在编辑器内打开。前端路由以 [router.ts](web/src/router.ts) 为准。
+开发按 [分析架构](ANALYSIS_ARCHITECTURE.md) 核对数据边界。报告创建依次经过文字审核、选模板和编辑，导出面板在编辑器内打开。前端路由以 [router.ts](../web/src/router.ts) 为准。
 
-修改主题从 [主题开发套件](templates/_toolkit/README.md) 开始。修改分析项时，同步更新方法说明和公开合成夹具，并核对主题覆盖。逐项文档和审阅报告按需生成。[工具入口](tools/README.md)
+修改主题从 [主题开发套件](../templates/_toolkit/README.md) 开始。修改分析项时，同步更新方法说明和公开合成夹具，并核对主题覆盖。逐项文档和审阅报告按需生成。[工具入口](../tools/README.md)

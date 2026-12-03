@@ -15,6 +15,7 @@ export interface ExportJob {
   queuePosition: number | null
   error: string | null
   budget?: SiteBudget | null
+  result?: Pick<AnalysisExport, 'name' | 'path' | 'bytes'> | null
   cancelRequested: boolean
   canCancel: boolean
 }
@@ -32,10 +33,6 @@ export const fetchExportJobs = (analysisId?: string) => requestJSON<{ jobs: Expo
 export const cancelExportJob = (id: string) => requestJSON<ExportJob>(`/export/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' })
 
 export const fetchExportHistory = () => requestJSON<{ exports: AnalysisExport[] }>('/export/history', { cache: 'no-store' })
-
-export function fetchAnalysisExports(id: string): Promise<{ analysisId: string; exports: AnalysisExport[] }> {
-  return requestJSON('/analysis/' + encodeURIComponent(id) + '/exports', { cache: 'no-store' })
-}
 
 export function fetchExportPrivacy(id: string): Promise<Privacy> {
   return requestJSON(`/analysis/${encodeURIComponent(id)}/export-privacy`)

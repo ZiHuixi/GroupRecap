@@ -13,7 +13,7 @@
 | `text-reviews/`、`reviews/`、`export-privacy/` | 文字确认、编辑器的数据校对进度、保存的分享隐私 |
 | `exports/`、`media/`、`assets/` | 本机导出文件、补图设置与报告素材、输入相关资源 |
 | `groupreport.db`、`jobs/` | 服务端设置、本机群词库、首页摘要、任务、锁和运行状态 |
-| `uploads/`、`cache/`、`logs/` | 导入相关文件、缓存和日志，由应用管理 |
+| `cache/`、`logs/` | 运行缓存和日志，由应用管理 |
 
 ## 备份和恢复
 
@@ -29,7 +29,7 @@ AI 接口、模型、密钥与费率配置保存在浏览器的站点存储中�
 python tools/corpus_maintenance.py --data 'grouprecap-data' --corpus 群库ID --backup 'backups\corpus.sqlite3'
 ```
 
-较早的任务目录和报告输入布局需要重新采集或导入原始记录。升级前保留原数据目录，另用一个数据目录启动当前版本。
+使用较早的任务目录和报告输入布局时，升级前保留原数据目录。需要重新采集时，使用独立数据目录启动当前版本。
 
 ## 删除、回收与任务
 
@@ -61,8 +61,8 @@ python tools/analysis_performance.py 'grouprecap-data\logs\analysis-分析ID.per
 
 | 输入 | 历史实测 |
 | --- | --- |
-| 300 万条高重复合成，约 2 万种正文，无显式回复、@ 或媒体 | 第 17／18 轮 246.71／426.51 秒。第 17 轮采用 8 个进程和 3 GiB 进程树上限，峰值 2.51 GiB |
-| 10 万条混合合成，约 7.5 万种正文，含回复、@ 和资源 | `f9decff` 用时 914.00 秒，峰值 1.59 GiB |
-| 463,299 条真实原生消息 | 发布前同机改动后 416.46 秒，峰值 2.39 GiB |
+| 300 万条高重复合成，约 2 万种正文，无显式回复、@ 或媒体 | 两次运行分别用时 246.71 秒和 426.51 秒。其中用时 246.71 秒的运行使用 8 个进程，进程树上限 3 GiB，峰值 2.51 GiB |
+| 10 万条混合合成，约 7.5 万种正文，含回复、@ 和资源 | 用时 914.00 秒，峰值 1.59 GiB |
+| 463,299 条真实原生消息 | 用时 416.46 秒，峰值 2.39 GiB |
 
-运行 `git show 106bca5:docs/REPORT-RELEASE-ALGORITHM-AUDIT.md` 可查看完整输入条件和对照。用 `tools/benchmark_corpus_capacity.py` 准备合成输入，`tools/benchmark_corpus_api.py` 在隔离目录执行分析，`tools/verify_corpus_benchmark.py` 比较分析和审核证据。真实数据和中间产物留在本机。
+用 `tools/benchmark_corpus_capacity.py` 准备合成输入，`tools/benchmark_corpus_api.py` 在隔离目录执行分析，`tools/verify_corpus_benchmark.py` 比较分析和审核证据。[工具入口](../tools/README.md)

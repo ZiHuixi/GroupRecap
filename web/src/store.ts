@@ -35,7 +35,8 @@ function storedCostOptions(value: unknown): CostOptions {
   const defaults = defaultCostOptions()
   if (!isRecord(value)) return defaults
   const { priceModel, ...options } = value
-  const automatic = priceModel || text(options.source).startsWith('LiteLLM:')
+  const source = text(options.source)
+  const automatic = priceModel || (source && source !== 'custom')
   return {
     ...defaults, ...options,
     rates: automatic ? defaults.rates : { ...defaults.rates, ...(isRecord(options.rates) ? options.rates : {}) },

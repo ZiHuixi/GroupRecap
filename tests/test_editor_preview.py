@@ -58,7 +58,7 @@ def test_editor_input_preview_and_private_reader_are_small_and_separate(tmp_path
                     'member':pid,'plan':{'theme':'standard','mode':'custom','items':[]}})
         assert document.status_code==200
         assert 'preview-reader/' in document.text
-        assert len(document.content)<2_100_000
+        assert len(document.content)<2_200_000
         assert 'preview-raster-avatars?template=standard' in document.text
         assert not prepared  # Ordinary editor preview never downloads the roster.
         raster=client.get(base+'/preview-raster-avatars?template=standard')

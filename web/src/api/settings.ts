@@ -49,6 +49,7 @@ export interface StorageRow {
   label: string
   bytes: number
   shared: boolean
+  impact?: string
 }
 
 export type CleanupKey = 'avatars' | 'jieba' | 'workerTemp' | 'derived' | 'chatMedia' | 'rotatedLogs'
@@ -66,7 +67,9 @@ export interface CleanupResult {
   rows: { key: CleanupKey; reclaimedBytes: number; removedFiles: number; errors: number; busy: boolean }[]
 }
 
-export const fetchStorage = () => requestJSON<{ root: string; bytes: number; rows: StorageRow[]; cleanup: CleanupItem[] }>(
+export const fetchStorage = () => requestJSON<{
+  root: string; bytes: number; rows: StorageRow[]; cleanup: CleanupItem[]; napcatRuntime: { bytes: number; files: number }
+}>(
   '/settings/storage', { cache: 'no-store' },
 )
 
@@ -75,6 +78,31 @@ export const cleanStorage = (keys: CleanupKey[]) => requestJSON<CleanupResult>('
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ keys, confirmed: true }),
 })
+
+export interface StoredFile { path: string; bytes: number }
+export const fetchStorageFiles = (category: string, after = '') => requestJSON<{ files: StoredFile[]; next: string | null }>(
+  `/settings/storage/files?${new URLSearchParams({ category, after })}`, { cache: 'no-store' },
+)
+
+function storageAction<T>(action: string, body: object) {
+  return requestJSON<T>(`/settings/storage/${action}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  })
+}
+
+export const revealStorage = (path = '') => storageAction<{ ok: boolean }>('reveal', { path })
+export const deleteStoredExport = (path: string) => storageAction<{ reclaimedBytes: number }>('delete-export', { path, confirmed: true })
+export const removeNapCatStorage = () => storageAction<{ ok: boolean }>('remove-napcat', { confirmed: true })
+
+export type DatabaseCleanup = 'aiImageCache' | 'aiUsage' | 'compact'
+interface DatabaseStorage {
+  freeBytes: number
+  records: Record<Exclude<DatabaseCleanup, 'compact'>, number>
+}
+export const fetchDatabaseStorage = () => requestJSON<DatabaseStorage>('/settings/storage/database', { cache: 'no-store' })
+export const maintainDatabaseStorage = (action: DatabaseCleanup) => storageAction<DatabaseStorage & { removedRecords: number }>(
+  'database', { action, confirmed: true },
+)
 
 export type ExportLimits = { fileLimitMb: number; totalLimitMb: number; zipLimitMb: number; fileCountLimit: number }
 type ExportLimitSettings = { limits: ExportLimits; defaults: ExportLimits }
