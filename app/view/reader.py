@@ -106,7 +106,7 @@ def _repeat_examples(analysis, outputs, members):
                 row[field] = examples[field][pid]
 
 
-def reader(analysis, *, member=None):
+def reader(analysis, *, member=None, personal_image_limit=10):
     members = {row['pid']: row for row in analysis.get('roster', [])}
     owners = list(members)
     outputs = {}
@@ -128,7 +128,10 @@ def reader(analysis, *, member=None):
             for index, owner in enumerate(owners):
                 if member is not None and owner != member:
                     continue
-                cell = deepcopy(rows.get(owner, {'state': 'no_result'}))
+                cell = rows.get(owner, {'state': 'no_result'})
+                if source == 'pack.top::personal' and 'top' in cell.get('x', {}):
+                    cell = {**cell, 'x': {**cell['x'], 'top': cell['x']['top'][:personal_image_limit]}}
+                cell = deepcopy(cell)
                 if cell.get('x'):
                     cell['x'] = extra_names(cell['x'], declaration, members)
                 row = row_payload({'key': owner, 'name': members[owner]['name'], **cell}, declaration)

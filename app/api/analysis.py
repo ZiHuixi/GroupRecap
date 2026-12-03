@@ -661,11 +661,19 @@ def editor_data(request: Request, analysis_id: str):
 
 
 @router.get("/{analysis_id}/preview-reader/{member}")
-def preview_reader(request: Request, analysis_id: str, member: str):
+@router.get("/{analysis_id}/preview-reader/{theme}/{member}")
+def preview_reader(request: Request, analysis_id: str, member: str, theme: str | None = None):
     snapshot = _load(request, analysis_id)
     if not any(row["pid"] == member for row in snapshot["roster"]):
         raise HTTPException(404, "成员不在报告中")
-    return reader(snapshot, member=member)
+    limit = 10
+    if theme:
+        try:
+            manifest = template_files.read_manifest(template_files.template_dir(theme))
+        except template_files.TemplateError as error:
+            raise HTTPException(400, str(error)) from None
+        limit = max(limit, manifest.get("personalImageLimit", limit))
+    return reader(snapshot, member=member, personal_image_limit=limit)
 
 
 def _avatar_bytes(request, snapshot, resource_id):

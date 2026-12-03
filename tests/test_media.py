@@ -50,6 +50,27 @@ def test_slots_and_group_placements_determine_presets():
     assert demand(snapshot, group, personal)["presets"][0]["selectedCount"] == 80
 
 
+def test_highest_tier_tracks_capacity_and_recommendation_tracks_coverage():
+    snapshot = analysis([[f"{p}-{i}" for i in range(24)] for p in range(6)])
+    personal = {**PERSONAL, "personalImageLimit": 20}
+    result = demand(snapshot, {}, personal, {"personalTop": 20})
+    assert [(choice["tier"], choice["personalTop"]) for choice in result["presets"]] == [
+        (1, 0), (2, 1), (3, 5), (4, 20),
+    ]
+    assert result["recommendedOptions"]["personalTop"] == 5
+    assert len(result["selected"]) == 120
+
+    budget = MediaBudget(10_000_000, 12, 1_000_000)
+    limited = demand(snapshot, {}, personal, budget=budget)
+    assert [(choice["tier"], choice["personalTop"]) for choice in limited["presets"]] == [(1, 0), (2, 1), (4, 2)]
+    assert limited["recommendedOptions"]["personalTop"] == 2
+
+    sparse = analysis([[f"p-{i}" for i in range(20)]] + [[str(i)] for i in range(6)])
+    result = demand(sparse, {}, personal)
+    assert [(choice["tier"], choice["personalTop"]) for choice in result["presets"]] == [(1, 0), (2, 1), (4, 20)]
+    assert result["recommendedOptions"]["personalTop"] == 1
+
+
 def test_limited_capacity_offers_ranked_prefix_and_custom_activity_threshold():
     snapshot = analysis([[str(i)] for i in range(2000)])
     snapshot["roster"] = [dict(pid=str(i), messages=i + 1) for i in range(2000)]

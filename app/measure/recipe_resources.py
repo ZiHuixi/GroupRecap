@@ -50,7 +50,7 @@ def sticker_recipe(operation, metric, ctx, out):
                 x={
                     "md5": md5,
                     "top": [dict(md5=key, count=value) for key, value in
-                            sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))[:10]],
+                            sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))],
                     "distinct": len(counts),
                     "total": totals[pid],
                     "imageUrl": row.urls[0] if row.urls else "",

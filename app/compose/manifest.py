@@ -83,8 +83,8 @@ def normalize_manifest(raw):
             if not valid:
                 raise LayoutError("author.url 必须是公开的 HTTP(S) 链接")
     image_limit = manifest.get("personalImageLimit", 10)
-    if type(image_limit) is not int or not 0 <= image_limit <= 10:
-        raise LayoutError("personalImageLimit 必须是 0–10 的整数")
+    if type(image_limit) is not int or not 0 <= image_limit <= 2**53 - 1:
+        raise LayoutError("personalImageLimit 必须是非负安全整数")
     raster = manifest.get('rasterAvatars', [])
     if not isinstance(raster, list) or len(raster) > 4:
         raise LayoutError('rasterAvatars 最多声明四组头像用途')
