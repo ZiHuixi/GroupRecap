@@ -1,5 +1,6 @@
 """Check live editor media updates, local settings and animated offline gallery."""
 import json
+from hashlib import md5
 from io import BytesIO
 from pathlib import Path
 import socket
@@ -29,10 +30,13 @@ from tests._helpers import publish_review_fixture
 
 def main():
     snapshot = json.loads((ROOT / 'templates/_toolkit/dataset/analysis.json').read_text(encoding='utf8'))
+    personal_images = [dict(md5=md5(f'scheme-{i}'.encode()).hexdigest(), count=10-i) for i in range(10)]
+    for cell in snapshot['measures']['pack.top']['personal']['rows'].values():
+        if cell.get('x', {}).get('top'):
+            cell['x'].update(md5=personal_images[0]['md5'], top=personal_images, distinct=10, total=55)
     manifest = read_manifest(ROOT / 'templates/standard')
     plan = dict(theme='standard', mode='custom', items=[
-        dict(id='pictures', module='pack-top', source='pack.top::main', options=dict(visibleCount=10))],
-        personal=dict(theme='standard', mode='custom', items=[]))
+        dict(id='pictures', module='pack-top', source='pack.top::main', options=dict(visibleCount=10))])
     group = expand(manifest, snapshot, plan)
     personal = expand(manifest, snapshot, plan, scope='person')
     out = ROOT / 'tools/out/media-workspace'
@@ -42,8 +46,6 @@ def main():
         app = create_app(directory)
         snapshot = publish_review_fixture(app.state.paths, snapshot)
         plan_store.write(app.state.paths.plans, snapshot['analysisId'], plan)
-        selected = store.selection(app.state.paths, snapshot, group, personal)
-        assert selected['selected']
         raw = BytesIO()
         frames = [Image.new('RGB', (64, 64), color) for color in ('#4567dd', '#eb8759', '#7abb9c')]
         frames[0].save(raw, format='GIF', save_all=True, append_images=frames[1:], duration=[120, 160, 120], loop=0)
@@ -85,14 +87,37 @@ def main():
                 with page.expect_response('**/media/manifest', timeout=30_000) as media_response:
                     page.get_by_role('button', name='报告素材', exact=True).click()
                 assert media_response.value.ok, media_response.value.text()
-                expect(page.get_by_text('本报告素材容量上限', exact=True)).to_be_visible()
-                page.get_by_text('素材设置', exact=True).click()
-                page.get_by_text('图片分配与容量', exact=True).click()
-                expect(page.get_by_text('大小待确认', exact=False)).to_be_visible()
+                expect(page.get_by_role('radio', name='均衡', exact=True)).to_be_checked()
+                expect(page.get_by_role('radio', name='精简', exact=True)).to_be_visible()
+                expect(page.get_by_role('radio', name='丰富', exact=True)).to_be_visible()
+                expect(page.get_by_text('素材容量上限', exact=False)).to_be_visible()
+                page.screenshot(path=str(out / 'desktop-schemes.png'))
+                page.set_viewport_size(dict(width=390, height=844))
+                expect(page.get_by_role('radio', name='丰富', exact=True)).to_be_visible()
+                assert page.locator('.media-body').evaluate('(el) => el.scrollWidth <= el.clientWidth')
+                assert page.locator('.scheme-card').evaluate_all(
+                    '(cards) => cards.every(card => card.getBoundingClientRect().right <= innerWidth)')
+                page.screenshot(path=str(out / 'mobile-schemes.png'))
+                page.set_viewport_size(dict(width=1520, height=1020))
+
+                page.get_by_role('radio', name='丰富', exact=True).check()
+                expect(page.get_by_role('button', name='获取素材', exact=True)).to_be_disabled()
+                with page.expect_response('**/media/manifest', timeout=30_000) as applied:
+                    page.get_by_role('button', name='应用方案', exact=True).click()
+                assert applied.value.json()['options']['personalTop'] == 10
+                page.get_by_role('radio', name='自定义', exact=True).check()
+                page.get_by_role('spinbutton', name='每人最多几张').fill('0')
+                page.get_by_label('图片最长边').select_option('192')
+                expect(page.get_by_text('应用后计算体积', exact=True)).to_be_visible()
+                with page.expect_response('**/media/manifest', timeout=30_000) as custom:
+                    page.get_by_role('button', name='应用方案', exact=True).click()
+                custom_manifest = custom.value.json()
+                assert custom_manifest['options'] == {'personalTop':0, 'edge':192}
+                expect(page.get_by_role('radio', name='自定义', exact=True)).to_be_checked()
                 page.get_by_role('button', name='获取素材', exact=True).click()
                 page.locator('.media-grid img').first.wait_for()
                 page.screenshot(path=str(out / 'desktop-media.png'))
-                assert page.locator('.media-grid img').count() == len(selected['selected'])
+                assert page.locator('.media-grid img').count() == len(custom_manifest['selected'])
                 page.get_by_role('button', name='返回版式编辑', exact=True).click()
                 expect(preview.locator('.sticker-card img').first).to_be_visible()
                 page.wait_for_function(
@@ -111,7 +136,7 @@ def main():
                 offline.screenshot(path=str(out / 'mobile-detail.png'))
                 assert not errors, errors
                 browser.close()
-                print(json.dumps(dict(selected=len(selected['selected']), errors=errors, screenshots=str(out)), ensure_ascii=False))
+                print(json.dumps(dict(selected=len(custom_manifest['selected']), errors=errors, screenshots=str(out)), ensure_ascii=False))
         finally:
             server.should_exit = True
             worker.join(timeout=10)

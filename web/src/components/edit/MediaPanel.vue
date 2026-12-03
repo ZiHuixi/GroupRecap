@@ -8,18 +8,22 @@ import type { Plan } from '../../types'
 const props = defineProps<{reportId:string; template:string; plan:Plan}>()
 const emit = defineEmits<{(e:'close'):void; (e:'updated'):void}>()
 type Options = {personalTop:number; edge:number}
-type Choice = {personalTop:number; distinct:number; selectedCount:number; knownBytes:number; estimatedBytes:number;
+type Choice = {personalTop:number; distinct:number; selectedCount:number; estimatedBytes:number;
   unknown:number; coveredMembers:number; fits:boolean}
+type PresetId = 'light' | 'balanced' | 'rich'
+type Preset = {id:PresetId; label:string; choice:Choice}
 type MediaConnection = {state:'unprepared'|'stopped'|'starting'|'login'|'wrongAccount'|'busy'|'ready'; message:string}
 type MediaProgress = {total:number; processed:number; ready:number; failed:number;
   phaseTotal:number; phaseCompleted:number; phaseRemainingSeconds:number|null}
 type MediaJob = {message:string; done:boolean; error?:string; cancelling?:boolean; elapsedSeconds?:number; mediaProgress?:MediaProgress}
 type Manifest = {activeJob:string|null; options:Options; recommendedPersonalTop:number; requestedDistinct:number; selected:string[];
-  groupDistinct:number; personalMembers:number; affectedMembers:number; omitted:number; ready:number; readyMembers:number; bytes:number; capacityExcluded:number;
+  groupDistinct:number; personalMembers:number; omitted:number; ready:number; bytes:number; capacityExcluded:number;
   capacity:{bytes:number; files:number; fileBytes:number; baseline:{deployedBytes:number; zipBytes:number; fileCount:number}};
   choices:Choice[];
   resources:{key:string;status:string;bytes?:number;animated?:boolean;evidence?:string;reason?:string;failed?:boolean}[]}
 const manifest = ref<Manifest|null>(null), options = ref<Options>({personalTop:10, edge:256})
+const scheme = ref<PresetId | 'custom'>()
+const edgeSizes = [128, 192, 256, 384, 512]
 const error = ref(''), busy = ref(false), fetching = ref(false), status = ref(''), jobId = ref('')
 const resourceFilter = ref<'all'|'ready'|'missing'>('all')
 const resourcePageSize = 100
@@ -27,7 +31,30 @@ const resourceLimit = ref(resourcePageSize)
 const visibleResources = computed(() => (manifest.value?.resources ?? []).filter(row =>
   resourceFilter.value === 'all' || (row.status === 'ready') === (resourceFilter.value === 'ready')
 ))
-const recommended = computed(() => manifest.value?.choices.find(choice => choice.personalTop === manifest.value?.recommendedPersonalTop))
+const presets = computed<Preset[]>(() => {
+  const current = manifest.value
+  if (!current) return []
+  const balanced = current.choices.find(choice => choice.personalTop === current.recommendedPersonalTop)
+  if (!balanced) return []
+
+  const result: Preset[] = [{id:'balanced', label:'均衡', choice:balanced}]
+  const light = [...current.choices.slice(0, 2)].reverse().find(choice =>
+    choice.personalTop < balanced.personalTop &&
+    (choice.selectedCount < balanced.selectedCount || choice.coveredMembers < balanced.coveredMembers))
+  if (light) result.unshift({id:'light', label:'精简', choice:light})
+  const rich = [...current.choices].reverse().find(choice => choice.personalTop > balanced.personalTop &&
+    choice.fits && choice.selectedCount > balanced.selectedCount)
+  if (rich) result.push({id:'rich', label:'丰富', choice:rich})
+  return result
+})
+const dirty = computed(() => !!manifest.value && (options.value.personalTop !== manifest.value.options.personalTop ||
+  options.value.edge !== manifest.value.options.edge))
+const validOptions = computed(() => Number.isInteger(options.value.personalTop) &&
+  options.value.personalTop >= 0 && options.value.personalTop <= 10 && edgeSizes.includes(options.value.edge))
+const customEstimate = computed(() => options.value.edge === manifest.value?.options.edge
+  ? manifest.value?.choices.find(choice => choice.personalTop === options.value.personalTop)
+  : undefined)
+const missingImages = computed(() => !!manifest.value?.resources.some(row => row.status === 'missing'))
 const active = ref<MediaJob>(), cancelling = ref(false)
 const qq = ref<MediaConnection>(), startingQQ = ref(false), qqError = ref('')
 const qqStatusError = ref(false)
@@ -48,20 +75,38 @@ const failures = computed(() => {
   return [...counts].sort((a, b) => b[1] - a[1])
 })
 const failedCount = computed(() => failures.value.reduce((total, [, count]) => total + count, 0))
-const post = (path:string, body:unknown) => requestJSON<any>(path, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+const post = <T,>(path:string, body:unknown) => requestJSON<T>(path, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
 function context() { return {template:props.template,plan:props.plan} }
+
+function choosePreset(preset:Preset) {
+  if (!manifest.value) return
+  scheme.value = preset.id
+  options.value = {...manifest.value.options, personalTop:preset.choice.personalTop}
+}
+
 async function refresh() {
   busy.value = true; error.value = ''
-  try { manifest.value = await post('/analysis/'+props.reportId+'/media/manifest', context()); options.value = {...manifest.value!.options}; if(manifest.value!.activeJob && !fetching.value) { jobId.value=manifest.value!.activeJob;fetching.value=true;void poll() } }
+  try {
+    const current = await post<Manifest>(mediaPath()+'/manifest', context())
+    manifest.value = current
+    options.value = {...current.options}
+    if (scheme.value !== 'custom') {
+      scheme.value = presets.value.find(preset => preset.choice.personalTop === current.options.personalTop)?.id ?? 'custom'
+    }
+    if (current.activeJob && !fetching.value) {
+      jobId.value = current.activeJob
+      fetching.value = true
+      void poll()
+    }
+  }
   catch(e) { error.value = e instanceof Error ? e.message : String(e) } finally { busy.value = false }
 }
-async function apply(recommend = false) {
-  if(recommend && manifest.value) {
-    options.value = {...manifest.value.options, personalTop: manifest.value.recommendedPersonalTop}
-  }
+async function apply() {
+  if (!dirty.value || !validOptions.value) return
   busy.value = true; error.value = ''
   try {
-    await requestJSON('/analysis/'+props.reportId+'/media/options',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(options.value)})
+    await requestJSON(mediaPath()+'/options',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(options.value)})
+    status.value = ''
     emit('updated')
     await refresh()
   } catch(e) { error.value = e instanceof Error ? e.message : String(e) } finally { busy.value = false }
@@ -109,9 +154,9 @@ async function startQQ() {
   finally { startingQQ.value = false; void pollConnection() }
 }
 async function fetchImages() {
-  if(!manifest.value)return
+  if(!manifest.value || dirty.value || !missingImages.value)return
   error.value = ''; status.value = ''; active.value = undefined; fetching.value = true
-  try { const job = await post('/analysis/'+props.reportId+'/media/fetch',{...context(),keys:manifest.value.selected});jobId.value=job.jobId;await poll() }
+  try { const job = await post<{jobId:string}>(mediaPath()+'/fetch',{...context(),keys:manifest.value.selected});jobId.value=job.jobId;await poll() }
   catch(e) { fetching.value=false;error.value=e instanceof Error?e.message:String(e) }
 }
 async function cancel() {
@@ -142,27 +187,69 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
   <section class="media-panel" aria-labelledby="media-title">
       <header><div class="desk-title"><span class="desk-glyph"><WorkspaceIcon name="media" :size="22" /></span><h1 id="media-title">报告素材</h1></div><button class="btn btn-sm" :disabled="fetching" @click="emit('close')">返回版式编辑</button></header>
       <div class="media-body">
-        <div v-if="error" class="warn" role="alert">{{error}}</div><p v-if="busy" role="status">正在测量站点并计算素材需求…</p>
+        <div v-if="error" class="warn" role="alert">{{error}}</div><p v-if="busy" role="status">正在计算素材方案…</p>
         <template v-if="manifest">
-          <dl class="desk-overview">
-            <div><dt>去重后需要</dt><dd>{{ manifest.requestedDistinct }} <small>张</small></dd></div>
-            <div><dt>纳入本次清单</dt><dd>{{ manifest.selected.length }} <small>张</small></dd></div>
-            <div><dt>已经获取</dt><dd>{{ manifest.ready }} <small>张 · {{ mb(manifest.bytes) }}</small></dd></div>
-            <div><dt>个人页推荐</dt><dd>{{ manifest.recommendedPersonalTop }} <small>张 / 人</small></dd></div>
-            <div><dt>本报告素材容量上限</dt><dd>{{ mb(manifest.capacity.bytes) }}</dd></div>
-          </dl>
-          <section class="media-acquire" aria-label="获取素材">
+          <fieldset class="media-schemes" :disabled="busy || fetching">
+            <legend>素材方案</legend>
+            <div class="scheme-grid">
+              <label v-for="preset in presets" :key="preset.id" class="scheme-card">
+                <span class="scheme-title">
+                  <input type="radio" name="media-scheme" :checked="scheme === preset.id" :aria-label="preset.label"
+                         :aria-describedby="'media-scheme-'+preset.id" @change="choosePreset(preset)" />
+                  <strong>{{ preset.label }}</strong>
+                  <small v-if="preset.id === 'balanced'" class="scheme-recommended">推荐</small>
+                </span>
+                <span :id="'media-scheme-'+preset.id" class="scheme-details">
+                  <span>{{ preset.choice.personalTop ? '每人最多 '+preset.choice.personalTop+' 张' : '仅群聊图片' }}</span>
+                  <strong>{{ preset.choice.selectedCount }} 张 · <span class="scheme-amount">{{ preset.choice.unknown ? '约 ' : '' }}{{ mb(preset.choice.estimatedBytes) }}</span></strong>
+                  <span v-if="preset.choice.personalTop">覆盖 {{ preset.choice.coveredMembers }}<template v-if="preset.choice.coveredMembers < manifest.personalMembers"> / {{ manifest.personalMembers }}</template> 人</span>
+                </span>
+              </label>
+              <label class="scheme-card">
+                <span class="scheme-title">
+                  <input type="radio" name="media-scheme" :checked="scheme === 'custom'" aria-label="自定义"
+                         aria-describedby="media-scheme-custom" @change="scheme = 'custom'" />
+                  <strong>自定义</strong>
+                </span>
+                <span id="media-scheme-custom" class="scheme-details">调整每人张数和压缩尺寸</span>
+              </label>
+            </div>
+            <div v-if="scheme === 'custom'" class="media-options">
+              <label>每人最多几张<input v-model.number="options.personalTop" class="input" type="number" min="0" max="10" step="1" /></label>
+              <label>图片最长边<select v-model.number="options.edge" class="select"><option v-for="edge in edgeSizes" :key="edge" :value="edge">{{ edge }} px</option></select></label>
+              <p v-if="customEstimate" class="muted">
+                {{ customEstimate.selectedCount }} 张 · {{ customEstimate.unknown ? '约 ' : '' }}{{ mb(customEstimate.estimatedBytes) }}
+                <template v-if="customEstimate.personalTop"> · 个人页覆盖 {{ customEstimate.coveredMembers }} / {{ manifest.personalMembers }} 人</template>
+                <template v-if="!customEstimate.fits"> · 容量不足，少放 {{ customEstimate.distinct - customEstimate.selectedCount }} 张</template>
+              </p>
+              <p v-else class="muted">{{ validOptions ? '应用后计算体积' : '每人张数可设为 0 到 10' }}</p>
+            </div>
+            <div class="scheme-footer">
+              <p class="muted">群聊需要 {{ manifest.groupDistinct }} 张<span v-if="scheme !== 'custom'"> · 图片最长边 {{ options.edge }} px</span></p>
+              <button v-if="dirty" class="btn btn-primary" :disabled="!validOptions" @click="apply()">应用方案</button>
+            </div>
+          </fieldset>
+          <section class="media-acquire" aria-labelledby="media-acquire-title">
+          <div class="media-section-head">
+            <h2 id="media-acquire-title">获取图片</h2>
+            <p class="muted">已获取 {{ manifest.ready }} 张 · {{ mb(manifest.bytes) }}</p>
+          </div>
+          <p v-if="!dirty && manifest.capacityExcluded" class="warn">已有 {{ manifest.capacityExcluded }} 张图片因实际体积超出容量，无法纳入报告。</p>
+          <p v-else-if="!dirty && manifest.omitted" class="warn">受容量限制，当前方案预计少放 {{ manifest.omitted }} 张图。</p>
           <div v-if="usesNapCat" class="desk-note media-connection">
             <WorkspaceIcon name="connection" :size="17" />
             <div role="status">
               <strong>{{ startingQQ ? '正在启动 NapCat…' : qq?.message || (qqStatusError ? '暂时无法读取 NapCat 状态' : '正在检查 NapCat 连接') }}</strong>
-              <p v-if="localOnly" class="muted">仍可获取本地素材和能校验的腾讯原图。连接原 QQ 账号后，可重试其余图片。</p>
+              <p v-if="localOnly && missingImages" class="muted">可先获取已有原图，缺图时再连原 QQ 账号。</p>
             </div>
             <button v-if="startingQQ || qq?.state === 'stopped'" class="btn btn-sm" :disabled="startingQQ" @click="startQQ()">启动连接</button>
             <RouterLink v-else-if="qq?.state === 'unprepared'" class="btn btn-sm" :to="{name:'new'}">前往 QQ 连接设置</RouterLink>
           </div>
           <p v-if="qqError" class="warn" role="alert">{{qqError}}</p>
-          <div class="media-actions"><button class="btn btn-primary" :disabled="busy||fetching||!manifest.resources.length" @click="fetchImages()">{{fetching?'正在获取…':manifest.ready || failedCount ? '获取缺失图片' : '获取素材'}}</button><button v-if="fetching" class="btn" :disabled="cancelling||active?.cancelling||!jobId" @click="cancel()">停止</button><button class="btn" @click="downloadList()">下载需求清单</button><button class="btn" :disabled="busy||fetching" @click="refresh()">刷新清单</button></div>
+          <div v-if="missingImages || fetching" class="media-actions">
+            <button class="btn btn-primary" :disabled="busy || fetching || dirty" @click="fetchImages()">{{ fetching ? '正在获取…' : manifest.ready || failedCount ? '获取缺失图片' : '获取素材' }}</button>
+            <button v-if="fetching" class="btn" :disabled="cancelling || active?.cancelling || !jobId" @click="cancel()">停止</button>
+          </div>
           <section v-if="fetching" class="media-progress" aria-label="素材获取进度">
             <div class="media-progress-line" role="status">
               <strong>{{ cancelling || active?.cancelling ? '正在停止获取…' : status || '正在准备获取…' }}</strong>
@@ -182,34 +269,31 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
             <ul><li v-for="[reason, count] in failures" :key="reason">{{ count }} 张 · {{ reason }}</li></ul>
           </section>
           </section>
-          <details class="desk-details media-settings">
-            <summary>素材设置</summary>
-          <div class="media-options">
-            <label>每人最多几张<input v-model.number="options.personalTop" class="input" type="number" min="0" max="10" :disabled="fetching" /></label>
-            <label>压缩长边<select v-model.number="options.edge" class="select" :disabled="fetching"><option :value="128">128 px</option><option :value="192">192 px</option><option :value="256">256 px</option><option :value="384">384 px</option><option :value="512">512 px</option></select></label>
-            <button class="btn" :disabled="busy||fetching" @click="apply()">应用并重算</button><button class="btn" :disabled="busy||fetching||options.edge!==manifest.options.edge" @click="apply(true)">采用推荐数量</button>
-          </div>
-          <details class="desk-details">
-            <summary>图片分配与容量</summary>
-            <p class="muted tiny">群聊需要 {{ manifest.groupDistinct }} 张，{{ manifest.personalMembers }} 人有个人页图片候选。优先分配群聊图片，再按个人榜单名次分配。共用图片只计一次。</p>
-            <p v-if="recommended" class="muted tiny">推荐共纳入 {{ recommended.selectedCount }} 张，覆盖 {{ recommended.coveredMembers }} / {{ manifest.personalMembers }} 人。已测 {{ mb(recommended.knownBytes) }}<template v-if="recommended.unknown">，{{ recommended.unknown }} 张大小待确认，预计合计 {{ mb(recommended.estimatedBytes) }}</template>。当前已获取并可纳入的图片覆盖 {{ manifest.readyMembers }} 人。</p>
-            <div class="media-choices"><span v-for="choice in manifest.choices" :key="choice.personalTop">每人 {{ choice.personalTop }} 张：可纳入 {{ choice.selectedCount }} / {{ choice.distinct }} 张 · 覆盖 {{ choice.coveredMembers }} 人 · {{ choice.unknown ? '约 ' : '' }}{{ mb(choice.estimatedBytes) }}</span></div>
-            <p class="muted tiny">其余站点文件实测 {{ mb(manifest.capacity.baseline.deployedBytes) }}，ZIP {{ mb(manifest.capacity.baseline.zipBytes) }}，共 {{ manifest.capacity.baseline.fileCount }} 个文件（头像使用本机缓存）。按导出设置还可增加最多 {{ manifest.capacity.files }} 个独立素材文件，单文件最多 {{ mb(manifest.capacity.fileBytes) }}。导出按最终文件重新校验。</p>
-          </details>
-          <p v-if="manifest.omitted" class="warn">按当前容量和估算，{{manifest.omitted}} 张图片暂未纳入，涉及 {{manifest.affectedMembers}} 位成员的个人页。</p>
-          <p v-if="manifest.capacityExcluded" class="warn">按已获取图片的实际体积，{{ manifest.capacityExcluded }} 张无法纳入当前报告。</p>
+          <details class="desk-details media-capacity">
+            <summary>素材容量上限 {{ mb(manifest.capacity.bytes) }}</summary>
+            <dl>
+              <div><dt>可增加的素材文件</dt><dd>{{ manifest.capacity.files }} 个</dd></div>
+              <div><dt>单个文件上限</dt><dd>{{ mb(manifest.capacity.fileBytes) }}</dd></div>
+              <div><dt>不含聊天图片的站点</dt><dd>{{ mb(manifest.capacity.baseline.deployedBytes) }} · {{ manifest.capacity.baseline.fileCount }} 个文件</dd></div>
+              <div><dt>不含聊天图片的 ZIP</dt><dd>{{ mb(manifest.capacity.baseline.zipBytes) }}</dd></div>
+            </dl>
+            <div class="media-actions">
+              <button class="btn btn-sm" :disabled="busy || fetching || dirty" @click="refresh()">重新计算容量</button>
+              <button v-if="!manifest.resources.length" class="btn btn-sm" :disabled="busy || fetching || dirty" @click="downloadList()">下载清单</button>
+            </div>
           </details>
           <section v-if="manifest.resources.length" class="media-library" aria-labelledby="media-library-title">
             <div class="media-library-head">
               <h2 id="media-library-title">素材清单 <small class="muted num">{{ visibleResources.length }} / {{ manifest.resources.length }}</small></h2>
-              <select v-model="resourceFilter" class="select" aria-label="筛选素材状态">
+              <div class="media-actions"><select v-model="resourceFilter" class="select" aria-label="筛选素材状态">
                 <option value="all">全部状态</option><option value="ready">已获取</option><option value="missing">待获取、失败或未纳入</option>
-              </select>
+              </select><button class="btn btn-sm" :disabled="dirty || busy || fetching" @click="downloadList()">下载清单</button></div>
             </div>
             <p v-if="!visibleResources.length" class="desk-state">该状态下暂无素材。</p>
-          <div class="media-grid"><article v-for="row in visibleResources.slice(0, resourceLimit)" :key="row.key">
+          <div class="media-grid"><article v-for="row in visibleResources.slice(0, resourceLimit)" :key="row.key" :title="row.key">
             <img v-if="row.status==='ready'" :src="'/api/analysis/'+reportId+'/media/image/'+encodeURIComponent(row.key)" alt="已获取的报告素材" loading="lazy" /><div v-else class="media-missing">{{ row.status==='excluded' ? '未纳入' : row.failed ? '获取失败' : '待获取' }}</div>
-            <code :title="row.key">{{row.key.slice(0,12)}}</code><small>{{row.status==='ready'?(row.animated?'动图':'静态图')+' · '+mb(row.bytes):row.reason||'未获取'}}</small>
+            <small v-if="row.status==='ready'">{{ row.animated ? '动图' : '静态图' }} · {{ mb(row.bytes) }}</small>
+            <small v-else-if="row.failed || row.status==='excluded'">{{ row.reason }}</small>
           </article></div>
           <button v-if="visibleResources.length > resourceLimit" class="btn" @click="resourceLimit += resourcePageSize">显示更多素材</button>
           </section>
@@ -222,8 +306,26 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
 .media-panel { width: min(100%, 1120px); min-height: 0; margin-inline: auto; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
 header { display: flex; justify-content: space-between; align-items: center; padding: 18px 24px; border-bottom: 1px solid var(--border); }
 header h1 { font-size: var(--text-section); }
-.media-body { display: grid; gap: 14px; padding: 20px 24px 24px; overflow: auto; }
+.media-body { display: grid; align-content: start; min-width: 0; gap: 18px; padding: 20px 24px 24px; overflow: auto; }
+.media-schemes { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.media-schemes legend { margin-bottom: 12px; padding: 0; font-size: var(--text-section); font-weight: 650; }
+.scheme-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 10px; }
+.scheme-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); cursor: pointer; }
+.scheme-card:hover { border-color: var(--accent); }
+.scheme-card:has(input:checked) { background: var(--accent-soft); border-color: var(--accent); }
+.scheme-card:has(input:disabled) { cursor: default; }
+.scheme-title { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.scheme-title input { margin: 0; }
+.scheme-recommended { border-radius: 4px; padding: 1px 5px; background: var(--panel); color: var(--accent); font-weight: 650; }
+.scheme-details { display: grid; gap: 4px; color: var(--muted); font-size: var(--text-sm); }
+.scheme-details strong { color: var(--fg); font-size: var(--text-base, 15px); font-variant-numeric: tabular-nums; }
+.scheme-amount { display: inline-block; }
+.scheme-footer, .media-section-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.scheme-footer p, .media-section-head p, .media-options p { margin: 0; font-size: var(--text-sm); }
+.media-section-head h2 { margin: 0; font-size: var(--text-section); }
 .media-options, .media-actions { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
+.media-options { padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.media-options p { padding-block: 7px; }
 .media-progress { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
 .media-progress-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 14px; }
 .media-progress progress { width: 100%; height: 12px; accent-color: var(--accent); }
@@ -238,23 +340,28 @@ header h1 { font-size: var(--text-section); }
 .media-grid img, .media-missing { height: 115px; width: 100%; object-fit: contain; }
 .media-missing { display: grid; place-items: center; color: var(--muted); }
 .media-grid small { color: var(--muted); }
-.media-grid code { overflow: hidden; }
-.media-choices { display: flex; flex-wrap: wrap; gap: 8px 14px; padding: 12px 0; }
-.media-body { align-content: start; }
 .media-acquire, .media-library { display: grid; gap: 12px; min-width: 0; }
 .media-acquire { padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); }
 .media-acquire:empty { display: none; }
 .media-acquire > p { margin: 0; }
 .media-actions { align-items: center; }
-.media-settings { margin: 0; }
-.media-settings > summary { margin-bottom: 0; }
-.media-settings[open] > summary { margin-bottom: 14px; }
-.media-settings .desk-details { margin-top: 12px; }
+.media-capacity dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 8px; margin: 0 0 12px; font-size: var(--text-sm); }
+.media-capacity dt { color: var(--muted); }
+.media-capacity dd { margin: 2px 0 0; font-weight: 600; }
 .media-library { padding-top: 14px; border-top: 1px solid var(--border); }
 .media-library-head { display: flex; gap: 10px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
 .media-library-head h2 { margin: 0; font-size: 15px; }
 .media-library-head small { margin-left: 5px; font-weight: 400; }
+.media-library-head .select { width: auto; max-width: 100%; }
 .media-grid article { min-width: 0; }
 .media-grid img, .media-missing { border-radius: 6px; background: var(--panel); }
-@media (max-width: 700px) { .media-body { padding: 12px; } header { padding: 12px; } }
+@media (max-width: 700px) {
+  .media-body { padding: 12px; }
+  header { padding: 12px; gap: 8px; }
+  .scheme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .scheme-card { padding: 12px; }
+}
+@media (max-width: 1024px) {
+  :global(.app-shell:has(.media-panel)) { min-width: 0; }
+}
 </style>
