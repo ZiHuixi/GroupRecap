@@ -92,7 +92,7 @@ def test_budget_gives_model_headroom_and_target_is_validated():
             validate_slots({'commentary': {**slot, 'targetChars': value}})
 
 
-def test_standard_prompt_requests_evaluation_and_explicit_budget_instead_of_recounting():
+def test_standard_prompt_requests_a_reply_grounded_in_this_screen_and_preserves_the_budget():
     from pathlib import Path
     from app.deliver.ai import copy_tasks, request_messages
     from app.compose.expand import expand
@@ -102,8 +102,13 @@ def test_standard_prompt_requests_evaluation_and_explicit_budget_instead_of_reco
     owner = data['roster'][0]['pid']
     tasks = copy_tasks(data, manifest, expand(manifest, data, scope='person', member=owner), member=owner)
     messages = request_messages(tasks[:2])
-    assert '评价' in messages[0]['content'] and '不是把图表翻译成句子' in messages[0]['content']
-    assert '不要直接照抄' in messages[0]['content'] and '显眼比喻只能用一次' in messages[0]['content']
+    instruction = messages[0]['content']
+    assert '你直接接一句' in instruction
+    assert '能借原话就接它的字眼或语气' in instruction
+    assert '结合这张图怎么被使用来接梗' in instruction
+    assert '换掉那句原话、那张图或那项反差' in instruction
+    assert '不要照抄句子或搬用事实' in instruction
+    assert 'allowEmpty=true 就交空字符串' in instruction
     context = json.loads(messages[1]['content'])
     assert all(t['writingBudget']['suggestedMax'] == 22 for t in context['slots'])
     assert all(t['requirements']['maxChars'] == 32 for t in context['slots'])
