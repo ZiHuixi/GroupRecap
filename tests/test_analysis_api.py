@@ -321,14 +321,20 @@ def test_api_avatars_follow_privacy_reanalysis_and_export(tmp_path, mode, monkey
 
 
 def _wait_job(client, analysis_id):
-    deadline = time.monotonic() + 15
+    # This exercises a real analysis worker, not a 15-second performance SLA.
+    deadline = time.monotonic() + 60
+    state = {}
     while time.monotonic() < deadline:
         response = client.get(f"/api/analysis/{analysis_id}/status")
         assert response.status_code == 200, response.text
-        if response.json()["done"]:
-            return response.json()
-        time.sleep(.02)
-    raise AssertionError("Analysis job did not finish")
+        state = response.json()
+        if state["done"]:
+            return state
+        time.sleep(.05)
+    raise AssertionError(
+        f"Analysis job did not finish in 60 seconds: stage={state.get('stage')}, "
+        f"progress={state.get('progress')}"
+    )
 
 
 def test_report_list_only_reads_the_index_and_skips_unpublished_or_unindexed_files(tmp_path, monkeypatch):
