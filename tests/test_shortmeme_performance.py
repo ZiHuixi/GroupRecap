@@ -107,11 +107,18 @@ def test_repeated_tokens_keep_each_messages_real_source_offsets():
 
 
 def test_large_family_batches_all_spellings_and_preserves_duplicate_source_order(tmp_path):
+    class LimitedConnection(sqlite3.Connection):
+        # Python 3.10 has no Connection.setlimit; enforce the same bound on
+        # query arguments while still executing the queries in real SQLite.
+        def execute(self, sql, parameters=(), /):
+            if len(parameters) > 999:
+                raise sqlite3.OperationalError('too many SQL variables')
+            return super().execute(sql, parameters)
+
     store = ArtifactStore(tmp_path/'derived')
     token = CURRENT_BUILD.set((store, 'short-large-family'))
     try:
-        with sqlite3.connect(':memory:') as db:
-            db.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 999)
+        with sqlite3.connect(':memory:', factory=LimitedConnection) as db:
             workspace = Workspace(db)
             frames = ShortFamilyFrames(workspace)
             variants = [f'variant-{index}' for index in range(1100)]

@@ -1349,11 +1349,14 @@ def test_task_start_failure_releases_cross_instance_lease(tmp_path, monkeypatch,
         other.release()
 
 
-def test_runtime_reports_exited_qq_and_closes_old_owner_before_retry(tmp_path, monkeypatch):
+@pytest.mark.parametrize('platform', ['win32', 'linux'])
+def test_runtime_reports_exited_qq_and_closes_old_owner_before_retry(tmp_path, monkeypatch, platform):
     from types import SimpleNamespace
-    from app.napcat.runtime import Runtime
-    runtime = Runtime(SimpleNamespace(root=tmp_path))
+    from app.napcat import runtime as runtime_module
+    monkeypatch.setattr(runtime_module, 'sys', SimpleNamespace(platform=platform))
+    runtime = runtime_module.Runtime(SimpleNamespace(root=tmp_path))
     closed = []
+    restarted = []
     runtime.owner = SimpleNamespace(running=lambda: False, close=lambda: closed.append(True))
     def offline():
         raise ConnectionError('offline')
@@ -1363,10 +1366,19 @@ def test_runtime_reports_exited_qq_and_closes_old_owner_before_retry(tmp_path, m
     def restart():
         assert runtime.owner is None
         assert closed == [True]
+        restarted.append(True)
         return {'restarted': True}
     monkeypatch.setattr(runtime, '_start_owned', restart)
     try:
-        assert runtime.start() == {'restarted': True}
+        if platform == 'win32':
+            assert runtime.start() == {'restarted': True}
+            assert restarted == [True]
+        else:
+            with pytest.raises(ValueError, match='支持 Windows Framework'):
+                runtime.start()
+            assert not restarted
+        assert runtime.owner is None
+        assert closed == [True]
     finally:
         runtime.close()
 
