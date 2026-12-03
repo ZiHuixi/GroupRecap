@@ -7,23 +7,24 @@ import { duration } from '../../lib/format'
 import type { Plan } from '../../types'
 const props = defineProps<{reportId:string; template:string; plan:Plan}>()
 const emit = defineEmits<{(e:'close'):void; (e:'updated'):void}>()
-type Options = {personalTop:number; edge:number}
+type MemberScope = 'all' | 'top' | 'minMessages'
+type Options = {personalTop:number; edge:number; memberScope:MemberScope; memberValue:number}
 type Choice = {personalTop:number; distinct:number; selectedCount:number; estimatedBytes:number;
   unknown:number; coveredMembers:number; fits:boolean}
-type PresetId = 'light' | 'balanced' | 'rich'
-type Preset = {id:PresetId; label:string; choice:Choice}
+type Preset = Choice & {tier:number; memberScope:MemberScope; memberValue:number}
 type MediaConnection = {state:'unprepared'|'stopped'|'starting'|'login'|'wrongAccount'|'busy'|'ready'; message:string}
 type MediaProgress = {total:number; processed:number; ready:number; failed:number;
   phaseTotal:number; phaseCompleted:number; phaseRemainingSeconds:number|null}
 type MediaJob = {message:string; done:boolean; error?:string; cancelling?:boolean; elapsedSeconds?:number; mediaProgress?:MediaProgress}
-type Manifest = {activeJob:string|null; options:Options; recommendedPersonalTop:number; requestedDistinct:number; selected:string[];
+type Manifest = {activeJob:string|null; options:Options; recommendedOptions:Omit<Options,'edge'>; personalImageLimit:number; requestedDistinct:number; selected:string[];
   groupDistinct:number; personalMembers:number; omitted:number; ready:number; bytes:number; capacityExcluded:number;
   capacity:{bytes:number; files:number; fileBytes:number; baseline:{deployedBytes:number; zipBytes:number; fileCount:number}};
-  choices:Choice[];
+  choices:Choice[]; presets:Preset[];
   resources:{key:string;status:string;bytes?:number;animated?:boolean;evidence?:string;reason?:string;failed?:boolean}[]}
-const manifest = ref<Manifest|null>(null), options = ref<Options>({personalTop:10, edge:256})
-const scheme = ref<PresetId | 'custom'>()
+const manifest = ref<Manifest|null>(null), options = ref<Options>({personalTop:0, edge:256, memberScope:'all', memberValue:1})
+const scheme = ref<number | 'custom'>()
 const edgeSizes = [128, 192, 256, 384, 512]
+const tierNames = ['仅群聊', '基础', '均衡', '丰富']
 const error = ref(''), busy = ref(false), fetching = ref(false), status = ref(''), jobId = ref('')
 const resourceFilter = ref<'all'|'ready'|'missing'>('all')
 const resourcePageSize = 100
@@ -31,29 +32,26 @@ const resourceLimit = ref(resourcePageSize)
 const visibleResources = computed(() => (manifest.value?.resources ?? []).filter(row =>
   resourceFilter.value === 'all' || (row.status === 'ready') === (resourceFilter.value === 'ready')
 ))
-const presets = computed<Preset[]>(() => {
-  const current = manifest.value
-  if (!current) return []
-  const balanced = current.choices.find(choice => choice.personalTop === current.recommendedPersonalTop)
-  if (!balanced) return []
+function sameScope(a: Pick<Options,'memberScope'|'memberValue'>, b: Pick<Options,'memberScope'|'memberValue'>) {
+  return a.memberScope === b.memberScope && (a.memberScope === 'all' || a.memberValue === b.memberValue)
+}
 
-  const result: Preset[] = [{id:'balanced', label:'均衡', choice:balanced}]
-  const light = [...current.choices.slice(0, 2)].reverse().find(choice =>
-    choice.personalTop < balanced.personalTop &&
-    (choice.selectedCount < balanced.selectedCount || choice.coveredMembers < balanced.coveredMembers))
-  if (light) result.unshift({id:'light', label:'精简', choice:light})
-  const rich = [...current.choices].reverse().find(choice => choice.personalTop > balanced.personalTop &&
-    choice.fits && choice.selectedCount > balanced.selectedCount)
-  if (rich) result.push({id:'rich', label:'丰富', choice:rich})
-  return result
-})
-const dirty = computed(() => !!manifest.value && (options.value.personalTop !== manifest.value.options.personalTop ||
+function samePlan(a: Omit<Options,'edge'>, b: Omit<Options,'edge'>) {
+  return a.personalTop === b.personalTop && sameScope(a, b)
+}
+
+const personalLimit = computed(() => manifest.value?.personalImageLimit ?? 0)
+const dirty = computed(() => !!manifest.value && (!samePlan(options.value, manifest.value.options) ||
   options.value.edge !== manifest.value.options.edge))
 const validOptions = computed(() => Number.isInteger(options.value.personalTop) &&
-  options.value.personalTop >= 0 && options.value.personalTop <= 10 && edgeSizes.includes(options.value.edge))
-const customEstimate = computed(() => options.value.edge === manifest.value?.options.edge
-  ? manifest.value?.choices.find(choice => choice.personalTop === options.value.personalTop)
-  : undefined)
+  options.value.personalTop >= 0 && options.value.personalTop <= personalLimit.value && edgeSizes.includes(options.value.edge) &&
+  (options.value.memberScope === 'all' || (Number.isSafeInteger(options.value.memberValue) && options.value.memberValue > 0)))
+const customEstimate = computed(() => {
+  const current = manifest.value
+  if (!current || options.value.edge !== current.options.edge ||
+      (options.value.personalTop > 0 && !sameScope(options.value, current.options))) return
+  return current.choices.find(choice => choice.personalTop === options.value.personalTop)
+})
 const missingImages = computed(() => !!manifest.value?.resources.some(row => row.status === 'missing'))
 const active = ref<MediaJob>(), cancelling = ref(false)
 const qq = ref<MediaConnection>(), startingQQ = ref(false), qqError = ref('')
@@ -80,8 +78,9 @@ function context() { return {template:props.template,plan:props.plan} }
 
 function choosePreset(preset:Preset) {
   if (!manifest.value) return
-  scheme.value = preset.id
-  options.value = {...manifest.value.options, personalTop:preset.choice.personalTop}
+  scheme.value = preset.tier
+  options.value = {edge:manifest.value.options.edge, personalTop:preset.personalTop,
+    memberScope:preset.memberScope, memberValue:preset.memberValue}
 }
 
 async function refresh() {
@@ -91,7 +90,7 @@ async function refresh() {
     manifest.value = current
     options.value = {...current.options}
     if (scheme.value !== 'custom') {
-      scheme.value = presets.value.find(preset => preset.choice.personalTop === current.options.personalTop)?.id ?? 'custom'
+      scheme.value = current.presets.find(preset => samePlan(preset, current.options))?.tier ?? 'custom'
     }
     if (current.activeJob && !fetching.value) {
       jobId.value = current.activeJob
@@ -105,7 +104,10 @@ async function apply() {
   if (!dirty.value || !validOptions.value) return
   busy.value = true; error.value = ''
   try {
-    await requestJSON(mediaPath()+'/options',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(options.value)})
+    const chosen = !options.value.personalTop || options.value.memberScope === 'all'
+      ? {...options.value, memberScope:'all', memberValue:1}
+      : options.value
+    await requestJSON(mediaPath()+'/options',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(chosen)})
     status.value = ''
     emit('updated')
     await refresh()
@@ -192,17 +194,18 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
           <fieldset class="media-schemes" :disabled="busy || fetching">
             <legend>素材方案</legend>
             <div class="scheme-grid">
-              <label v-for="preset in presets" :key="preset.id" class="scheme-card">
+              <label v-for="preset in manifest.presets" :key="preset.tier" class="scheme-card">
                 <span class="scheme-title">
-                  <input type="radio" name="media-scheme" :checked="scheme === preset.id" :aria-label="preset.label"
-                         :aria-describedby="'media-scheme-'+preset.id" @change="choosePreset(preset)" />
-                  <strong>{{ preset.label }}</strong>
-                  <small v-if="preset.id === 'balanced'" class="scheme-recommended">推荐</small>
+                  <input type="radio" name="media-scheme" :checked="scheme === preset.tier" :aria-label="tierNames[preset.tier - 1]"
+                         :aria-describedby="'media-scheme-'+preset.tier" @change="choosePreset(preset)" />
+                  <strong>{{ tierNames[preset.tier - 1] }}</strong>
+                  <small v-if="samePlan(preset, manifest.recommendedOptions)" class="scheme-recommended">推荐</small>
                 </span>
-                <span :id="'media-scheme-'+preset.id" class="scheme-details">
-                  <span>{{ preset.choice.personalTop ? '每人最多 '+preset.choice.personalTop+' 张' : '仅群聊图片' }}</span>
-                  <strong>{{ preset.choice.selectedCount }} 张 · <span class="scheme-amount">{{ preset.choice.unknown ? '约 ' : '' }}{{ mb(preset.choice.estimatedBytes) }}</span></strong>
-                  <span v-if="preset.choice.personalTop">覆盖 {{ preset.choice.coveredMembers }}<template v-if="preset.choice.coveredMembers < manifest.personalMembers"> / {{ manifest.personalMembers }}</template> 人</span>
+                <span :id="'media-scheme-'+preset.tier" class="scheme-details">
+                  <span v-if="preset.memberScope === 'top'">发言前 {{ preset.memberValue }} 名，每人 1 张</span>
+                  <span v-else-if="preset.personalTop">每人最多 {{ preset.personalTop }} 张</span>
+                  <strong>{{ preset.selectedCount }} 张 · <span class="scheme-amount">{{ preset.unknown ? '约 ' : '' }}{{ mb(preset.estimatedBytes) }}</span></strong>
+                  <span v-if="preset.personalTop">覆盖 {{ preset.coveredMembers }}<template v-if="preset.coveredMembers < manifest.personalMembers"> / {{ manifest.personalMembers }}</template> 人</span>
                 </span>
               </label>
               <label class="scheme-card">
@@ -215,14 +218,18 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
               </label>
             </div>
             <div v-if="scheme === 'custom'" class="media-options">
-              <label>每人最多几张<input v-model.number="options.personalTop" class="input" type="number" min="0" max="10" step="1" /></label>
+              <label v-if="personalLimit">每人最多几张<input v-model.number="options.personalTop" class="input" type="number" min="0" :max="personalLimit" step="1" /></label>
+              <label v-if="personalLimit && options.personalTop > 0">个人页配图范围<select v-model="options.memberScope" class="select">
+                <option value="all">所有成员</option><option value="top">按发言量取前几名</option><option value="minMessages">达到发言条数</option>
+              </select></label>
+              <label v-if="options.personalTop > 0 && options.memberScope !== 'all'">{{ options.memberScope === 'top' ? '前几名' : '至少发几条' }}<input v-model.number="options.memberValue" class="input" type="number" min="1" step="1" /></label>
               <label>图片最长边<select v-model.number="options.edge" class="select"><option v-for="edge in edgeSizes" :key="edge" :value="edge">{{ edge }} px</option></select></label>
               <p v-if="customEstimate" class="muted">
                 {{ customEstimate.selectedCount }} 张 · {{ customEstimate.unknown ? '约 ' : '' }}{{ mb(customEstimate.estimatedBytes) }}
                 <template v-if="customEstimate.personalTop"> · 个人页覆盖 {{ customEstimate.coveredMembers }} / {{ manifest.personalMembers }} 人</template>
                 <template v-if="!customEstimate.fits"> · 容量不足，少放 {{ customEstimate.distinct - customEstimate.selectedCount }} 张</template>
               </p>
-              <p v-else class="muted">{{ validOptions ? '应用后计算体积' : '每人张数可设为 0 到 10' }}</p>
+              <p v-else class="muted">{{ validOptions ? '应用后计算张数和体积' : '请输入有效张数和成员范围' }}</p>
             </div>
             <div class="scheme-footer">
               <p class="muted">群聊需要 {{ manifest.groupDistinct }} 张<span v-if="scheme !== 'custom'"> · 图片最长边 {{ options.edge }} px</span></p>
@@ -272,7 +279,7 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
           <details class="desk-details media-capacity">
             <summary>素材容量上限 {{ mb(manifest.capacity.bytes) }}</summary>
             <dl>
-              <div><dt>可增加的素材文件</dt><dd>{{ manifest.capacity.files }} 个</dd></div>
+              <div><dt>可增加的站点文件</dt><dd>{{ manifest.capacity.files }} 个</dd></div>
               <div><dt>单个文件上限</dt><dd>{{ mb(manifest.capacity.fileBytes) }}</dd></div>
               <div><dt>不含聊天图片的站点</dt><dd>{{ mb(manifest.capacity.baseline.deployedBytes) }} · {{ manifest.capacity.baseline.fileCount }} 个文件</dd></div>
               <div><dt>不含聊天图片的 ZIP</dt><dd>{{ mb(manifest.capacity.baseline.zipBytes) }}</dd></div>

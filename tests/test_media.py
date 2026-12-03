@@ -35,6 +35,56 @@ def analysis(lists):
 PERSONAL = {"scenes": [{"modules": [{"source": "pack.top::personal"}]}]}
 
 
+def test_slots_and_group_placements_determine_presets():
+    snapshot = analysis([[f"{p}-{i}" for i in range(10)] for p in range(20)])
+    personal = {**PERSONAL, "personalImageLimit": 4}
+    module = {"source": "pack.top::main", "options": {"visibleCount": 50},
+              "payload": {"rows": [{"key": f"g{i}"} for i in range(80)]}}
+    group = {"scenes": [{"modules": [module]}]}
+    result = demand(snapshot, group, personal, {"personalTop": 8})
+    assert result["options"]["personalTop"] == 4
+    assert [(p["personalTop"], p["selectedCount"]) for p in result["presets"]] == [
+        (0, 50), (1, 70), (3, 110), (4, 130),
+    ]
+    module["options"]["visibleCount"] = 80
+    assert demand(snapshot, group, personal)["presets"][0]["selectedCount"] == 80
+
+
+def test_limited_capacity_offers_ranked_prefix_and_custom_activity_threshold():
+    snapshot = analysis([[str(i)] for i in range(2000)])
+    snapshot["roster"] = [dict(pid=str(i), messages=i + 1) for i in range(2000)]
+    personal = {**PERSONAL, "personalImageLimit": 4}
+    budget = MediaBudget(15_000_000, 120, 1_000_000)
+    result = demand(snapshot, {}, personal, budget=budget)
+    assert [preset["tier"] for preset in result["presets"]] == [1, 2]
+    assert result["recommendedOptions"] == dict(personalTop=1, memberScope="top", memberValue=120)
+    actual = demand(snapshot, {}, personal, result["recommendedOptions"], budget=budget)
+    assert set(actual["selected"]) == {str(i) for i in range(1880, 2000)}
+    custom = demand(snapshot, {}, personal, dict(personalTop=1, memberScope="minMessages", memberValue=1999))
+    assert custom["selected"] == ["1998", "1999"]
+    measured = demand(snapshot, {}, personal, result["recommendedOptions"], budget=budget,
+                      sizes={key: 1_000 for key in actual["selected"]})
+    assert measured["choices"][1]["knownBytes"] == 120_000
+    assert measured["choices"][1]["unknown"] == 0
+
+
+def test_media_packs_can_admit_more_images_than_remaining_file_slots():
+    import base64
+    from app.deliver.site import measure_baseline, site_archive
+
+    limits = dict(file_limit=8_000_000, total_limit=20_000_000, zip_limit=20_000_000, file_count_limit=2000)
+    baseline = measure_baseline("<body><script>let images = [];</script></body>", **limits)
+    budget = MediaBudget.from_site(baseline)
+    keys = [str(i) for i in range(2001)]
+    selected = demand(analysis([[key] for key in keys]), {}, PERSONAL, {"personalTop": 1},
+                      budget=budget, sizes={key: 8 for key in keys})
+    assert len(selected["selected"]) == 2001 > budget.files
+    images = ["data:image/png;base64," + base64.b64encode(key.encode().zfill(8)).decode() for key in keys]
+    _, info = site_archive("<body><script>let images = " + json.dumps(images) + ";</script></body>", **limits)
+    assert info["fileCount"] < 2000
+    assert info["optimization"]["mergedAssets"] > 0
+
+
 def test_recommendation_varies_with_group_scale_and_keeps_available_space():
     group = {"scenes": [{"modules": [{"source": "pack.top::main", "options": {"visibleCount": 24},
                                      "payload": {"rows": [{"key": f"g{i}"} for i in range(24)]}}]}]}

@@ -1,7 +1,7 @@
 {
   "id": "standard",
-  "version": "1.0.1",
-  "updatedAt": "2026-12-02",
+  "version": "1.0.2",
+  "updatedAt": "2026-12-03",
   "name": "群聊纪事",
   "author": {
     "name": "GroupRecap",
@@ -37048,6 +37048,7 @@
       "tier": "full",
       "scope": "person",
       "renderer": "personal-recap.gallery",
+      "personalImageSlots": 4,
       "inputs": {
         "pack.top::personal": "pack.top::personal",
         "pack.count::main": "pack.count::main",
@@ -37551,6 +37552,7 @@
       "tier": "full",
       "scope": "person",
       "renderer": "personal-recap.extras",
+      "personalImageSlots": 0,
       "inputs": {
         "time.rhythm::main": "time.rhythm::main",
         "time.night::main": "time.night::main",
@@ -37702,6 +37704,7 @@
       "tier": "full",
       "scope": "person",
       "renderer": "personal-recap.closing",
+      "personalImageSlots": 2,
       "inputs": {
         "play.mbti::main": "play.mbti::main",
         "msg.count::main": "msg.count::main",
@@ -38652,6 +38655,7 @@
     "shared": "shared"
   },
   "defaultMotion": "cut",
+  "personalImageLimit": 4,
   "personalPlan": [
     {
       "id": "identity",

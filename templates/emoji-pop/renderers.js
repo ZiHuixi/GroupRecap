@@ -363,6 +363,7 @@
     const output = key => instance.inputs?.[key]?.personalSource;
     const row = key => sourcePerson(output(key), pid);
     const read = key => stories.display(row(key));
+    const personalImages = new Set((data.media?.personal?.[pid] || []).map(item => item.md5));
     const name = contextName(pid);
     const title = instance.options.title || instance.name;
     const content = el('section', 'personal-sheet');
@@ -432,7 +433,7 @@
     }
 
     function pictures(target, record) {
-      const items = (record?.top || []).slice(0, 4);
+      const items = (record?.top || []).slice(0, 4).filter(item => personalImages.has(item.md5));
       const { stage, mount, label, reading, meta } = galleryStage('popcorn');
       if (!items.length) {
         add(mount, el('div', 'story-image personal-gallery-message', '没有可展示的贴纸'));
@@ -756,7 +757,7 @@
         personalFacts(content, '', highlightsData, 'personal-keepsake-readings');
         const range = data.group?.selectedRange || data.group?.range || [];
         if (range.length) add(content, el('p', 'personal-keepsake-date', range.join(' — ')));
-        const imgs = (row('pictures')?.top || []).filter(item => data.media?.images?.[item.md5]).slice(0, 3);
+        const imgs = (row('pictures')?.top || []).filter(item => personalImages.has(item.md5) && data.media?.images?.[item.md5]).slice(0, 3);
         if (imgs.length) {
           const frame = el('div', 'ending-photos');
           imgs.forEach(item => add(frame, stories.media(item, data, '个人常用表情包')));

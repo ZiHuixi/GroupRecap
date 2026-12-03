@@ -4,6 +4,7 @@ import base64
 import threading
 
 from ..infra import plan_store, asset_store
+from .budget import Allocation
 from .images import needs_animation_refresh, prepare
 from .plan import demand, settings
 
@@ -47,19 +48,22 @@ def selection(paths, snapshot, group, personal, *, budget=None):
     sizes = usable_sizes(paths, snapshot, assets, options)
     primary = demand(snapshot, group, personal, options, budget=budget, sizes=sizes)
     if saved["options"] is None:
-        options["personalTop"] = primary["recommendedPersonalTop"]
+        options.update(primary["recommendedOptions"])
         primary = demand(snapshot, group, personal, options, budget=budget, sizes=sizes)
+    options = primary["options"]
     unavailable = {key for key, asset in assets.items() if asset.get("status") == "missing"}
     result = primary
     if unavailable:
-        result = demand(snapshot, group, personal, options, unavailable=unavailable, budget=budget, sizes=sizes)
+        result = demand(snapshot, group, personal, options, unavailable=unavailable, budget=budget, sizes=sizes,
+                        with_presets=False)
         for key in ("recommendedPersonalTop", "recommendationComplete", "choices", "requestedDistinct",
-                    "groupDistinct", "omitted", "affectedMembers"):
+                    "groupDistinct", "omitted", "affectedMembers", "presets", "recommendedOptions"):
             result[key] = primary[key]
         selected = set(result["selected"])
         result["resources"].extend(row for row in primary["resources"]
                                    if row["key"] not in selected and row["key"] in unavailable)
-    ready = demand(snapshot, group, personal, options, budget=budget, sizes=sizes, available_only=True)
+    ready = demand(snapshot, group, personal, options, budget=budget, sizes=sizes, available_only=True,
+                   with_presets=False)
     ready_keys = set(ready["selected"])
     listed = {row["key"] for row in result["resources"]}
     result["resources"].extend(row for row in ready["resources"] if row["key"] not in listed)
@@ -91,7 +95,7 @@ def fetch_to_target(paths, snapshot, group, personal, options, export, job, *, b
 
     assets = state(paths, snapshot["analysisId"])["assets"]
     sizes = usable_sizes(paths, snapshot, assets, options)
-    selected = demand(snapshot, group, personal, options, budget=budget, sizes=sizes)
+    selected = demand(snapshot, group, personal, options, budget=budget, sizes=sizes, with_presets=False)
     keys = list(dict.fromkeys([*selected["selected"], *selection(
         paths, snapshot, group, personal, budget=budget,
     )["selected"]]))
@@ -122,7 +126,8 @@ def bundle(paths, snapshot, group, personal, *, preview=False, budget=None):
     selected = selection(paths, snapshot, group, personal, budget=budget)
     saved = state(paths, snapshot["analysisId"])
     images = {}
-    used = charged = 0
+    used = 0
+    allocation = Allocation(budget)
     for key in selected["readyKeys"]:
         asset = saved["assets"].get(key, {})
         if not usable(paths, snapshot, asset, selected["options"]):
@@ -137,11 +142,9 @@ def bundle(paths, snapshot, group, personal, *, preview=False, budget=None):
                 asset, data = _refresh_animation(paths, snapshot, key, asset, data, selected["options"]["edge"])
         except (OSError, ValueError):
             continue
-        if budget is not None and not budget.fits(len(data), charged, len(images)):
+        if not allocation.add(len(data)):
             continue
         used += len(data)
-        if budget is not None:
-            charged += budget.cost(len(data))
         images[key] = (
             f"/api/analysis/{snapshot['analysisId']}/media/image/{key}?v={asset['resourceId']}"
             if preview

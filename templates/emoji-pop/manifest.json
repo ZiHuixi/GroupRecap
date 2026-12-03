@@ -1,7 +1,7 @@
 {
   "id": "emoji-pop",
-  "version": "1.0.3",
-  "updatedAt": "2026-12-02",
+  "version": "1.0.4",
+  "updatedAt": "2026-12-03",
   "name": "表情现场",
   "author": {
     "name": "GroupRecap",
@@ -1598,6 +1598,7 @@
       "scope": "person",
       "tier": "full",
       "renderer": "my-gallery",
+      "personalImageSlots": 4,
       "aiSlots": {
         "commentary": {
           "label": "本页旁白",
@@ -1862,6 +1863,7 @@
       "scope": "person",
       "tier": "full",
       "renderer": "my-closing",
+      "personalImageSlots": 3,
       "aiSlots": {
         "commentary": {
           "label": "本页旁白",
@@ -2041,6 +2043,7 @@
       "module": "ending"
     }
   ],
+  "personalImageLimit": 4,
   "personalPlan": [
     {
       "id": "my-identity",
