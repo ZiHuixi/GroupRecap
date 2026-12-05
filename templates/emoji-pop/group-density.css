@@ -1179,41 +1179,20 @@
 .sc[data-story-density="compact"] .story-slot .personal-keepsake-details { margin-block: 1cqw; }
 
 
-/* Keep the story column intact. The compact footer shares the arrows with the result panel. */
+/* On short screens, give the footer width to the result panel. */
 #deck > .sc[data-short-reading] > .page-footer:has(> .item-personal-result:not([hidden])) {
-  position: relative;
   padding-block: 0 4px;
   gap: 0;
 }
 #deck > .sc[data-short-reading] .item-personal-result:not([hidden]) {
-  position: absolute;
-  inset: 0 47px auto;
-  height: 44px;
+  height: auto;
+  min-height: 44px;
   margin: 0;
-  padding: 0 1cqw;
+  padding: 1px 1cqw;
   gap: 1cqw;
-  z-index: 1;
-}
-#deck > .sc[data-short-reading] .item-personal-result:has(.item-result-identity) {
-  grid-template-columns: minmax(0, .8fr) minmax(0, 1fr) auto;
 }
 #deck > .sc[data-short-reading] .item-personal-result:not([hidden]) + .page-nav {
-  border: 0;
-  padding: 44px 0 0;
-  min-height: 59px;
-  justify-content: center;
-}
-#deck > .sc[data-short-reading] .item-personal-result:not([hidden]) + .page-nav .nav-arrow {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 44px;
-  height: 44px;
-  min-width: 44px;
-}
-#deck > .sc[data-short-reading] .item-personal-result:not([hidden]) + .page-nav .nav-arrow:last-child {
-  left: auto;
-  right: 0;
+  display: none;
 }
 .sc[data-story-density="compact"] .story-slot :is(.link-shelf,.talk-desk,.letter-stack,.old-route,.pop-chat-stack,.summary-grid) {
   gap: 1.2cqw;
