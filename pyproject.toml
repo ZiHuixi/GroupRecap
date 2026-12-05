@@ -15,7 +15,7 @@ authors = [
 ]
 keywords = ["qq", "annual-report", "chat-analysis", "offline", "privacy"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Web Environment",
     "Framework :: FastAPI",
     "Intended Audience :: End Users/Desktop",
