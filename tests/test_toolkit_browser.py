@@ -878,7 +878,7 @@ def test_standard_mobile_paging_tracks_viewport_and_personal_route(tmp_path):
 
 
 def test_standard_qq_swipe_commits_one_page_on_release(tmp_path):
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import expect, sync_playwright
 
     preview = tmp_path / 'standard-qq.html'
     assert theme.main(['render', 'standard', '--out', str(preview)]) == 0
@@ -918,7 +918,7 @@ def test_standard_qq_swipe_commits_one_page_on_release(tmp_path):
             assert page.evaluate('QQ_STAGE.current()') == 1
             swipe(220, 320)
             page.wait_for_function('() => QQ_STAGE.current() === 0 && scrollY < 2')
-            assert not page.locator('.rc-flight-layer').count()
+            expect(page.locator('.rc-flight-layer')).to_have_count(0)
         finally:
             browser.close()
 
