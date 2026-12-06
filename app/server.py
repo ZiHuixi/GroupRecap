@@ -38,6 +38,7 @@ from .api.ai_manual import router as ai_manual_router
 from .deliver.ai_jobs import Jobs as AiCopyJobs
 from .api.media import router as media_router
 from .api.napcat import router as napcat_router
+from .api.wechat import Workspace as WeChatWorkspace, router as wechat_router
 from .napcat.runtime import AUTO_PREPARE_SETTING, Runtime, error_message as napcat_error_message
 from .napcat.history import Tasks
 from contextlib import asynccontextmanager, suppress
@@ -137,6 +138,7 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
     app.state.media_jobs = JobRegistry()
     app.state.napcat = runtime
     app.state.napcat_tasks = history_tasks
+    app.state.wechat = WeChatWorkspace()
     app.state.text_review_sources = ReviewSourceCache()
 
     if desktop_update or trial_event:
@@ -181,6 +183,7 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
     app.include_router(ai_manual_router)
     app.include_router(media_router)
     app.include_router(napcat_router)
+    app.include_router(wechat_router)
 
     dist = _web_dist()
     if dist is not None:

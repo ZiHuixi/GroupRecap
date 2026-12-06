@@ -7,6 +7,7 @@ export const router = createRouter({
   routes: [
     { path: '/', name: 'reports', component: () => import('./views/Reports.vue'), meta: { title: '报告列表' } },
     { path: '/new', name: 'new', component: () => import('./views/Acquire.vue'), meta: { title: '获取聊天记录', source: true } },
+    { path: '/wechat', name: 'wechat', component: () => import('./views/WechatAcquire.vue'), meta: { title: '从微信获取', source: true } },
     { path: '/history', name: 'history', component: () => import('./views/History.vue'), meta: { title: '聊天记录' } },
     { path: '/reports/:id/candidates', name: 'candidates', component: () => import('./views/TextAudit.vue'), props: true, meta: { title: '文字审核' } },
     { path: '/reports/:id/template', name: 'theme', component: () => import('./views/ChooseTemplate.vue'), props: true, meta: { title: '选模板', reviewed: true } },

@@ -142,6 +142,10 @@ class JobRegistry:
 
 
 
+class TaskFailure(Exception):
+    """A task failure whose message can be displayed without exposing inputs."""
+
+
 def start_task(registry: JobRegistry, job_id: str, work: Callable[[Job], Any], *, label: str) -> Job:
     """Run caller-supplied work; only the caller knows its input/output schema."""
     job = registry.create(job_id)
@@ -154,6 +158,9 @@ def start_task(registry: JobRegistry, job_id: str, work: Callable[[Job], Any], *
         except InterruptedError:
             job.cancelled = True
             job.stage, job.message = "cancelled", "已取消"
+        except TaskFailure as error:
+            job.stage = "error"
+            job.error = job.message = str(error)
         except Exception:
             logging.getLogger(__name__).exception("%s %s · 失败", label, job_id[-8:])
             job.stage = "error"

@@ -129,6 +129,8 @@ def _source_export(request, snapshot):
 def media_connection(request: Request, analysis_id: str):
     _require_local_origin(request)
     export = _source_export(request, _load(request, analysis_id))
+    if export.meta.raw.get('provider') == 'wechat':
+        return dict(state='localSnapshot', message='微信快照素材以本机来源覆盖为准')
     status = request.app.state.napcat.status()
     if not status['connected']:
         if status['running']:
@@ -187,6 +189,8 @@ def fetch(request: Request, analysis_id: str, body: dict = Body(...)):
     if not selected["selected"] and not selected["resources"]:
         raise HTTPException(400, "当前没有可获取的报告素材")
     export = _source_export(request, snapshot)
+    if export.meta.raw.get('provider') == 'wechat':
+        raise HTTPException(409, '本次微信快照未提供可用的图片文件')
     job_id = "media-" + uuid.uuid4().hex
 
     def work(job):

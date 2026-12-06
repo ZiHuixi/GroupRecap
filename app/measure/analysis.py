@@ -145,5 +145,7 @@ class AnalysisSession:
             "results": result["results"], "measures": result["measures"]}
         if previous:
             snapshot["provenance"]["parentAnalysisId"] = previous["analysisId"]
+        if self.export.meta.raw.get('provider') == 'wechat':
+            snapshot["provenance"]["provider"] = "wechat"
         validate_analysis(snapshot)
         return snapshot

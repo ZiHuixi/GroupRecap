@@ -222,6 +222,7 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
     <header class="desk-heading">
       <div class="desk-title"><span class="desk-glyph"><WorkspaceIcon name="history" :size="22" /></span><h1>聊天记录</h1></div>
       <div class="desk-actions">
+        <RouterLink class="btn" :to="{ name: 'wechat' }"><WorkspaceIcon name="new" :size="17" /> 从微信获取</RouterLink>
         <RouterLink class="btn btn-primary" :to="{ name: 'new' }"><WorkspaceIcon name="new" :size="17" /> 从 QQ 获取</RouterLink>
       </div>
     </header>

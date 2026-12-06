@@ -211,6 +211,8 @@ class NormalizedMessage:
     faces: Tuple[Face, ...] = ()
     #: 商城表情逐个（name / emojiId / emojiPackageId）。同理：计数拆不出包。
     market_faces: Tuple[MarketFace, ...] = ()
+    #: Structured provider evidence kept separately from original message bytes.
+    source_details: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def char_count(self) -> int:
