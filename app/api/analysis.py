@@ -286,7 +286,13 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
     if report_progress:
         report_progress('privacy')
     policy = policy or PrivacyPolicy.from_mode("private")
-    if not (policy.hides("avatar") or policy.hides("uin")):
+    if session.export.meta.raw.get('provider') == 'wechat' and not policy.hides("avatar"):
+        from ..wechat.archive import report_avatars
+        rows = {row['pid']: row for row in snapshot['roster']}
+        for pid, data in report_avatars(session.export, rows):
+            resource = asset_store.publish(request.app.state.paths.assets, snapshot['provenance']['uploadId'], data)
+            rows[pid]['avatarRef'] = resource
+    elif not (policy.hides("avatar") or policy.hides("uin")):
         for row in snapshot["roster"]:
             url = remote_avatar(row["address"])
             if url:

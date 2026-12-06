@@ -120,6 +120,8 @@ def report_recipe(op, m, ctx, out):
             ("null_uin", "uin 缺失"),
             ("no_identity", "完全无身份"),
         ):
+            if not i.get('has_name_history', True) and key in ('multi_card', 'merged', 'renamed', 'null_uin'):
+                continue
             add(
                 label,
                 i[key],
@@ -127,7 +129,9 @@ def report_recipe(op, m, ctx, out):
                     i[key], " 条" if key in ("backfilled", "null_uin", "no_identity") else " 个"
                 ),
             )
-        note = "整份导出归并后 %d 人；%d 个身份曾被合并" % (i["senders"], i["merged"])
+        note = ("按稳定成员 ID 归并 %d 人，缺少历史改名证据。" % i["senders"]
+                if not i.get('has_name_history', True)
+                else "整份导出归并后 %d 人；%d 个身份曾被合并" % (i["senders"], i["merged"]))
     elif op == "group.resources":
         resources = ctx.resource_facts
         if not resources.kind_counts:

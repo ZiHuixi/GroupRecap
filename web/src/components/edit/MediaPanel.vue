@@ -12,7 +12,7 @@ type Options = {personalTop:number; edge:number; memberScope:MemberScope; member
 type Choice = {personalTop:number; distinct:number; selectedCount:number; estimatedBytes:number;
   unknown:number; coveredMembers:number; fits:boolean}
 type Preset = Choice & {tier:number; memberScope:MemberScope; memberValue:number}
-type MediaConnection = {state:'unprepared'|'stopped'|'starting'|'login'|'wrongAccount'|'busy'|'ready'; message:string}
+type MediaConnection = {state:'unprepared'|'stopped'|'starting'|'login'|'wrongAccount'|'busy'|'ready'|'localSnapshot'; message:string}
 type MediaProgress = {total:number; processed:number; ready:number; failed:number;
   phaseTotal:number; phaseCompleted:number; phaseRemainingSeconds:number|null}
 type MediaJob = {message:string; done:boolean; error?:string; cancelling?:boolean; elapsedSeconds?:number; mediaProgress?:MediaProgress}
@@ -63,7 +63,7 @@ let calculationTimer: ReturnType<typeof setTimeout>|undefined
 let connectionCheck = 0
 const mediaPath = () => '/analysis/'+props.reportId+'/media'
 const usesNapCat = computed(() => !!manifest.value?.resources.length)
-const localOnly = computed(() => qq.value && qq.value.state !== 'ready' && qq.value.state !== 'busy')
+const localOnly = computed(() => qq.value && !['ready', 'busy', 'localSnapshot'].includes(qq.value.state))
 const progress = computed(() => active.value?.mediaProgress)
 const failures = computed(() => {
   const counts = new Map<string, number>()
@@ -261,7 +261,7 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
             <RouterLink v-else-if="qq?.state === 'unprepared'" class="btn btn-sm" :to="{name:'new'}">前往 QQ 连接设置</RouterLink>
           </div>
           <p v-if="qqError" class="warn" role="alert">{{qqError}}</p>
-          <div v-if="missingImages || fetching" class="media-actions">
+          <div v-if="(missingImages || fetching) && qq?.state !== 'localSnapshot'" class="media-actions">
             <button class="btn btn-primary" :disabled="busy || fetching || dirty" @click="fetchImages()">{{ fetching ? '正在获取…' : manifest.ready || failedCount ? '获取缺失图片' : '获取素材' }}</button>
             <button v-if="fetching" class="btn" :disabled="cancelling || active?.cancelling || !jobId" @click="cancel()">停止</button>
           </div>

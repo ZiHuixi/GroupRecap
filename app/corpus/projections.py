@@ -24,6 +24,7 @@ PURE_TEXT_SQL = '''NOT (COALESCE(v.image_count,0) OR COALESCE(v.sticker_count,0)
     OR COALESCE(v.has_file,0) OR COALESCE(v.has_wallet,0))'''
 _DIRECT = {'scope_position': 'd.ordinal', 'sender': 's.value', 'text': 'b.original_text',
            'char_count': 'b.original_text', 'kind': 'v.kind',
+           'source_details': "COALESCE(json_extract(v.detail,'$.source_details'),'{}')",
            'timestamp_ms': TIMESTAMP_SQL,
            'message_id': "m.id",
            'seq': "CAST(m.seq AS TEXT)"}
@@ -110,7 +111,8 @@ def projected_facts(sequence, fields, *, predicate=''):
     # lookup searches columns linearly, which adds substantial work to wide rows.
     decoders = []
     for index, field in enumerate(fields, 1):
-        decoder = ({'sender': sender, 'char_count': len, 'kind': MessageKind}.get(field)
+        decoder = ({'sender': sender, 'char_count': len, 'kind': MessageKind,
+                    'source_details': json.loads}.get(field)
                    or (nested(_NESTED[field]) if field in _NESTED else None)
                    or (optional(_OPTIONAL[field]) if field in _OPTIONAL else None)
                    or (bool if field in BOOLEANS else None))

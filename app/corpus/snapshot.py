@@ -736,7 +736,10 @@ def open_export(root, reference):
         if dataset.as_dict() != reference:
             raise ValueError('数据集引用不匹配')
         row = store.db.execute('SELECT name,diagnostics FROM datasets WHERE dataset_id=?', (dataset.dataset_id,)).fetchone()
+        provider = store.meta.get('provider')
         meta = dict(source='corpus', account=store.meta['account'], dataset=reference,diagnostics=json.loads(row['diagnostics']))
+        if provider:
+            meta['provider'] = provider
         return CorpusExport(ChatInfo(name=row['name'], group_id=store.meta['group']),
-                            ExportMeta(exporter='GroupRecap / NapCat', raw=meta),
+                            ExportMeta(exporter='GroupRecap / 微信' if provider == 'wechat' else 'GroupRecap / NapCat', raw=meta),
                             {}, MessageSequence(path, dataset), str(path), path.stat().st_size)

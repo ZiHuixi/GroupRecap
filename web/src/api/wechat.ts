@@ -1,0 +1,38 @@
+import { requestJSON } from './http'
+
+type Dataset = { corpusId: string; datasetId: string; startMs: number; endMs: number }
+export type WechatSource = {
+  sourceToken: string; wechatVersion: string; shardCount: number; groups: { id: string; name: string }[]
+}
+export type WechatPreview = {
+  previewToken: string; readableShards: number; absentShards: number; read: number; stableIds: number
+  first: number | null; last: number | null; unplaced: number; diagnostics: Record<string, number>
+  attachments: Record<string, number>
+  avatars: Record<string, number>
+}
+export type WechatArchive = {
+  dataset: Dataset; wechatVersion: string; groupName: string; read: number; archived: number; added: number
+  duplicates: number; conflicts: number; unplaced: number; analyzed: number; archivedSystem: number
+  excluded: number; excludedUnknownSender: number; stableIdReceipts: number
+  matchedInRange: number; priorOnly: number
+  attachments: Record<string, number>
+  avatars: Record<string, number>
+  quotesResolvedInRange: number; quotesOutsideOrMissing: number; diagnostics: Record<string, number>
+}
+export type WechatJob = { done: boolean; message: string; progress: number; error?: string; cancelled?: boolean
+  cancelling?: boolean; result?: WechatArchive }
+
+function post<T>(path: string, body?: unknown) {
+  return requestJSON<T>(`/wechat${path}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}),
+  })
+}
+export const inspectWechat = (path: string) => post<WechatSource>('/inspect', { path })
+export const previewWechat = (sourceToken: string, group: string, start: string, end: string) =>
+  post<WechatPreview>('/preview', { sourceToken, group, start, end })
+export const archiveWechat = (previewToken: string) => post<{ jobId: string }>('/archive', { previewToken })
+export const wechatJob = (id: string) => requestJSON<WechatJob>(`/wechat/archive-jobs/${id}`)
+export const cancelWechat = (id: string) => post<WechatJob>(`/archive-jobs/${id}/cancel`)
+export const wechatArchives = () => requestJSON<{ archives: WechatArchive[] }>('/wechat/archives')
+export const analyzeWechat = (dataset: Dataset, privacy: unknown) =>
+  post<{ analysisId: string }>(`/archives/${dataset.corpusId}/${dataset.datasetId}/analyze`, { privacy })
