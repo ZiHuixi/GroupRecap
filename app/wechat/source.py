@@ -25,7 +25,8 @@ class SnapshotError(ValueError):
 
 
 def _string(value, limit=256):
-    return isinstance(value, str) and 0 < len(value.strip()) <= limit and len(value) <= limit
+    return (isinstance(value, str) and 0 < len(value.strip()) <= limit and len(value) <= limit
+            and not re.search(r'[\x00\ud800-\udfff]', value))
 
 
 def _local_path(path):

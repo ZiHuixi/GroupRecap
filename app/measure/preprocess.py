@@ -283,7 +283,8 @@ class Preprocessing:
             from ..corpus import Corpus
             from ..corpus.snapshot import ScopedMessageSequence
             from ..ingest.filters import FilterStats,BotCandidate
-            signature = fingerprint(['filtered-v4',self.export.meta.raw['dataset'],self.input_settings['startMs'],self.input_settings['endMs'],self.input_settings['filters']])
+            revision = 'filtered-wechat-v1' if self.identity.separate_unknown_senders else 'filtered-v4'
+            signature = fingerprint([revision,self.export.meta.raw['dataset'],self.input_settings['startMs'],self.input_settings['endMs'],self.input_settings['filters']])
             with Corpus(self.scoped.path,readonly=True) as store:
                 cached = store.db.execute('SELECT scope_id,metadata FROM message_scopes WHERE signature=?',(signature,)).fetchone()
             if cached and cached['metadata'] != '{}':

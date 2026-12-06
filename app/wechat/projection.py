@@ -149,6 +149,8 @@ def describe(record, group_id, *, lookup=None):
     kind = MessageKind.EMPTY
     text = ''
     if base == 1:
+        # XML escaping belongs to structural payloads. Keep ordinary text
+        # byte-for-byte after removing the source's sender prefix.
         text, kind = msg, MessageKind.TEXT
     elif base in (10000, 10002):
         text, kind = msg, MessageKind.SYSTEM

@@ -128,6 +128,7 @@ def test_source_reconciliation_and_frozen_identity(prepared):
            'archivedSystem', 'excludedUnknownSender', 'analyzed', 'excluded', 'stableIdReceipts',
            'quotesResolvedInRange', 'quotesOutsideOrMissing')] == [20, 17, 1, 1, 1, 17, 1, 1, 15, 2, 19, 1, 1]
     assert result['matchedInRange'] == 17 and result['priorOnly'] == 0
+    assert result['exclusions']['system'] == result['exclusions']['unknownSender'] == 1
     assert result['attachments'] == coverage['attachments']
     reference = result['dataset']
     export = open_export(root, reference)
