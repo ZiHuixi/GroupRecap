@@ -12,7 +12,7 @@ def identity_index(export):
     wechat = export.meta.raw.get('provider') == 'wechat'
     signature = fingerprint(['identity-wechat-v2' if wechat else 'identity-v1',export.meta.raw['dataset']])
     cached = artifacts.load(signature)
-    if cached:
+    if cached and hasattr(cached[0], 'separate_unknown_senders'):
         return cached[0]
     identity = build_identity_index(export.messages,
         weighted_references=export.messages.weighted_identity_references)

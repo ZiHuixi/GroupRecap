@@ -466,7 +466,6 @@ class MessageSequence(Sequence):
     def select_default_filter(self, signature, identity):
         """Apply the default scope to frozen versions without decoding each row."""
         from .codec import dumps
-        from dataclasses import asdict
         from ..ingest.filters import detect_bots, FilterStats
         from ..ingest.identity import is_system_sender
         from ..ingest.models import SenderRef
@@ -527,7 +526,7 @@ class MessageSequence(Sequence):
                                   -stats.dropped_recalled-stats.dropped_bot)
                     stats.textless_kept = stats.kept-stats.text_messages
                     cursor = db.execute('INSERT OR IGNORE INTO message_scopes(dataset_id,signature,metadata) VALUES(?,?,?)',
-                        (self.dataset.dataset_id, signature, dumps(asdict(stats))))
+                        (self.dataset.dataset_id, signature, dumps(stats.scope_metadata())))
                     if not cursor.rowcount:
                         scope_id = db.execute('SELECT scope_id FROM message_scopes WHERE signature=?',
                                              (signature,)).fetchone()[0]

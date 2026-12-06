@@ -23,7 +23,7 @@ bot 识别**不能只看重复率**：实测真人复读率也能到 20-30%。�
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from functools import lru_cache
 from typing import Dict, FrozenSet, List, Optional, Sequence, Tuple
 
@@ -119,7 +119,15 @@ class FilterStats:
     def dropped_total(self) -> int:
         return self.total_input - self.kept
 
+    def scope_metadata(self) -> Dict[str, object]:
+        """Keep the existing QQ scope format when the WeChat count is unused."""
+        metadata = asdict(self)
+        if not self.dropped_unknown_sender:
+            del metadata["dropped_unknown_sender"]
+        return metadata
+
     def as_dict(self) -> Dict[str, object]:
+        unknown = getattr(self, "dropped_unknown_sender", 0)
         return {
             "totalInput": self.total_input,
             "kept": self.kept,
@@ -138,7 +146,7 @@ class FilterStats:
                 "notOnly": self.dropped_not_only,
                 "short": self.dropped_short,
                 "empty": self.dropped_empty,
-                **({"unknownSender": self.dropped_unknown_sender} if self.dropped_unknown_sender else {}),
+                **({"unknownSender": unknown} if unknown else {}),
             },
             "bots": [
                 {

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace, asdict
+from dataclasses import dataclass, replace
 from collections import Counter, OrderedDict
 from copy import copy
 import re
@@ -296,7 +296,7 @@ class Preprocessing:
                 kept,stats = self.scoped.select_default_filter(signature,self.identity)
             else:
                 kept,stats = apply_filters(self.scoped,self.identity,rules,
-                    collector=lambda rows,stats:self.scoped.select(signature,lambda:rows,metadata=lambda:asdict(stats)))
+                    collector=lambda rows,stats:self.scoped.select(signature,lambda:rows,metadata=stats.scope_metadata))
         else:
             kept,stats = apply_filters(self.scoped,self.identity,rules)
         self._messages = Messages(kept, stats, tuple(stats.bots))
