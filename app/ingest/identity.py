@@ -89,6 +89,7 @@ class IdentityIndex:
     #: 缺 uin 且缺 uid 的消息数
     no_identity_messages: int
     has_name_history: bool = True
+    separate_unknown_senders: bool = False
 
     def get(self, key: str) -> Optional[Sender]:
         return self.senders.get(key)

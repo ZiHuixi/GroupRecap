@@ -93,6 +93,7 @@ def report_recipe(op, m, ctx, out):
         add("保留率", round(share * 100, 1), pct(share))
         labels = {
             "system": "系统消息",
+            "unknownSender": "发送者无法识别",
             "recalled": "撤回",
             "bot": "机器人",
             "card": "卡片",
