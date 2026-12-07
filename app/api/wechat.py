@@ -6,6 +6,7 @@ from datetime import date, datetime, time, timedelta, timezone
 import json
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 from threading import Lock
 from time import monotonic
@@ -19,6 +20,9 @@ from ..corpus.store import Corpus, corpus_path
 from ..declare.input_settings import input_settings
 from ..infra.jobs import JobRegistry, TaskFailure, start_task
 from ..wechat.archive import PROVIDER, acquire, preview
+from ..wechat import discovery, native
+from ..wechat.keys import KeyRecoveryError
+from ..wechat.keystore import Keystore
 from ..wechat.source import MAX_TIME, SnapshotError, load
 
 router = APIRouter(prefix='/api/wechat', dependencies=[Depends(require_local_api)])
@@ -33,6 +37,8 @@ class Workspace:
         self.inputs = OrderedDict()
         self.previews = OrderedDict()
         self.jobs = JobRegistry(max_jobs=12)
+        #: Keys and account state from the last successful connection. Never serialized.
+        self.selection = None
 
     def remember(self, cache, data):
         token = uuid4().hex
@@ -60,6 +66,137 @@ def _snapshot_error(error):
     return '读取或写入快照失败，请核对本地文件完整性和可用空间'
 
 
+def _live_root(request):
+    return request.app.state.paths.root / 'napcat' / 'wechat-live'
+
+
+def _keystore(request):
+    return Keystore(request.app.state.paths.root / 'napcat' / 'wechat-keys.bin')
+
+
+@router.get('/accounts')
+def list_accounts():
+    """Report where the local WeChat client keeps its data, without reading any of it."""
+    try:
+        found = [dict(wxid=discovery.account_wxid(folder.name), folder=str(folder))
+                 for folder in discovery.accounts()]
+        return dict(accounts=found, version=discovery.install_version())
+    except (OSError, ValueError):
+        return dict(accounts=[], version='')
+
+
+@router.post('/connect', status_code=202)
+def connect_client(request: Request, body: dict = Body(default={})):
+    """List the groups in the running client. No message database is decrypted."""
+    workspace = request.app.state.wechat
+    folder = body.get('folder')
+    if folder is not None and (not isinstance(folder, str) or len(folder) > 4096):
+        raise HTTPException(400, '请选择有效的微信数据目录')
+    target = _live_root(request) / 'discovery'
+    store = _keystore(request)
+
+    def work(job):
+        def progress(message):
+            job.stage = 'connect'
+            job.message = message
+        try:
+            selection = native.connect((folder or '').strip() or _default_folder(), target,
+                                       keystore=store, stopped=job.cancel_flag.is_set, progress=progress)
+        except (SnapshotError, KeyRecoveryError, OSError, sqlite3.Error) as error:
+            # The task runner logs exceptions. Keep native paths and source values out of logs.
+            raise TaskFailure(_snapshot_error(error)) from None
+        # The keys stay in this process; the workbench only ever sees the group list.
+        workspace.selection = selection
+        return dict(wechatVersion=selection['wechatVersion'], archiveKey=selection['archiveKey'],
+                    groups=[dict(id=group['id'], name=group['name']) for group in selection['groups']])
+
+    with workspace.lock:
+        if any(not job.done for job in workspace.jobs.all()):
+            raise HTTPException(409, '有微信任务正在运行，请等它完成或取消')
+        job = start_task(workspace.jobs, uuid4().hex, work, label='连接微信')
+    return {'jobId': job.analysis_id}
+
+
+@router.post('/prepare', status_code=202)
+def prepare_group(request: Request, body: dict = Body(...)):
+    """Decrypt and narrow the shards down to one group, then return its manifest."""
+    workspace = request.app.state.wechat
+    group_id = body.get('group')
+    if not isinstance(group_id, str) or not group_id.endswith('@chatroom') or len(group_id) > 256:
+        raise HTTPException(400, '请选择有效的群聊')
+    selection = workspace.selection
+    if not selection:
+        raise HTTPException(409, '请先连接微信并读取群列表')
+    if not any(group['id'] == group_id for group in selection['groups']):
+        raise HTTPException(404, '所选群聊不在当前微信会话中')
+    target = _live_root(request) / 'scoped'
+
+    def work(job):
+        def progress(message):
+            job.stage = 'prepare'
+            job.message = message
+        try:
+            info = native.prepare(selection, group_id, target, stopped=job.cancel_flag.is_set,
+                                  progress=progress)
+        except (SnapshotError, KeyRecoveryError, OSError, sqlite3.Error) as error:
+            raise TaskFailure(_snapshot_error(error)) from None
+        return dict(manifest=info['manifest'], decryptedShards=info['decryptedShards'],
+                    plaintextBytes=info['plaintextBytes'])
+
+    with workspace.lock:
+        if any(not job.done for job in workspace.jobs.all()):
+            raise HTTPException(409, '有微信任务正在运行，请等它完成或取消')
+        job = start_task(workspace.jobs, uuid4().hex, work, label='准备群聊数据')
+    return {'jobId': job.analysis_id}
+
+
+@router.get('/plaintext')
+def plaintext_usage(request: Request):
+    """Report the decrypted copies currently on disk so the workbench can show them."""
+    root = _live_root(request)
+    total = 0
+    files = 0
+    for path in root.rglob('*.db') if root.is_dir() else ():
+        try:
+            total += path.stat().st_size
+            files += 1
+        except OSError:
+            continue
+    return dict(bytes=total, files=files)
+
+
+@router.post('/plaintext/clear')
+def clear_plaintext(request: Request):
+    """Delete every decrypted copy. Archived messages are untouched."""
+    root = _live_root(request)
+    removed = False
+    if root.is_dir():
+        shutil.rmtree(root, ignore_errors=True)
+        removed = True
+    return dict(cleared=removed)
+
+
+@router.post('/keys/clear')
+def clear_keys(request: Request):
+    """Forget the saved database keys. The next connection scans memory again."""
+    return dict(cleared=_keystore(request).clear())
+
+
+def _default_folder():
+    root = discovery.data_root()
+    if root is None:
+        raise SnapshotError('未找到微信数据目录，请在微信「设置 → 文件管理」确认位置后手动填写')
+    return str(root)
+
+
+@router.get('/connect-jobs/{job_id}')
+def connect_status(request: Request, job_id: str):
+    job = request.app.state.wechat.jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, '找不到连接任务，请重新连接微信')
+    return dict(job.snapshot(), result=job.result if job.done else None)
+
+
 def _dates(body):
     try:
         first = date.fromisoformat(body['start'])
@@ -71,6 +208,16 @@ def _dates(body):
         return start, end
     except (ValueError, TypeError, KeyError, OverflowError):
         raise HTTPException(400, '请选择有效的起止日期') from None
+
+
+@router.post('/connect-jobs/{job_id}/cancel')
+def cancel_connect(request: Request, job_id: str):
+    job = request.app.state.wechat.jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, '找不到连接任务，请重新连接微信')
+    if not job.done:
+        job.request_cancel()
+    return connect_status(request, job_id)
 
 
 @router.post('/inspect')
