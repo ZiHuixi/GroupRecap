@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { analyzeWechat, archiveWechat, cancelWechat, inspectWechat, previewWechat, wechatArchives, wechatJob } from '../api/wechat'
-import type { WechatArchive, WechatJob, WechatPreview, WechatSource } from '../api/wechat'
+import { analyzeWechat, archiveWechat, cancelWechat, cancelWechatConnect, clearWechatKeys,
+  clearWechatPlaintext, connectWechat, inspectWechat, prepareWechat, previewWechat, wechatAccounts,
+  wechatArchives, wechatConnectJob, wechatJob, wechatPlaintext } from '../api/wechat'
+import type { WechatAccount, WechatArchive, WechatConnected, WechatConnectJob, WechatJob, WechatPreview,
+  WechatPrepared, WechatSource } from '../api/wechat'
 import AnalysisPrivacy from '../components/AnalysisPrivacy.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { historyDate } from '../api/napcat'
@@ -11,6 +14,14 @@ import type { Privacy } from '../types/analysis'
 
 const router = useRouter()
 const manifest = ref('')
+const accounts = ref<WechatAccount[]>([])
+const clientVersion = ref('')
+const folder = ref('')
+const connectJobId = ref('')
+const connectJob = ref<WechatConnectJob>()
+const connected = ref<WechatConnected>()
+const plaintext = ref({ bytes: 0, files: 0 })
+const acknowledged = ref(localStorage.getItem('grouprecap.wechat-notice') === '1')
 const source = ref<WechatSource>()
 const group = ref('')
 const end = ref(historyDate(Date.now() / 1000))
@@ -24,7 +35,9 @@ const busy = ref('')
 const error = ref('')
 const privacy = ref<Privacy>({ mode: 'private', hide: [] })
 const active = computed(() => !!jobId.value && !job.value?.done)
+const connecting = computed(() => !!connectJobId.value && !connectJob.value?.done)
 const pendingKey = 'grouprecap.pending-wechat-archive'
+const connectPendingKey = 'grouprecap.pending-wechat-connect'
 let timer: number | undefined
 let closed = false
 
@@ -97,6 +110,72 @@ const inspect = () => run('inspect', async () => {
   source.value = await inspectWechat(manifest.value)
   group.value = source.value.groups.length === 1 ? source.value.groups[0].id : ''
 })
+async function refreshPlaintext() {
+  plaintext.value = await wechatPlaintext()
+}
+const stage = ref<'connect' | 'prepare'>('connect')
+async function pollConnect() {
+  try {
+    connectJob.value = await wechatConnectJob(connectJobId.value)
+    if (closed) return
+    if (connectJob.value.done) {
+      sessionStorage.removeItem(connectPendingKey)
+      connectJobId.value = ''
+      const result = connectJob.value.result
+      if (stage.value === 'connect' && result && 'groups' in result) {
+        connected.value = result as WechatConnected
+        group.value = result.groups.length === 1 ? result.groups[0].id : ''
+      } else if (stage.value === 'prepare' && result && 'manifest' in result) {
+        const prepared = result as WechatPrepared
+        manifest.value = prepared.manifest
+        await run('inspect', async () => {
+          source.value = await inspectWechat(manifest.value)
+        })
+      }
+      await refreshPlaintext()
+      if (connectJob.value.error) error.value = connectJob.value.error
+    } else timer = window.setTimeout(pollConnect, 700)
+  } catch (err) {
+    if (closed) return
+    error.value = (err as Error).message
+    connectJobId.value = ''
+    sessionStorage.removeItem(connectPendingKey)
+  }
+}
+const connect = () => run('connect', async () => {
+  stage.value = 'connect'
+  connected.value = undefined
+  source.value = undefined
+  coverage.value = undefined
+  connectJob.value = undefined
+  connectJobId.value = (await connectWechat(folder.value.trim() || undefined)).jobId
+  sessionStorage.setItem(connectPendingKey, connectJobId.value)
+  void pollConnect()
+})
+const prepare = () => run('prepare', async () => {
+  if (!connected.value || !group.value) return
+  stage.value = 'prepare'
+  source.value = undefined
+  coverage.value = undefined
+  connectJob.value = undefined
+  connectJobId.value = (await prepareWechat(group.value)).jobId
+  sessionStorage.setItem(connectPendingKey, connectJobId.value)
+  void pollConnect()
+})
+const clearPlaintext = () => run('clearPlaintext', async () => {
+  await clearWechatPlaintext()
+  await refreshPlaintext()
+})
+const forgetKeys = () => run('forgetKeys', async () => {
+  await clearWechatKeys()
+})
+const acknowledge = () => {
+  acknowledged.value = true
+  localStorage.setItem('grouprecap.wechat-notice', '1')
+}
+const cancelConnect = () => run('cancelConnect', async () => {
+  connectJob.value = await cancelWechatConnect(connectJobId.value)
+})
 const preview = () => run('preview', async () => {
   if (source.value) coverage.value = await previewWechat(source.value.sourceToken, group.value, start.value, end.value)
 })
@@ -113,12 +192,20 @@ const analyze = () => run('analyze', async () => {
   const { analysisId } = await analyzeWechat(selected.value.dataset, privacy.value)
   await router.push(progressRoute(analysisId, 'wechat'))
 })
-watch(manifest, () => { source.value = undefined; group.value = ''; coverage.value = undefined })
 watch([group, start, end], () => { coverage.value = undefined })
 onMounted(() => {
-  void run('load', refreshArchives)
+  void run('load', async () => {
+    const found = await wechatAccounts()
+    accounts.value = found.accounts
+    clientVersion.value = found.version
+    if (found.accounts.length) folder.value = found.accounts[0].folder
+    await refreshArchives()
+    await refreshPlaintext()
+  })
   jobId.value = sessionStorage.getItem(pendingKey) || ''
   if (jobId.value) void poll()
+  connectJobId.value = sessionStorage.getItem(connectPendingKey) || ''
+  if (connectJobId.value) void pollConnect()
 })
 onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
 </script>
@@ -132,15 +219,64 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
     <p v-if="error" role="alert" class="desk-alert">{{ error }}</p>
     <div class="wechat-layout">
       <section class="card wechat-panel" aria-labelledby="wechat-source">
-        <h2 id="wechat-source">Windows 微信 4.x 快照</h2>
-        <p class="muted">选择已授权、可读的本地 SQLite 消息分片清单。清单和分片以只读方式打开。微信客户端和官方备份暂未接入。</p>
+        <h2 id="wechat-source">从运行中的微信读取</h2>
+        <section v-if="!acknowledged" class="wechat-notice" aria-labelledby="wechat-notice-title">
+          <h3 id="wechat-notice-title">开始前请知悉</h3>
+          <ul>
+            <li>GroupRecap 只读取<strong>本机已登录微信</strong>的本地数据库，不联网、不上传。请勿用于他人设备或他人账号。</li>
+            <li>读取数据库密钥需要访问微信进程内存。微信与 GroupRecap 同属当前用户时通常无需额外权限。</li>
+            <li>只提取<strong>所选群聊</strong>的消息，其余群的数据不会落到磁盘。已归档的记录保存在本机消息库中。</li>
+          </ul>
+          <button class="btn btn-primary" type="button" @click="acknowledge">我已知悉</button>
+        </section>
+        <template v-else>
+          <p class="muted">先读取群列表，此时不解密任何聊天记录。选定群聊后再提取该群的数据。</p>
+          <form @submit.prevent="connect">
+            <label v-if="accounts.length" class="field">已登录账号
+              <select v-model="folder" class="input" :disabled="connecting || active || !!busy">
+                <option v-for="item in accounts" :key="item.folder" :value="item.folder">{{ item.wxid }}</option>
+              </select>
+            </label>
+            <label v-else class="field">微信数据目录<input v-model="folder" class="input" placeholder="D:\xwechat_files" :disabled="connecting || active || !!busy" /></label>
+            <p v-if="clientVersion" class="muted">本机微信 {{ clientVersion }}</p>
+            <button class="btn btn-primary" type="submit" :disabled="connecting || active || !!busy">{{ busy === 'connect' ? '正在连接…' : '连接微信并读取群列表' }}</button>
+          </form>
+          <section v-if="connecting || connectJob" class="wechat-step" aria-label="读取进度">
+            <p role="status">{{ connectJob?.cancelled ? '已取消。' : connectJob?.message || '正在连接微信…' }}</p>
+            <progress :value="connectJob?.progress" max="1" aria-label="读取进度" />
+            <button v-if="connecting" class="btn btn-sm" :disabled="!!busy || connectJob?.cancelling" @click="cancelConnect">{{ connectJob?.cancelling ? '正在取消…' : '取消' }}</button>
+          </section>
+          <form v-if="connected" @submit.prevent="prepare">
+            <p class="muted">微信 {{ connected.wechatVersion }} · 共 {{ connected.groups.length }} 个群聊</p>
+            <label class="field">选择群聊
+              <select v-model="group" class="input" :disabled="connecting || active || !!busy" required>
+                <option value="" disabled>请选择群聊</option>
+                <option v-for="item in connected.groups" :key="item.id" :value="item.id">{{ item.name }}</option>
+              </select>
+            </label>
+            <button class="btn" type="submit" :disabled="connecting || active || !!busy || !group">{{ busy === 'prepare' ? '正在提取…' : '提取该群数据' }}</button>
+          </form>
+          <section v-if="plaintext.files" class="wechat-step" aria-labelledby="wechat-plaintext">
+            <h3 id="wechat-plaintext">本机明文副本</h3>
+            <p class="muted">{{ plaintext.files }} 个文件 · {{ (plaintext.bytes / 1048576).toFixed(1) }} MiB。归档完成后可以删除；已归档的记录不受影响。</p>
+            <button class="btn btn-sm" :disabled="!!busy || active" @click="clearPlaintext">{{ busy === 'clearPlaintext' ? '正在删除…' : '删除明文副本' }}</button>
+          </section>
+          <section class="wechat-step" aria-labelledby="wechat-keys">
+            <h3 id="wechat-keys">数据库密钥</h3>
+            <p class="muted">密钥用 Windows 凭据加密后保存在本机，只有当前登录用户能读取。换机器或重装系统后会自动重新获取。</p>
+            <button class="btn btn-sm" :disabled="!!busy || active || connecting" @click="forgetKeys">{{ busy === 'forgetKeys' ? '正在清除…' : '清除已保存的密钥' }}</button>
+          </section>
+        </template>
+        <h2 id="wechat-manual">或使用已有快照清单</h2>
+        <p class="muted">选择已授权、可读的本地 SQLite 消息分片清单。清单和分片以只读方式打开。</p>
         <form @submit.prevent="inspect">
           <label class="field">快照清单路径<input v-model="manifest" class="input" placeholder="C:\…\wechat-snapshot.json" :disabled="active || !!busy" required /></label>
           <button class="btn" type="submit" :disabled="active || !!busy || !manifest.trim()">{{ busy === 'inspect' ? '正在读取…' : '读取群列表' }}</button>
         </form>
         <form v-if="source" @submit.prevent="preview">
           <p class="muted">清单声明微信 {{ source.wechatVersion }} · {{ source.shardCount }} 个分片</p>
-          <label class="field">选择群聊
+          <p v-if="source.groups.length > 1" class="muted">该清单包含 {{ source.groups.length }} 个群聊。</p>
+          <label v-if="source.groups.length > 1" class="field">选择群聊
             <select v-model="group" class="input" :disabled="active || !!busy" required>
               <option value="" disabled>请选择群聊</option>
               <option v-for="item in source.groups" :key="item.id" :value="item.id">{{ item.name }}</option>
@@ -215,5 +351,9 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
 .archive-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .archive-list button { white-space: normal; text-align: left; }
 .archive-list button[aria-pressed='true'] { border-color: var(--accent); }
+.wechat-notice { display: grid; gap: 12px; margin-top: 16px; padding: 16px; border: 1px solid var(--border); border-radius: 8px; }
+.wechat-notice h3 { margin: 0; font-size: var(--text-body); }
+.wechat-notice ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.wechat-notice .btn { justify-self: start; }
 @media (max-width: 950px) { .wechat-layout { grid-template-columns: 1fr; } }
 </style>
