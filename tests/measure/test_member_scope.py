@@ -4,7 +4,7 @@ from tests.fixture_messages import load_export
 from app.measure.analysis import AnalysisSession
 from app.declare.registry import ITEMS_BY_ID
 from app.view.reader import reader
-from tests._helpers import msg, user, text_element, at_element, reply_element, interact_element, write_export
+from tests._helpers import assert_supported_results, msg, user, text_element, at_element, reply_element, interact_element, write_export
 from tests.measure.test_lifecycle_facts import stamp
 
 
@@ -21,7 +21,7 @@ def message(index, pid, date, *elements, system=False):
 def run_all(session):
     snapshot = session.run("scoped-members")
     assert len(snapshot["results"]) == len(ITEMS_BY_ID)
-    assert all(row["status"] == "ok" for row in snapshot["results"].values()), session.engine.errors
+    assert_supported_results(snapshot)
     return snapshot
 
 

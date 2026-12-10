@@ -105,7 +105,8 @@ def test_quote_carries_target_uid_and_text_signals():
     assert kind is MessageKind.TEXT
     assert text == '赞同 [捂脸] https://a.cn'
     assert values['reply_to'].sender_uid.startswith('wx-')
-    assert values['reply_to'].sender_name == '原发言者'
+    # The client-provided display name may be the reader's private contact remark.
+    assert values['reply_to'].sender_name == ''
     assert values['has_link'] is True
     assert values['face_count'] == 1
 

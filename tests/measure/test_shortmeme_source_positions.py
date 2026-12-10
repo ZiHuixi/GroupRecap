@@ -7,6 +7,7 @@ from app.measure.artifacts import ArtifactStore, CURRENT_BUILD, close_readers
 from app.measure.preprocess import Preprocessing
 from app.measure.toolkit.meme_storage import Workspace, working_database
 from app.measure.toolkit.short_storage import ShortDocuments, ShortEvidence
+from app.measure.toolkit.text_clean import strip_urls
 
 
 @pytest.mark.parametrize('disk', (False, True))
@@ -23,7 +24,7 @@ def test_short_source_preserves_sparse_evidence_and_documents(tmp_path, disk):
             return iter(messages)
     rows = Messages()
     store = ArtifactStore(tmp_path) if disk else None
-    owner = SimpleNamespace(artifacts=store, stopped=lambda: False, filter_candidates=lambda x: x,
+    owner = SimpleNamespace(artifacts=store, stopped=lambda: False, filter_candidates=lambda x: x, clean_text=strip_urls,
         identity=SimpleNamespace(key_of=str), rows=(lambda label, values, **kwargs: store.rows('shared', label, values, **kwargs)) if disk
         else (lambda _, values, **kwargs: tuple(values)))
     token = CURRENT_BUILD.set((store, 'short-positions')) if disk else None

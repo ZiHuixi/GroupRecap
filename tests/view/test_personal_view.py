@@ -16,8 +16,12 @@ def test_personal_values_vectors_and_rankings_derive_from_facts(tmp_path):
         assert len(view["items"]) == len(PERSON_OUTPUTS)
         assert len(view["shape"]["hour"]) == 24 and len(view["shape"]["week"]) == 7
         for spec in view["items"]:
-            original = snapshot["measures"][spec["itemId"]][spec["outputId"]]["rows"].get(member["pid"], {})
-            actual = view["cells"][spec["itemId"]][spec["outputId"]]
+            item, output = spec['itemId'], spec['outputId']
+            actual = view['cells'][item][output]
+            if snapshot['results'][item]['status'] == 'skipped':
+                assert actual == {'state': 'skipped', 'reasonCode': 'unsupported_capability'}
+                continue
+            original = snapshot['measures'][item][output]['rows'].get(member['pid'], {})
             assert actual.get("v") == original.get("v")
             assert actual.get("n") == original.get("n")
     assert snapshot == before

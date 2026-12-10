@@ -117,10 +117,13 @@ def test_media_and_sticker_families_share_metrics_but_not_display_thresholds(tmp
         },
     )
     assert not session.engine.errors
-    assert all(
-        before["results"][key]["signature"] == after["results"][key]["signature"]
-        for key in set(items) - {"pack.favorite", "pack.density"}
-    )
+    for key in set(items) - {"pack.favorite", "pack.density"}:
+        prior, current = before["results"][key], after["results"][key]
+        if prior["status"] == "skipped":
+            assert prior["reasonCode"] == "unsupported_capability"
+            assert current == prior
+        else:
+            assert current["signature"] == prior["signature"]
     assert rows["pack.count"] == after["measures"]["pack.count"]
     assert after["measures"]["pack.density"]["main"]["rows"]["10001"]["v"] == 2
     assert session.preprocessing.metrics.evaluations["resource.stickers"] == 1
@@ -224,4 +227,4 @@ def test_catalog_reflects_live_recipe_status():
     assert migration["recipes"] == len(RECIPES)
     assert migration["specialized"] == len(ITEMS_BY_ID) - len(RECIPES)
     assert migration["domains"]["pack"] == {"items": 10, "recipes": 10}
-    assert migration["domains"]["media"] == {"items": 9, "recipes": 9}
+    assert migration["domains"]["media"] == {"items": 12, "recipes": 12}
