@@ -52,6 +52,8 @@ class Resource:
     url: str = ""
     md5: str = ""
     subtype: str = ""
+    #: Playback length in whole seconds. Zero when the source did not state one.
+    duration: int = 0
 
 
 @dataclass(frozen=True, slots=True)

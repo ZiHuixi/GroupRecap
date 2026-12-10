@@ -15,6 +15,16 @@ def hours_text(hours):
     return "%.1f 小时" % hours if hours < 24 else "%.1f 天" % (hours / 24)
 
 
+def _seconds_text(seconds):
+    """Whole seconds as a reader-friendly length, never as a raw count."""
+    seconds = int(seconds or 0)
+    if seconds < 60:
+        return "%d 秒" % seconds
+    if seconds < 3600:
+        return "%d 分 %d 秒" % (seconds // 60, seconds % 60)
+    return "%d 小时 %d 分" % (seconds // 3600, seconds % 3600 // 60)
+
+
 def sticker_recipe(operation, metric, ctx, out):
     inventory, people = metric.inventory, metric.people
     totals = {pid: sum(counts.values()) for pid, counts in people.items()}
@@ -421,6 +431,55 @@ def media_recipe(operation, metric, ctx, out):
             note="每人取自己发过的最大一个文件（全群最大 %s）"
             % human_bytes(max(row[0] for row in metric.files.values())),
             total=len(metric.files),
+        )
+    elif operation == "voice":
+        counts = metric.person_voice_count
+        if not counts:
+            write_unavailable(ctx, out)
+            return
+
+        def own(pid):
+            count = counts.get(pid, 0)
+            seconds = metric.person_voice_seconds.get(pid, 0)
+            return (
+                float(count),
+                "%d 条 · 共 %s" % (count, _seconds_text(seconds)),
+                {"seconds": seconds, "average": round(seconds / count, 1) if count else 0},
+                count,
+            )
+
+        write_projection(ctx, out, own, unit="条")
+        out.facts(
+            "main",
+            note="全群 %d 条语音，共 %s；时长取自消息自带字段，缺失的按 0 秒计"
+            % (metric.voice_total, _seconds_text(metric.voice_seconds)),
+            total=len(counts),
+        )
+    elif operation == "voiceLength":
+        seconds = metric.person_voice_seconds
+        if not seconds:
+            write_unavailable(ctx, out)
+            return
+
+        def own(pid):
+            value = seconds.get(pid, 0)
+            count = metric.person_voice_count.get(pid, 0)
+            return (
+                float(value),
+                "%s · %d 条" % (_seconds_text(value), count),
+                {"count": count, "average": round(value / count, 1) if count else 0},
+                count,
+            )
+
+        write_projection(ctx, out, own, unit="秒", fmt=_seconds_text)
+        longest, who, _ts = metric.voice_longest
+        out.facts(
+            "main",
+            note="全群语音共 %s；最长一条 %s"
+            % (_seconds_text(metric.voice_seconds), _seconds_text(longest)),
+            total=len(seconds),
+            longest=longest,
+            longestPid=who,
         )
     else:
         raise ValueError("Unknown media recipe")

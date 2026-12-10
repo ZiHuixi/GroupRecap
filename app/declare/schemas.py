@@ -487,6 +487,13 @@ _SCHEMAS.update(
             obj(group=TEXT, exts=INTEGER, total=INTEGER), facts=EMPTY
         ),
         "media.fileSize/main": OutputSchema(obj(filename=TEXT)),
+        "media.voice/main": OutputSchema(
+            obj(seconds=INTEGER, average=NUMBER), facts=obj(note=TEXT, total=INTEGER)
+        ),
+        "media.voiceLength/main": OutputSchema(
+            obj(count=INTEGER, average=NUMBER),
+            facts=obj(note=TEXT, total=INTEGER, longest=INTEGER, longestPid=PERSON),
+        ),
         "rec.longest/main": OutputSchema(
             obj(pid=PERSON, ts=INTEGER, text=TEXT), facts=obj(note=TEXT)
         ),

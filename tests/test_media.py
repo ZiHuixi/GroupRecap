@@ -11,7 +11,6 @@ from app.deliver.export_limits import DEFAULT_LIMITS
 from app.media.budget import MediaBudget
 from app.media.images import prepare
 from app.media import plan
-from app.media import plan
 from app.media.plan import demand, settings
 
 

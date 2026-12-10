@@ -113,6 +113,18 @@ def _forward_records(node, warnings, depth=0):
     return items
 
 
+def _duration(metadata):
+    """Playback length in whole seconds.
+
+    WeChat states voice length in milliseconds and video length in seconds.
+    Anything under a second still counts as one, so a short clip is not lost.
+    """
+    if metadata.get('voicelength'):
+        milliseconds = integer(metadata['voicelength'])
+        return (milliseconds + 999) // 1000 if milliseconds else 0
+    return integer(metadata.get('playlength'))
+
+
 def _media(kind, node, warnings):
     metadata = {}
     if node is not None:
@@ -128,7 +140,8 @@ def _media(kind, node, warnings):
     digest = digest.lower() if re.fullmatch(r'[0-9a-fA-F]{32}', digest) else ''
     return {'kind': kind, 'status': state, 'metadata': metadata}, Resource(
         kind, size=integer(metadata.get('totallen') or metadata.get('length')),
-        width=integer(metadata.get('width')), height=integer(metadata.get('height')), md5=digest)
+        width=integer(metadata.get('width')), height=integer(metadata.get('height')), md5=digest,
+        duration=_duration(metadata))
 
 
 def describe(record, group_id, *, lookup=None):

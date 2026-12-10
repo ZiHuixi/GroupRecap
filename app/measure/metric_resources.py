@@ -144,6 +144,11 @@ class MediaSummary:
     person_bytes: object
     kind_bytes: object
     image_urls: object
+    person_voice_count: object
+    person_voice_seconds: object
+    voice_total: int
+    voice_seconds: int
+    voice_longest: object
 
 
 def media(dataset):
@@ -159,6 +164,9 @@ def media(dataset):
     person_apps, person_hosts, person_months, person_groups, person_extensions = (
         defaultdict(Counter) for _ in range(5)
     )
+    person_voice_count, person_voice_seconds = defaultdict(int), defaultdict(int)
+    voice_total = voice_seconds = 0
+    voice_longest = (0, "", 0)
     for pid, title, url in dataset.cards:
         apps[app_of(url)] += 1
         if pid:
@@ -169,6 +177,15 @@ def media(dataset):
             if pid:
                 person_hosts[pid][host] += 1
     for pid, ts, resource in dataset.resource_events:
+        if resource.kind == "audio":
+            seconds = max(0, int(getattr(resource, "duration", 0) or 0))
+            voice_total += 1
+            voice_seconds += seconds
+            if pid:
+                person_voice_count[pid] += 1
+                person_voice_seconds[pid] += seconds
+            if seconds > voice_longest[0]:
+                voice_longest = (seconds, pid, ts)
         if resource.kind == "image":
             image_total += 1
             if resource.md5:
@@ -221,6 +238,11 @@ def media(dataset):
                 dataset.person_bytes,
                 dataset.kind_bytes,
                 image_urls,
+                person_voice_count,
+                person_voice_seconds,
+                voice_total,
+                voice_seconds,
+                voice_longest,
             )
         )
     )

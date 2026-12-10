@@ -15,7 +15,7 @@
 | [关系情感](#domain-rel) · `rel` | 8 |
 | [语言文本](#domain-word) · `word` | 9 |
 | [话题语义](#domain-topic) · `topic` | 7 |
-| [媒体文件](#domain-media) · `media` | 9 |
+| [媒体文件](#domain-media) · `media` | 11 |
 | [表情总览](#domain-emote) · `emote` | 7 |
 | [QQ 自带表情](#domain-face) · `face` | 2 |
 | [商城表情](#domain-market) · `market` | 1 |
@@ -757,6 +757,26 @@ image总发送次数−非空MD5种数=重复量，重复率=重复量÷总发�
 按文件名推断，不验证实际文件内容。
 
 输出为 `main`（群聊 · 分布）、`personal`（按成员 · 个人读数）。
+
+<a name="item-media-voice"></a>
+
+### 谁最爱发语音 · `media.voice`
+
+按人累计语音条数，并附累计秒数与平均每条长度。时长取自消息自带字段：微信语音的 `voicelength` 以毫秒计，向上取整到秒，不足一秒算一秒。
+
+时长字段缺失的语音按 0 秒计，仍计入条数。
+
+输出为 `main`（按成员 · 排行）。
+
+<a name="item-media-voicelength"></a>
+
+### 语音时长 · `media.voiceLength`
+
+按人累计语音秒数，附条数与平均每条长度；群级另给出全群累计时长与最长一条。
+
+只累计已知时长。缺失时长的语音不贡献秒数，但条数仍计入平均值分母，因此平均长度可能被拉低。
+
+输出为 `main`（按成员 · 排行）。
 
 <a name="domain-emote"></a>
 
