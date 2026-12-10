@@ -53,4 +53,48 @@ ITEMS = (
             )
         },
     ),
+    ItemDecl(
+        id="play.solitaire",
+        name="群接龙积极分子",
+        desc="谁最常发起或参与群接龙",
+        domain="play",
+        grade="二档",
+        cost="<10ms",
+        layer="stats",
+        sources=("messages", "share_facts"),
+        params=(),
+        requires=("activity.solitaire",),
+        outputs={
+            "main": OutputDecl(
+                subject="person",
+                prim="rank",
+                schema="play.solitaire/main",
+                schemaRevision=1,
+                format={"unit": "次"},
+                rule={"rank": "desc", "filter": "nonzero"},
+            )
+        },
+    ),
+    ItemDecl(
+        id="play.wallet",
+        name="群红包与转账",
+        desc="每人发红包与转账的次数分布（不统计金额）",
+        domain="play",
+        grade="二档",
+        cost="<10ms",
+        layer="stats",
+        sources=("messages", "share_facts"),
+        params=(),
+        requires=("activity.wallet",),
+        outputs={
+            "main": OutputDecl(
+                subject="person",
+                prim="rank",
+                schema="play.wallet/main",
+                schemaRevision=1,
+                format={"unit": "次", "details": (("redPackets", {"prefix": "红包 ", "unit": " 次"}),)},
+                rule={"rank": "desc", "filter": "nonzero"},
+            )
+        },
+    ),
 )

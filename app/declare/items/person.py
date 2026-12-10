@@ -72,6 +72,7 @@ ITEMS = (
         layer="stats",
         sources=("messages", "member_facts"),
         params=(),
+        requires=("identity.name_history",),
         outputs={
             "main": OutputDecl(
                 subject="person",

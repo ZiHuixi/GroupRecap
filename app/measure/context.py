@@ -254,6 +254,7 @@ class InsightContext:
         "repeats",
         "repeat_facts",
         "resource_facts",
+        "share_facts",
         "memes",
         "short_memes",
         "numerics",
@@ -272,6 +273,8 @@ class InsightContext:
         "temporal",
         "message_gaps",
         "bot_population",
+        "provider",
+        "capabilities",
         "current_item",
         "_floors",
         "_params",
@@ -281,6 +284,8 @@ class InsightContext:
         from types import MappingProxyType
 
         self.identity = identity
+        self.provider = None
+        self.capabilities = None
         counts, active_day_counts = {}, {}
         first, last = None, None
         if hasattr(messages, 'activity_summary'):

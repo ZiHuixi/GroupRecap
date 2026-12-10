@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import shutil
 import threading
 from pathlib import Path
 from typing import Optional
@@ -38,6 +39,8 @@ from .api.ai_manual import router as ai_manual_router
 from .deliver.ai_jobs import Jobs as AiCopyJobs
 from .api.media import router as media_router
 from .api.napcat import router as napcat_router
+from .api.providers import router as providers_router
+from .api.wechat import Workspace as WeChatWorkspace, router as wechat_router
 from .napcat.runtime import AUTO_PREPARE_SETTING, Runtime, error_message as napcat_error_message
 from .napcat.history import Tasks
 from contextlib import asynccontextmanager, suppress
@@ -52,6 +55,13 @@ from .deliver.export_jobs import ExportJobs
 from .infra.analysis_worker import AnalysisSupervisor
 from .infra.input_lock import InputLock
 from .view.text_review_context import ReviewSourceCache
+
+
+def _clear_wechat_plaintext(paths):
+    """Remove decrypted WeChat copies. Archived messages live elsewhere and stay."""
+    root = paths.provider_dir('wechat') / 'live'
+    if root.is_dir():
+        shutil.rmtree(root, ignore_errors=True)
 
 
 def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = False, update_home=None,
@@ -119,6 +129,9 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
             await run_in_threadpool(ai_copy_jobs.close)
             await run_in_threadpool(history_tasks.close)
             await run_in_threadpool(runtime.close)
+            # Decrypted WeChat copies are a working cache, not an archive. Leaving
+            # them behind would keep chat plaintext on disk after the app is gone.
+            await run_in_threadpool(_clear_wechat_plaintext, data_paths)
 
     app = FastAPI(title="GroupRecap", version=__version__, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan,
                   dependencies=[Depends(require_local_api)])
@@ -137,6 +150,7 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
     app.state.media_jobs = JobRegistry()
     app.state.napcat = runtime
     app.state.napcat_tasks = history_tasks
+    app.state.wechat = WeChatWorkspace()
     app.state.text_review_sources = ReviewSourceCache()
 
     if desktop_update or trial_event:
@@ -181,6 +195,8 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
     app.include_router(ai_manual_router)
     app.include_router(media_router)
     app.include_router(napcat_router)
+    app.include_router(providers_router)
+    app.include_router(wechat_router)
 
     dist = _web_dist()
     if dist is not None:

@@ -41,15 +41,29 @@ def usable_sizes(paths, snapshot, assets, options):
             if usable(paths, snapshot, asset, options)}
 
 
-def selection(paths, snapshot, group, personal, *, budget=None):
+def _channels_for(export, snapshot, group, personal):
+    if export is None:
+        return None
+    from .. import providers
+
+    probe = demand(snapshot, group, personal, {"personalTop": 999999}, with_presets=False)
+    keys = [row["key"] for row in probe["resources"]]
+    return providers.for_export(export).media.classify_keys(export, keys)
+
+
+def selection(paths, snapshot, group, personal, *, budget=None, network=False, channels=None, export=None):
     saved = state(paths, snapshot["analysisId"])
     assets = saved["assets"]
     options = settings(saved["options"])
     sizes = usable_sizes(paths, snapshot, assets, options)
-    primary = demand(snapshot, group, personal, options, budget=budget, sizes=sizes)
+    if channels is None and export is not None:
+        channels = _channels_for(export, snapshot, group, personal)
+    primary = demand(snapshot, group, personal, options, budget=budget, sizes=sizes,
+                     network=network, channels=channels)
     if saved["options"] is None:
         options.update(primary["recommendedOptions"])
-        primary = demand(snapshot, group, personal, options, budget=budget, sizes=sizes)
+        primary = demand(snapshot, group, personal, options, budget=budget, sizes=sizes,
+                         network=network, channels=channels)
     options = primary["options"]
     unavailable = {key for key, asset in assets.items() if asset.get("status") == "missing"}
     result = primary
@@ -91,17 +105,20 @@ def selection(paths, snapshot, group, personal, *, budget=None):
 
 
 def fetch_to_target(paths, snapshot, group, personal, options, export, job, *, budget=None):
-    from ..napcat.media import fetch
+    from .. import providers
 
+    adapter = providers.for_export(export).media
     assets = state(paths, snapshot["analysisId"])["assets"]
     sizes = usable_sizes(paths, snapshot, assets, options)
-    selected = demand(snapshot, group, personal, options, budget=budget, sizes=sizes, with_presets=False)
+    channels = _channels_for(export, snapshot, group, personal)
+    selected = demand(snapshot, group, personal, options, budget=budget, sizes=sizes,
+                      with_presets=False, channels=channels)
     keys = list(dict.fromkeys([*selected["selected"], *selection(
-        paths, snapshot, group, personal, budget=budget,
+        paths, snapshot, group, personal, budget=budget, channels=channels,
     )["selected"]]))
     selected["selected"] = keys
-    result = fetch(paths, snapshot, selected, export, job) if keys else {}
-    final = selection(paths, snapshot, group, personal, budget=budget)
+    result = adapter.fetch(paths, snapshot, selected, export, job) if keys else {}
+    final = selection(paths, snapshot, group, personal, budget=budget, channels=channels)
     assets = state(paths, snapshot["analysisId"])["assets"]
     ready_keys = set(final["readyKeys"])
     excluded = sum(assets.get(key, {}).get("status") == "ready" and key not in ready_keys for key in keys)

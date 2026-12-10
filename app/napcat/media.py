@@ -16,7 +16,7 @@ from PIL import Image
 from .client import Client, AccountChanged, BridgeBusy, BridgeTimeout, ConnectionError, LoginRequired
 from .runtime import atomic_json
 from ..media import cdn
-from ..media.local import read_image, occurrence_indices
+from ..media.local import read_image, occurrence_indices, prune_cache as local_prune_cache
 from ..media.images import needs_animation_refresh, prepare
 from ..media.progress import MediaProgress
 from ..infra import asset_store
@@ -106,33 +106,8 @@ def save_cache(cached, data, account, evidence):
 
 
 def prune_cache(folder, max_bytes=512_000_000, max_files=1000):
-    """Best-effort eviction of this adapter's disposable flat source cache.
-
-    Saved report assets, messages and QQ's own cache are never deleted.
-    """
-    entries = []
-    try:
-        for path in folder.glob('*.bin'):
-            if path.is_symlink() or not re.fullmatch('[0-9a-f]{32}', path.stem):
-                continue
-            try:
-                stat = path.stat()
-                entries.append((stat.st_mtime_ns, stat.st_size, path))
-            except OSError:
-                pass
-        total, count = sum(x[1] for x in entries), len(entries)
-        for _, size, path in sorted(entries):
-            if total <= max_bytes and count <= max_files:
-                break
-            try:
-                path.unlink()
-                total -= size
-                count -= 1
-                path.with_suffix('.json').unlink(missing_ok=True)
-            except OSError:
-                pass
-    except OSError:
-        pass
+    """Kept for callers that already import it from here."""
+    return local_prune_cache(folder, max_bytes, max_files)
 
 
 def original_paths(pic):

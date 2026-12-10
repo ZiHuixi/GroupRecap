@@ -264,6 +264,8 @@ class AnalysisSupervisor:
                     continue
                 descriptor = json.loads(path.read_text(encoding='utf-8'))
                 source = {'native':'history','reanalyze':'reanalyze','recover':'reanalyze'}[descriptor['operation']]
+                if source == 'history' and descriptor.get('historySource') == 'wechat':
+                    source = 'wechat'
                 active.append(dict(job.snapshot(),source=source,task=descriptor.get('historyTaskId'),parent=descriptor.get('previousId')))
             except FileNotFoundError:
                 continue

@@ -75,7 +75,7 @@ class Dataset:
 
 
 class Corpus:
-    def __init__(self, path, *, account=None, group=None, name='', readonly=False, check_same_thread=True):
+    def __init__(self, path, *, account=None, group=None, name='', provider=None, readonly=False, check_same_thread=True):
         self.path = Path(path)
         self.ident = self.path.parent.name
         self.readonly = readonly
@@ -98,14 +98,14 @@ class Corpus:
             self.db.executescript(DDL)
             with self.db:
                 for key, value in (('schema', SCHEMA_VERSION), ('revision', 0),
-                                   ('account', account), ('group', group), ('name', name)):
+                                   ('account', account), ('group', group), ('name', name), ('provider', provider)):
                     if value is not None:
                         self.db.execute('INSERT OR IGNORE INTO corpus_meta VALUES(?,?)', (key, str(value)))
         self.meta = dict(self.db.execute('SELECT key,value FROM corpus_meta'))
         if int(self.meta.get('schema', 0)) != SCHEMA_VERSION:
             self.close()
             raise ValueError('消息库结构版本不支持')
-        for key, expected in (('account', account), ('group', group)):
+        for key, expected in (('account', account), ('group', group), ('provider', provider)):
             if expected is not None and self.meta.get(key) != str(expected):
                 self.close()
                 raise ValueError('消息库账号或群不匹配')

@@ -423,8 +423,16 @@ class Database:
 
     def save_analysis_summary(self, analysis):
         from .report_versions import analysis_versions
+        from .. import providers
 
         value = {key: analysis[key] for key in ('group', 'privacy', 'addressing')}
+        prov = (analysis.get('provenance') or {}).get('provider')
+        if not prov:
+            gid = str((analysis.get('group') or {}).get('id') or '')
+            prov = 'wechat' if gid.endswith('@chatroom') or analysis.get('addressing') == 'uid' else 'napcat'
+        spec = providers.get(prov)
+        value['provider'] = spec.id
+        value['providerName'] = spec.display_name
         value["versions"] = analysis_versions(analysis)
         with self.connect() as conn:
             conn.execute('INSERT INTO analysis_summaries (analysis_id, created_at, value) VALUES (?, ?, ?)',

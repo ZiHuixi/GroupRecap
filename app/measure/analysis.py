@@ -27,7 +27,10 @@ INPUT_SEMANTICS_REVISION = 4
 
 class AnalysisSession:
     def __init__(self, export, identity, input_fingerprint, *, resources=None, input_settings=None):
+        from .. import providers
         self.export = export
+        self.provider = providers.for_export(export)
+        self.capabilities = self.provider.capabilities_for(export)
         self.identity = identity
         self.input_fingerprint = input_fingerprint
         self.preprocessing = Preprocessing(export, identity, resources=resources, input_settings=input_settings)
@@ -116,6 +119,7 @@ class AnalysisSession:
         calculation_input = self._calculation_input()
         result = self.engine.run(input_fingerprint=calculation_input, roster=roster,
                                  previous=previous, changes=changes, item_ids=item_ids,
+                                 capabilities=self.capabilities,
                                  progress=progress, should_stop=should_stop)
         from .context import date_label
         coverage = self.preprocessing.coverage_days
@@ -138,12 +142,16 @@ class AnalysisSession:
                  "days": coverage[1]-coverage[0]+1 if dates else 0}
         snapshot = {"analysisId": analysis_id,
             "createdAt": datetime.now(timezone(timedelta(hours=8))).isoformat(),
-            "addressing": "uin", "privacy": {"mode": "private", "hide": []},
+            "addressing": "uin" if self.provider.avatar.exposes_account else "uid",
+            "privacy": {"mode": "private", "hide": []},
             "provenance": {"inputFingerprint": self.input_fingerprint,
                            "inputSettings": self.preprocessing.input_settings},
             "params": result["params"], "group": group, "roster": roster,
             "results": result["results"], "measures": result["measures"]}
         if previous:
             snapshot["provenance"]["parentAnalysisId"] = previous["analysisId"]
+        snapshot["provenance"]["provider"] = self.provider.id
+        snapshot["provenance"]["providerName"] = self.provider.display_name
+        snapshot["provenance"]["capabilities"] = sorted(self.capabilities)
         validate_analysis(snapshot)
         return snapshot

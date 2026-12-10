@@ -81,7 +81,9 @@ python tools/build.py --update-signing-key D:\private\grouprecap-release.pem
 
 | 范围 | 入口 |
 | --- | --- |
+| 多源注册与能力模型 | `app/providers`、`app/api/providers.py` |
 | 获取、消息库 | `app/napcat`、`app/ingest`、`app/corpus` |
+| 微信只读快照与原生读取 | `app/wechat`、`app/api/wechat.py` · [微信获取与验证说明](WECHAT_SNAPSHOT.md) |
 | 分析定义、算法、任务 | `app/declare`、`app/measure`、`app/infra` |
 | API、事实投影、拼装与交付 | `app/api`、`app/view`、`app/compose`、`app/deliver` |
 | 工作台和模板 | `web/src`、`templates` |

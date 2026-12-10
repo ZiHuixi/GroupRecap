@@ -59,9 +59,7 @@ class Lookup(Mapping):
 
 
 def parser_for(corpus, dependencies=None):
-    from ..ingest.napcat import NativeParser
-    parser = NativeParser(())
+    from .. import providers
+
     dependencies = set() if dependencies is None else dependencies
-    for mode in ('ids', 'seqs', 'clients', 'names'):
-        setattr(parser, mode, Lookup(corpus, mode, dependencies))
-    return parser
+    return providers.for_corpus(corpus).parser_factory(corpus, dependencies)

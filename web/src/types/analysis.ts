@@ -69,7 +69,7 @@ export interface Analysis {
     redactedParams?: { itemId: string; key: string }[]
   }
   params: ItemParams
-  group: { name: string; id: string; totalMessages: number; analyzedMessages: number; range: string[]; days: number; selectedRange?: string[]; selectedDays?: number; scopeMessages?: number }
+  group: { name: string; id: string; avatarRef?: string; totalMessages: number; analyzedMessages: number; range: string[]; days: number; selectedRange?: string[]; selectedDays?: number; scopeMessages?: number }
   roster: Member[]
   results: Record<string, ItemResult>
   measures: Record<string, Record<string, Measure>>
@@ -146,6 +146,9 @@ export interface AnalysisExport {
 
 export interface AnalysisSummary {
   analysisId: string
+  provider?: string
+  providerName?: string
+  addressing?: 'uin' | 'uid' | 'alias'
   group: Analysis['group']
   privacy?: Privacy
   createdAt: string

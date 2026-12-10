@@ -22,6 +22,8 @@ def _load_catalog(path, modified):
 
 def catalog(root, collection):
     path = shared_asset_path(root, collection + '/index.json')
+    if not path.is_file():
+        return {}
     return _load_catalog(path, path.stat().st_mtime_ns)
 
 
@@ -80,6 +82,33 @@ def _keys(data, layout, key, rule):
                 yield _row_key(row, rule)
 
 
+def _resolve_collection(data, layout, key, rule):
+    default = rule['collection']
+    path_expr = rule.get('collectionFrom')
+    if not path_expr:
+        return default
+    if path_expr == 'provider.faceCollection':
+        if isinstance(data.get('faceCollection'), str) and data['faceCollection'].strip():
+            return data['faceCollection'].strip()
+        from .. import providers
+        provider_id = data.get('provider') or (data.get('provenance') or {}).get('provider')
+        collection = providers.get(provider_id).face_collection
+        return collection or default
+    for scene in layout.get('scenes', []):
+        for module in scene.get('modules', []):
+            if module.get('module') != key:
+                continue
+            payload = module.get('inputs', {}).get(rule.get('input')) or module.get('payload')
+            if not isinstance(payload, dict):
+                continue
+            cursor = payload
+            for part in path_expr.split('.'):
+                cursor = cursor.get(part) if isinstance(cursor, dict) else None
+            if isinstance(cursor, str) and cursor.strip():
+                return cursor.strip()
+    return default
+
+
 def prepare(root, manifest, data, layout, *, preview=False, deferred_scenes=False):
     from .html import ASSET_MAX_BYTES, TemplateError, asset_media_type
 
@@ -87,7 +116,7 @@ def prepare(root, manifest, data, layout, *, preview=False, deferred_scenes=Fals
     dynamic = set()
     for key, module in manifest.get('modules', {}).items():
         for rule in module.get('sharedAssets', []):
-            collection = rule['collection']
+            collection = _resolve_collection(data, layout, key, rule)
             selected = groups.setdefault(collection, set())
             if preview and deferred_scenes:
                 # The editor sends scenes after boot and can change bindings without a reload.

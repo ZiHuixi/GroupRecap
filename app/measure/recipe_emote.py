@@ -5,12 +5,30 @@ from .people import write_people, write_projection
 from .projection import best_of
 
 WEEK_NAMES = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-KIND_LABELS = (
-    ("face", "QQ 自带表情"),
-    ("market", "商城表情"),
-    ("sticker", "表情包"),
-    ("emoji", "Unicode emoji"),
-)
+KIND_CAPABILITIES = {
+    "face": "emote.builtin_face",
+    "market": "emote.market_face",
+    "sticker": "emote.sticker",
+}
+
+
+def _kind_labels(ctx):
+    provider = getattr(ctx, "provider", None)
+    caps = getattr(ctx, "capabilities", None)
+    face_label = getattr(provider, "face_label", "") or "自带表情"
+    all_kinds = (
+        ("face", face_label),
+        ("market", "商城表情"),
+        ("sticker", "表情包"),
+        ("emoji", "Unicode emoji"),
+    )
+    if caps is None:
+        return all_kinds
+    return tuple(
+        (kind, label)
+        for kind, label in all_kinds
+        if kind not in KIND_CAPABILITIES or KIND_CAPABILITIES[kind] in caps
+    )
 
 
 def emote_recipe(operation, metric, ctx, out):
@@ -63,13 +81,14 @@ def emote_recipe(operation, metric, ctx, out):
             unit="次",
         )
     if operation == "count":
+        kind_labels = _kind_labels(ctx)
         scored = {
             pid: float(sum(row.values()))
             for pid, row in metric.personal_kinds.items()
             if sum(row.values())
         }
         write_people(ctx, out, scored, unit="次", extra_of=lambda pid: {
-            "kinds": {kind: metric.personal_kinds.get(pid, {}).get(kind, 0) for kind, _ in KIND_LABELS},
+            "kinds": {kind: metric.personal_kinds.get(pid, {}).get(kind, 0) for kind in ("face", "market", "sticker", "emoji")},
             "total": int(scored.get(pid, 0)),
             "distinctFace": len(metric.personal_names["face"].get(pid, {})),
             "distinctEmoji": len(metric.personal_names["emoji"].get(pid, {})),
@@ -77,12 +96,13 @@ def emote_recipe(operation, metric, ctx, out):
         if scored:
             out.facts(
                 "main",
-                note="四类合计 %d 次（按稳定成员标识统计）" % sum(scored.values()),
+                note="%d 类合计 %d 次（按稳定成员标识统计）" % (len(kind_labels), sum(scored.values())),
                 total=len(scored),
             )
     elif operation == "overview" and total:
+        kind_labels = _kind_labels(ctx)
         out.group("main", ".", v=total)
-        for kind, label in KIND_LABELS:
+        for kind, label in kind_labels:
             out.detail(
                 "main",
                 kind,
@@ -98,7 +118,7 @@ def emote_recipe(operation, metric, ctx, out):
         out.detail(
             "main", "total", v=total, x={"label": "合计", "share": ratio(total, metric.messages)}
         )
-        out.facts("main", note="四类互斥计数，一条消息可以带多个表情")
+        out.facts("main", note="各类表情互斥计数，一条消息可以带多个表情")
     elif operation in ("byHour", "byWeek", "byMonth", "ribbon", "heat"):
         dimension = {
             "byHour": "hour",

@@ -23,7 +23,7 @@ bot 识别**不能只看重复率**：实测真人复读率也能到 20-30%。�
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from functools import lru_cache
 from typing import Dict, FrozenSet, List, Optional, Sequence, Tuple
 
@@ -113,12 +113,21 @@ class FilterStats:
     #: 保留且有正文的消息数（分词语料）
     text_messages: int = 0
     bots: List[BotCandidate] = field(default_factory=list)
+    dropped_unknown_sender: int = 0
 
     @property
     def dropped_total(self) -> int:
         return self.total_input - self.kept
 
+    def scope_metadata(self) -> Dict[str, object]:
+        """Keep the existing QQ scope format when the WeChat count is unused."""
+        metadata = asdict(self)
+        if not self.dropped_unknown_sender:
+            del metadata["dropped_unknown_sender"]
+        return metadata
+
     def as_dict(self) -> Dict[str, object]:
+        unknown = getattr(self, "dropped_unknown_sender", 0)
         return {
             "totalInput": self.total_input,
             "kept": self.kept,
@@ -137,6 +146,7 @@ class FilterStats:
                 "notOnly": self.dropped_not_only,
                 "short": self.dropped_short,
                 "empty": self.dropped_empty,
+                **({"unknownSender": unknown} if unknown else {}),
             },
             "bots": [
                 {
@@ -258,6 +268,7 @@ def _drop_reason(
     sender_key: str,
     rules: FilterRules,
     bot_keys: FrozenSet[str],
+    separate_unknown_senders: bool = False,
 ) -> Optional[str]:
     """返回丢弃原因；None 表示保留。顺序即优先级（统计只记第一个原因）。"""
 
@@ -265,6 +276,9 @@ def _drop_reason(
     if sender_key == UNKNOWN_KEY:
         # A message without both uin and uid cannot belong to a report member.
         # Keep it out of all person-scoped facts, including empty messages.
+        if separate_unknown_senders and not (message.is_system or message.kind is MessageKind.SYSTEM
+                                             or is_system_sender(message.sender)):
+            return "unknownSender"
         return "system"
     if ((sender_key == UNKNOWN_KEY or sender_key.startswith("uid:")) and is_system_sender(message.sender)) or (
         (rules.drop_system or sender_key == UNKNOWN_KEY) and (message.is_system or message.kind is MessageKind.SYSTEM)
@@ -300,6 +314,7 @@ def _drop_reason(
 
 _ATTR_BY_REASON = {
     "system": "dropped_system",
+    "unknownSender": "dropped_unknown_sender",
     "recalled": "dropped_recalled",
     "bot": "dropped_bot",
     "forward": "dropped_forward",
@@ -345,7 +360,7 @@ def apply_filters(
             'is_system', 'is_recalled', 'sticker_count')) if collector else messages
         for message in observations:
             sender_key = next(keys) if keys is not None else identity.key_of(message.sender)
-            reason = _drop_reason(message, sender_key, rule_set, bot_keys)
+            reason = _drop_reason(message, sender_key, rule_set, bot_keys, identity.separate_unknown_senders)
             if reason is None:
                 stats.kept += 1
                 stats.text_messages += bool(message.text)

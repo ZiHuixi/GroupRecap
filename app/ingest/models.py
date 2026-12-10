@@ -52,6 +52,8 @@ class Resource:
     url: str = ""
     md5: str = ""
     subtype: str = ""
+    #: Playback length in whole seconds. Zero when the source did not state one.
+    duration: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,6 +135,8 @@ class Face:
     face_type: int = 0
     #: 少数 face 属于某个表情包（66/800），没有就是 0。
     pack_id: int = 0
+    #: 内置表情所属素材集（如 "qq-faces" / "wechat-faces"）；空串按源默认集合解释。
+    collection: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +162,7 @@ class ReplyRef:
     sender_uin: Optional[str] = None
     sender_name: str = ""
     preview: str = ""
+    sender_uid: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -211,6 +216,8 @@ class NormalizedMessage:
     faces: Tuple[Face, ...] = ()
     #: 商城表情逐个（name / emojiId / emojiPackageId）。同理：计数拆不出包。
     market_faces: Tuple[MarketFace, ...] = ()
+    #: Structured provider evidence kept separately from original message bytes.
+    source_details: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def char_count(self) -> int:

@@ -13,6 +13,7 @@ ITEMS = (
         layer="stats",
         sources=("emote_facts",),
         params=(),
+        requires=("emote.market_face",),
         outputs={
             "main": OutputDecl(
                 subject="person",

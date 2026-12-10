@@ -159,7 +159,7 @@ def _target(store, signature, label):
     return store.root / (store.key(signature, label, uuid.uuid4().hex) + '.lexical.sqlite3')
 
 
-def project_text(messages, key_of):
+def project_text(messages, key_of, *, clean=None):
     from ...corpus.projections import TIMESTAMP_SQL
     from ...ingest.models import SenderRef
     from ..toolkit.meme_storage import working_database
@@ -176,7 +176,7 @@ def project_text(messages, key_of):
             (ident, key_of(SenderRef(**json.loads(value))))
             for ident, value in db.execute('SELECT sender_id,value FROM corpus.senders')
         ))
-        db.create_function('strip_urls', 1, strip_urls, deterministic=True)
+        db.create_function('clean_lexical', 1, clean or strip_urls, deterministic=True)
         with seal_database(db, store, target):
             db.execute('''CREATE TABLE sealed.documents(
                 doc INTEGER PRIMARY KEY,body INTEGER,person TEXT,link INTEGER,ts INTEGER,position INTEGER)''')
@@ -191,7 +191,7 @@ def project_text(messages, key_of):
                 CROSS JOIN lexical_senders k ON k.id=v.sender_id
                 WHERE d.{column}=? AND b.original_text<>'' ORDER BY d.ordinal''', (messages.scope_id,)).rowcount
             db.execute('''INSERT INTO sealed.bodies
-                SELECT g.body,strip_urls(b.original_text),g.n,g.first_doc,g.links,b.original_text
+                SELECT g.body,clean_lexical(b.original_text),g.n,g.first_doc,g.links,b.original_text
                 FROM (SELECT body,count(*) AS n,min(doc) AS first_doc,sum(link) AS links FROM sealed.documents GROUP BY body) g
                 CROSS JOIN corpus.message_bodies b ON b.body_id=g.body''')
             db.execute('CREATE INDEX sealed.documents_by_body ON documents(body,doc)')
