@@ -8,7 +8,17 @@ from xml.etree import ElementTree
 
 import zstandard
 
-from ..ingest.models import Mention, MessageKind, NormalizedMessage, ReplyRef, Resource, SenderRef, hour_from_ms
+from ..ingest.models import (
+    Interact,
+    Mention,
+    MessageKind,
+    NormalizedMessage,
+    ReplyRef,
+    Resource,
+    SenderRef,
+    hour_from_ms,
+)
+from .faces import extract_faces
 from .source import stable_member
 
 MEDIA = {3: 'image', 34: 'audio', 43: 'video', 47: 'sticker', 62: 'video'}
@@ -18,6 +28,8 @@ MAX_DECODE_BYTES = 16 * 1024 * 1024
 ZSTD = b'\x28\xb5\x2f\xfd'
 DOCTYPE = re.compile(r'<!\s*(?:DOCTYPE|ENTITY)', re.I)
 MEMBER = re.compile(r'[^\s,<>&@:]{1,256}\Z')
+URL_RE = re.compile(r'https?://|www\.', re.I)
+JOIN_HINT = re.compile(r'邀请|加入群聊|扫码加入|加入了群聊')
 
 
 def server_key(value):
@@ -201,6 +213,93 @@ def _shared_title(base, root):
     return (node.get('poiname') or node.get('label') or '') if node is not None else ''
 
 
+def _pat_interact(root, group_id):
+    pat = root if root.tag == 'pat' else root.find('./pat')
+    if pat is None:
+        return None
+    from_user = _find(pat, './fromusername').strip()
+    to_user = _find(pat, './pattedusername').strip()
+    if not (MEMBER.fullmatch(from_user) and MEMBER.fullmatch(to_user)):
+        return None
+    template = _find(pat, './template').strip()
+    tail = ''
+    if '拍了拍' in template:
+        after = template.split('拍了拍', 1)[1]
+        tail = re.sub(r'\$\{[^}]+\}', '', after).strip(' "“”')
+    return Interact(
+        verb='拍了拍',
+        from_uid=stable_member(group_id, from_user),
+        to_uid=stable_member(group_id, to_user),
+        tail=tail,
+    )
+
+
+def _joined_members(root, group_id, template_text):
+    if not JOIN_HINT.search(template_text or ''):
+        return ()
+    links = root.findall('./sysmsgtemplate/content_template/link_list/link')
+    joined = []
+    seen = set()
+    for link in links:
+        name = (link.get('name') or '').lower()
+        if name not in ('names', 'other', 'adder', 'invitees', 'members') and 'name' not in name:
+            continue
+        for member in link.findall('./memberlist/member'):
+            username = _find(member, './username').strip()
+            if not MEMBER.fullmatch(username) or username.endswith('@chatroom') or username in seen:
+                continue
+            seen.add(username)
+            joined.append(SenderRef(uid=stable_member(group_id, username), name=_find(member, './nickname').strip()))
+    return tuple(joined)
+
+
+def _source_name(root, app):
+    return (
+        _find(app, './sourcedisplayname').strip()
+        or _find(root, './appinfo/appname').strip()
+        or _find(app, './appinfo/appname').strip()
+        or _find(app, './weappinfo/sourcedisplayname').strip()
+    )
+
+
+def _describe_appmsg(root, app, subtype, detail, values):
+    title = _find(app, './title').strip()
+    url = _find(app, './url').strip()
+    source_name = _source_name(root, app)
+    if subtype in (33, 36):
+        weapp = app.find('./weappinfo') if app is not None else None
+        app_id = _find(weapp, './appid').strip()
+        name = source_name or _find(weapp, './weappiconurl').strip() and '' or title
+        detail['mini_app'] = {'appId': app_id, 'name': name or title, 'title': title}
+    elif subtype in (51, 63):
+        feed = app.find('./finderFeed') if app is not None else None
+        live = app.find('./finderLive') if app is not None else None
+        node = live if live is not None else feed
+        author = _find(node, './nickname').strip() or source_name
+        desc = _find(node, './desc').strip() or title
+        detail['video_feed'] = {'author': author, 'live': subtype == 63 or live is not None, 'title': desc}
+        if not title:
+            title = desc or author
+    elif subtype == 5:
+        detail['article'] = {'source': source_name, 'title': title}
+    elif subtype == 53:
+        first_line = title.splitlines()[0].strip() if title else ''
+        detail['solitaire'] = {'title': first_line}
+    values['card_title'] = title
+    if url:
+        values['card_url'] = url
+        values['has_link'] = True
+
+
+def _apply_text_signals(text, values):
+    if text and URL_RE.search(text):
+        values['has_link'] = True
+    faces = extract_faces(text)
+    if faces:
+        values['faces'] = faces
+        values['face_count'] = len(faces)
+
+
 def describe(record, group_id, *, lookup=None):
     """Return derived fields and content-free diagnostics. Raw bytes stay in the archive."""
     columns = record['columns']
@@ -222,14 +321,29 @@ def describe(record, group_id, *, lookup=None):
         # XML escaping belongs to structural payloads. Keep ordinary text
         # byte-for-byte after removing the source's sender prefix.
         text, kind = msg, MessageKind.TEXT
+        _apply_text_signals(text, values)
     elif base in (10000, 10002):
         text, kind = msg, MessageKind.SYSTEM
         if msg.lstrip().startswith('<'):
             try:
                 root = _xml(msg)
-                text = _find(root, './revokemsg/replacemsg') or _find(root, './sysmsgtemplate/content_template/template')
+                sys_type = (root.get('type') or '').lower()
+                if sys_type == 'revokemsg' or root.find('./revokemsg') is not None:
+                    values['is_recalled'] = True
+                if sys_type == 'pat' or root.find('./pat') is not None:
+                    interact = _pat_interact(root, group_id)
+                    if interact is not None:
+                        values['interact'] = interact
+                template_text = _find(root, './sysmsgtemplate/content_template/template')
+                if template_text:
+                    joined = _joined_members(root, group_id, template_text)
+                    if joined:
+                        values['joined_members'] = joined
+                text = _find(root, './revokemsg/replacemsg') or template_text or _find(root, './pat/template')
             except (ValueError, ElementTree.ParseError):
                 warnings['parseFailures'] = 1
+        elif '撤回了一条消息' in msg:
+            values['is_recalled'] = True
         warnings['systemMessages'] = 1
         values['is_system'] = True
     elif base in MEDIA or base == 49:
@@ -244,13 +358,16 @@ def describe(record, group_id, *, lookup=None):
         subtype = integer(_find(app, './type')) or subtype
         if base == 49 and subtype == 57:
             kind, text = MessageKind.TEXT, _find(app, './title')
+            _apply_text_signals(text, values)
             refer = app.find('./refermsg') if app is not None else None
             target = server_key(_find(refer, './svrid'))
             resolved = lookup(target) if target and lookup else None
             status = 'resolved' if resolved else 'unresolved'
             warnings['quotes.' + status] = 1
             detail['quote'] = {'target': target, 'status': status}
-            values['reply_to'] = ReplyRef(target, None, '', _find(refer, './content'))
+            chatusr = _find(refer, './chatusr').strip()
+            target_uid = stable_member(group_id, chatusr) if MEMBER.fullmatch(chatusr) and not chatusr.endswith('@chatroom') else ''
+            values['reply_to'] = ReplyRef(target, None, _find(refer, './displayname').strip(), _find(refer, './content'), sender_uid=target_uid)
         elif base == 49 and subtype in (19, 24):
             kind = MessageKind.FORWARD
             record_item = app.find('./recorditem') if app is not None else None
@@ -263,6 +380,9 @@ def describe(record, group_id, *, lookup=None):
             # title is a greeting rather than something the sender wrote.
             kind = MessageKind.WALLET
             values['has_wallet'] = True
+            wallet_kind = 'transfer' if subtype == 2000 else 'red_packet'
+            greeting = _find(app, './wcpayinfo/sendertitle').strip() or _find(app, './title').strip()
+            detail['wallet'] = {'kind': wallet_kind, **({'greeting': greeting} if greeting else {})}
         elif base in MEDIA or subtype == 6:
             media_kind = MEDIA[base] if base in MEDIA else 'file'
             kind = MEDIA_KIND[media_kind]
@@ -281,7 +401,7 @@ def describe(record, group_id, *, lookup=None):
                           has_file=media_kind == 'file', has_video=media_kind == 'video', has_audio=media_kind == 'audio')
         else:
             kind = MessageKind.CARD
-            values['card_title'] = _find(app, './title')
+            _describe_appmsg(root, app, subtype, detail, values)
     elif base in (42, 48):
         # A shared contact and a shared location are both "a thing someone sent".
         # The model already carries that shape as a card, so they stop being unknown.
@@ -292,7 +412,17 @@ def describe(record, group_id, *, lookup=None):
             except (ValueError, ElementTree.ParseError):
                 warnings['parseFailures'] = 1
         kind = MessageKind.CARD
-        values['card_title'] = _shared_title(base, root)
+        shared_name = _shared_title(base, root)
+        values['card_title'] = shared_name
+        if base == 42 and shared_name:
+            detail['contact_card'] = {'name': shared_name}
+        elif base == 48 and shared_name:
+            detail['location'] = {'name': shared_name}
+    elif base == 50:
+        # Voice / video call event. Kept out of unknownTypes and audio/video media counts.
+        kind = MessageKind.EMPTY
+        mode = 'video' if ('video' in msg.lower() or '视频' in msg) else 'voice'
+        detail['call'] = {'mode': mode}
     else:
         warnings['unknownTypes'] = 1
 

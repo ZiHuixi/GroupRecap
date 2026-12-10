@@ -23,10 +23,10 @@ from .source import MAX_TIME, SnapshotError, records, stable_member
 PROVIDER = 'wechat'
 #: Bumped when a projection change alters stored facts. Revision 2 reads a
 #: sticker's `len` as its size; revision 3 stops counting shared contacts,
-#: locations, transfers and red packets as unknown types or cards. Corpora
-#: archived before a revision keep the old facts until the next acquire
-#: re-projects them.
-PROJECTION_REVISION = 3
+#: locations, transfers and red packets as unknown types or cards; revision 4
+#: extracts links, card URLs, built-in faces, pats, recalls, joins, quote
+#: targets and structured share/activity evidence into `source_details`.
+PROJECTION_REVISION = 4
 BATCH_ROWS = 256
 BATCH_BYTES = 4 * 1024 * 1024
 DDL = '''
