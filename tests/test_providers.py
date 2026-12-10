@@ -110,12 +110,14 @@ def test_wechat_analysis_skips_unsupported_capabilities_and_counts_self_reply():
 
     assert snapshot["provenance"]["provider"] == "wechat"
     assert snapshot["provenance"]["providerName"] == "微信"
-    assert cap.EMOTE_BUILTIN_FACE not in snapshot["provenance"]["capabilities"]
+    assert cap.EMOTE_BUILTIN_FACE in snapshot["provenance"]["capabilities"]
+    assert cap.EMOTE_MARKET_FACE not in snapshot["provenance"]["capabilities"]
 
-    for skipped_id in ("face.top", "market.count", "person.rename"):
+    for skipped_id in ("market.count", "person.rename"):
         assert snapshot["results"][skipped_id]["status"] == "skipped"
         assert snapshot["results"][skipped_id]["reasonCode"] == "unsupported_capability"
         assert skipped_id not in snapshot["measures"]
+    assert snapshot["results"]["face.top"]["status"] == "ok"
 
     # Self-reply works without uin
     self_rows = snapshot["measures"]["rel.selfReply"]["main"]["rows"]
@@ -261,9 +263,9 @@ def test_compose_when_predicate_and_fallback_sources():
                 "when": {"allCapabilities": [cap.EMOTE_MARKET_FACE]},
             },
             {
-                "id": "face-or-voice",
+                "id": "market-or-voice",
                 "module": "card",
-                "source": "face.top::main",
+                "source": "market.count::main",
                 "fallbackSources": ["media.voice::main"],
             },
         ],
@@ -271,7 +273,7 @@ def test_compose_when_predicate_and_fallback_sources():
     expanded = expand(manifest, analysis)
     scene_ids = [s["id"] for s in expanded["scenes"]]
     assert "market-only" not in scene_ids
-    assert "face-or-voice" in scene_ids
+    assert "market-or-voice" in scene_ids
     assert expanded["scenes"][0]["modules"][0]["source"] == "media.voice::main"
 
 
