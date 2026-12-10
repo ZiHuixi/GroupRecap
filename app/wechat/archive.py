@@ -324,7 +324,7 @@ def acquire(root, snapshot, group, start, end, expected, *, stopped=lambda: Fals
                 size += len(row.raw)
                 coverage['read'] += 1
             if digest.hexdigest() != expected['receipt'] or coverage['read'] != expected['read']:
-                raise SnapshotError('分片记录与预览不一致，请重新读取并预览')
+                raise SnapshotError('分片记录与预览不一致，请重新读取并预览', reason='changed')
             if stopped():
                 raise InterruptedError
             if batch:
@@ -345,6 +345,7 @@ def acquire(root, snapshot, group, start, end, expected, *, stopped=lambda: Fals
             store.project(should_stop=stopped, progress=lambda count: progress('project', count))
             if stopped():
                 raise InterruptedError
+            progress('freeze', coverage['read'])
             dataset = store.freeze(start * 1000, end * 1000 + 999, group.name)
             messages = _dataset_totals(store, dataset)
             matched = store.db.execute('SELECT count(*) FROM wechat_run_matches').fetchone()[0]

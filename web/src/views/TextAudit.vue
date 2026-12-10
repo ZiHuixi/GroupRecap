@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { readDiagnostic, surfaceDiagnostic } from '../lib/diagnostics'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import {computed,nextTick,onBeforeUnmount,watch,ref} from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
-import {API_BASE,readError,requestJSON} from '../api/http'
+import {API_BASE,fetchLocal,readError,requestJSON} from '../api/http'
 import {contextProgressLabel,readContextStream,type ContextProgress} from '../lib/context-stream'
 import {expressionView,orderExpressions,type ExpressionView,type ExpressionOrder} from '../lib/expression-review'
 import {expressionForms,highlighted,parseRule,ruleNames,ruleRows,ruleDomain,ruleValueLabel,rulesFromRows,rulesKey,type AuditDomain,type RuleKind,type RuleRow,type Rules} from '../lib/text-audit'
@@ -186,9 +187,10 @@ async function inspect(word:string,limit=examplePageSize,variantOnly=false,offse
   if(evidenceCandidate.value?.supportScope==='review_positions')params.set('owner',evidenceWord.value)
  }
  try{
-  const response=await fetch(API_BASE+'/analysis/'+encodeURIComponent(id)+'/text-review/context?'+params,{signal})
+  const response=await fetchLocal(API_BASE+'/analysis/'+encodeURIComponent(id)+'/text-review/context?'+params,{signal})
   if(!response.ok)throw new Error(await readError(response))
-  const result=await readContextStream<Context>(response,progress=>{if(current())contextProgress.value=progress},signal)
+  const result=await readContextStream<Context>(response,progress=>{if(current())contextProgress.value=progress},signal,
+    value => { if (current()) surfaceDiagnostic(readDiagnostic(value)) })
   if(!current())return
   if(append&&context.value){
    newExamplesFrom.value=offset

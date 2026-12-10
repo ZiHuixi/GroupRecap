@@ -8,18 +8,19 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
-from threading import Lock
+from threading import Condition
 from time import monotonic
 from uuid import uuid4
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import Response
 
-from .analysis import _identity, _policy
+from .diagnostics import DiagnosticHTTPError
 from .system import require_local_api
 from ..corpus.store import Corpus, corpus_path
-from ..declare.input_settings import input_settings
-from ..infra.jobs import JobRegistry, TaskFailure, start_task
+from ..infra.diagnostics import DiagnosticError, error_evidence, record
+from ..infra.jobs import JobRegistry, start_task
+from ..napcat.locking import Lease
 from ..wechat.archive import PROVIDER, acquire, archive_group_avatar, preview
 from ..wechat import discovery, native
 from ..wechat.keys import KeyRecoveryError
@@ -34,7 +35,9 @@ TZ = timezone(timedelta(hours=8))
 
 class Workspace:
     def __init__(self):
-        self.lock = Lock()
+        self.lock = Condition()
+        self.running = False
+        self.closing = False
         self.inputs = OrderedDict()
         self.previews = OrderedDict()
         self.jobs = JobRegistry(max_jobs=12)
@@ -53,8 +56,72 @@ class Workspace:
         with self.lock:
             row = cache.get(ident) if isinstance(ident, str) else None
         if not row or row[0] < monotonic():
-            raise HTTPException(409, '快照预览已过期，请重新读取')
+            raise DiagnosticHTTPError(409, '快照预览已过期，请重新读取', 'acquire.snapshot.expired',
+                                      'acquire', 'preview', provider=PROVIDER)
         return row[1]
+
+    def start(self, paths, work, *, label, component, stage):
+        with self.lock:
+            if self.closing or self.running:
+                raise HTTPException(409, '请等待当前微信任务完成或取消后再试')
+            lease = _plaintext_lease(paths)
+            if not lease.acquire():
+                raise HTTPException(409, '另一个实例正在使用微信临时数据')
+            self.running = True
+
+            def finish():
+                with self.lock:
+                    try:
+                        lease.release()
+                    finally:
+                        self.running = False
+                        self.lock.notify_all()
+
+            try:
+                return start_task(self.jobs, uuid4().hex, work, label=label, root=paths.root,
+                                  component=component, stage=stage, provider=PROVIDER, on_finish=finish)
+            except Exception:
+                finish()
+                raise
+
+    def clear(self, paths):
+        with self.lock:
+            lease = _plaintext_lease(paths)
+            if self.running or not lease.acquire():
+                raise DiagnosticError('archive.cleanup.busy', 'archive', 'cleanup', provider=PROVIDER)
+            try:
+                root = paths.provider_dir(PROVIDER) / 'live'
+                try:
+                    shutil.rmtree(root)
+                except FileNotFoundError:
+                    if root.exists():
+                        raise
+                    return False
+                return True
+            except OSError as error:
+                raise DiagnosticError('archive.cleanup.failed', 'archive', 'cleanup', provider=PROVIDER,
+                                      recovery='cleanup_pending', evidence=error_evidence(error)) from None
+            finally:
+                lease.release()
+
+    def close(self, paths):
+        with self.lock:
+            self.closing = True
+            for job in self.jobs.all():
+                if not job.done:
+                    job.request_cancel()
+            self.lock.wait_for(lambda: not self.running, timeout=6)
+        try:
+            self.clear(paths)
+        except (DiagnosticError, OSError) as error:
+            value = record(paths.root, 'archive.cleanup.failed', 'archive', 'cleanup', provider=PROVIDER,
+                           recovery='cleanup_pending', evidence=getattr(error, 'evidence', None) or error_evidence(error))
+            from ..infra.log import get
+            get('wechat').warning('%s · %s', value['message'], value['id'])
+
+
+def _plaintext_lease(paths):
+    return Lease(paths.provider_dir(PROVIDER) / 'live.lock')
 
 
 def _root(request):
@@ -65,6 +132,11 @@ def _snapshot_error(error):
     if isinstance(error, SnapshotError):
         return str(error)
     return '读取或写入快照失败，请核对本地文件完整性和可用空间'
+
+
+def _source_code(error, default='acquire.source.unavailable'):
+    return {'not_ready': 'acquire.source.not_ready', 'unsupported': 'acquire.source.unsupported',
+            'changed': 'acquire.snapshot.changed'}.get(getattr(error, 'reason', None), default)
 
 
 def _live_root(request):
@@ -82,8 +154,9 @@ def list_accounts():
         found = [dict(wxid=discovery.account_wxid(folder.name), folder=str(folder))
                  for folder in discovery.accounts()]
         return dict(accounts=found, version=discovery.install_version())
-    except (OSError, ValueError):
-        return dict(accounts=[], version='')
+    except (OSError, ValueError) as error:
+        raise DiagnosticHTTPError(503, '无法列出本机微信数据目录', 'acquire.source.unavailable',
+            'acquire', 'discover', provider=PROVIDER, evidence=error_evidence(error)) from None
 
 
 @router.post('/connect', status_code=202)
@@ -103,18 +176,18 @@ def connect_client(request: Request, body: dict = Body(default={})):
         try:
             selection = native.connect((folder or '').strip() or _default_folder(), target,
                                        keystore=store, stopped=job.cancel_flag.is_set, progress=progress)
+        except InterruptedError:
+            raise
         except (SnapshotError, KeyRecoveryError, OSError, sqlite3.Error) as error:
             # The task runner logs exceptions. Keep native paths and source values out of logs.
-            raise TaskFailure(_snapshot_error(error)) from None
+            raise DiagnosticError(_source_code(error), 'acquire', 'connect',
+                                  evidence=error_evidence(error)) from None
         # The keys stay in this process; the workbench only ever sees the group list.
         workspace.selection = selection
         return dict(wechatVersion=selection['wechatVersion'], archiveKey=selection['archiveKey'],
                     groups=[dict(id=group['id'], name=group['name']) for group in selection['groups']])
 
-    with workspace.lock:
-        if any(not job.done for job in workspace.jobs.all()):
-            raise HTTPException(409, '有微信任务正在运行，请等它完成或取消')
-        job = start_task(workspace.jobs, uuid4().hex, work, label='连接微信')
+    job = workspace.start(request.app.state.paths, work, label='连接微信', component='acquire', stage='connect')
     return {'jobId': job.analysis_id}
 
 
@@ -130,7 +203,8 @@ def prepare_group(request: Request, body: dict = Body(...)):
     start, end = _dates(body)
     selection = workspace.selection
     if not selection:
-        raise HTTPException(409, '请先连接微信并读取群列表')
+        raise DiagnosticHTTPError(409, '请先连接微信并读取群列表', 'acquire.source.not_ready',
+                                  'acquire', 'prepare', provider=PROVIDER)
     if not any(group['id'] == group_id for group in selection['groups']):
         raise HTTPException(404, '所选群聊不在当前微信会话中')
     target = _live_root(request) / 'scoped'
@@ -142,15 +216,15 @@ def prepare_group(request: Request, body: dict = Body(...)):
         try:
             info = native.prepare(selection, group_id, target, start=start, end=end,
                                   stopped=job.cancel_flag.is_set, progress=progress)
+        except InterruptedError:
+            raise
         except (SnapshotError, KeyRecoveryError, OSError, sqlite3.Error) as error:
-            raise TaskFailure(_snapshot_error(error)) from None
+            raise DiagnosticError(_source_code(error), 'acquire', 'prepare',
+                                  evidence=error_evidence(error)) from None
         return dict(manifest=info['manifest'], decryptedShards=info['decryptedShards'],
                     plaintextBytes=info['plaintextBytes'], avatars=info['avatars'])
 
-    with workspace.lock:
-        if any(not job.done for job in workspace.jobs.all()):
-            raise HTTPException(409, '有微信任务正在运行，请等它完成或取消')
-        job = start_task(workspace.jobs, uuid4().hex, work, label='准备群聊数据')
+    job = workspace.start(request.app.state.paths, work, label='准备群聊数据', component='acquire', stage='prepare')
     return {'jobId': job.analysis_id}
 
 
@@ -173,12 +247,12 @@ def plaintext_usage(request: Request):
 @router.post('/plaintext/clear')
 def clear_plaintext(request: Request):
     """Delete every decrypted copy. Archived messages are untouched."""
-    root = _live_root(request)
-    removed = False
-    if root.is_dir():
-        shutil.rmtree(root, ignore_errors=True)
-        removed = True
-    return dict(cleared=removed)
+    try:
+        return dict(cleared=request.app.state.wechat.clear(request.app.state.paths))
+    except DiagnosticError as error:
+        status = 409 if error.code == 'archive.cleanup.busy' else 500
+        raise DiagnosticHTTPError(status, str(error), error.code, error.component, error.stage,
+                                  provider=PROVIDER, recovery=error.recovery, evidence=error.evidence) from None
 
 
 @router.post('/keys/clear')
@@ -190,7 +264,8 @@ def clear_keys(request: Request):
 def _default_folder():
     root = discovery.data_root()
     if root is None:
-        raise SnapshotError('未找到微信数据目录，请在微信「设置 → 文件管理」确认位置后手动填写')
+        raise SnapshotError('未找到微信数据目录，请在微信「设置 → 文件管理」确认位置后手动填写',
+                            reason='not_ready')
     return str(root)
 
 
@@ -233,7 +308,8 @@ def inspect_source(request: Request, body: dict = Body(...)):
     try:
         snapshot = load(path.strip())
     except SnapshotError as error:
-        raise HTTPException(400, _snapshot_error(error)) from None
+        raise DiagnosticHTTPError(400, _snapshot_error(error), _source_code(error),
+                                  'acquire', 'inspect', provider=PROVIDER) from None
     workspace = request.app.state.wechat
     token = workspace.remember(workspace.inputs, snapshot)
     return dict(sourceToken=token, wechatVersion=snapshot.version, shardCount=len(snapshot.shards),
@@ -249,7 +325,9 @@ def preview_source(request: Request, body: dict = Body(...)):
         group = snapshot.group(body.get('group'))
         counts = preview(snapshot, group, start, end)
     except (SnapshotError, OSError, sqlite3.Error) as error:
-        raise HTTPException(400, _snapshot_error(error)) from None
+        raise DiagnosticHTTPError(400, _snapshot_error(error), _source_code(error),
+                                  'acquire', 'preview', provider=PROVIDER,
+                                  evidence=error_evidence(error)) from None
     token = workspace.remember(workspace.previews, (snapshot, group, start, end, counts))
     return dict({key: value for key, value in counts.items() if key != 'receipt'}, previewToken=token)
 
@@ -265,19 +343,20 @@ def start_archive(request: Request, body: dict = Body(...)):
     def work(job):
         def progress(stage, processed):
             job.stage = stage
-            job.message = '正在提交原始记录' if stage == 'archive' else '正在归一化并核对'
-            job.progress = (.70 if stage == 'project' else 0.) + min(
-                processed / counts['read'], 1.) * (.25 if stage == 'project' else .70)
+            job.message = {'archive': '正在提交原始记录', 'project': '正在归一化并核对',
+                           'freeze': '正在冻结归档并校验发布'}[stage]
+            offset, weight = {'archive': (0., .70), 'project': (.70, .25), 'freeze': (.95, .04)}[stage]
+            job.progress = offset + min(processed / counts['read'], 1.) * weight
         try:
             return acquire(root, snapshot, group, start, end, counts, stopped=job.cancel_flag.is_set, progress=progress)
-        except (SnapshotError, OSError, sqlite3.Error, ValueError) as error:
+        except InterruptedError:
+            raise
+        except (OSError, sqlite3.Error, ValueError, RuntimeError) as error:
             # The task runner logs exceptions. Keep native paths and source value errors out of logs.
-            raise TaskFailure(_snapshot_error(error)) from None
+            raise DiagnosticError(_source_code(error, 'archive.write.failed'), 'archive', job.stage,
+                                  recovery='not_published', evidence=error_evidence(error)) from None
 
-    with workspace.lock:
-        if any(not job.done for job in workspace.jobs.all()):
-            raise HTTPException(409, '有微信归档任务正在运行，请等它完成或取消')
-        job = start_task(workspace.jobs, uuid4().hex, work, label='微信归档')
+    job = workspace.start(request.app.state.paths, work, label='微信归档', component='archive', stage='archive')
     return {'jobId': job.analysis_id}
 
 
@@ -302,29 +381,36 @@ def cancel_archive(request: Request, job_id: str):
     return archive_status(request, job_id)
 
 
-def _publications(path, dataset_id=None):
-    with Corpus(path, readonly=True) as store:
-        if store.meta.get('provider') != PROVIDER:
-            return []
-        if dataset_id:
-            rows = store.db.execute('SELECT summary FROM wechat_publications WHERE dataset_id=?', (dataset_id,))
-        else:
-            rows = store.db.execute('''SELECT p.summary FROM wechat_publications p
-                JOIN datasets d USING(dataset_id) ORDER BY d.snapshot_id DESC''')
-        return [json.loads(row[0]) for row in rows]
+def _publications(store, dataset_id=None):
+    if dataset_id:
+        rows = store.db.execute('SELECT summary FROM wechat_publications WHERE dataset_id=?', (dataset_id,))
+    else:
+        rows = store.db.execute('''SELECT p.summary FROM wechat_publications p
+            JOIN datasets d USING(dataset_id) ORDER BY d.snapshot_id DESC''')
+    return [json.loads(row[0]) for row in rows]
 
 
 @router.get('/archives')
 def list_archives(request: Request):
     result = []
-    for path in Path(_root(request)).glob('corpora/*/corpus.sqlite3'):
+    failures = {}
+    for path in request.app.state.paths.corpora_root.glob('corpora/*/corpus.sqlite3'):
         if path.is_symlink() or path.parent.is_symlink():
             continue
+        provider = None
         try:
-            result.extend(_publications(path))
+            with Corpus(path, readonly=True) as store:
+                if store.meta.get('provider') != PROVIDER:
+                    continue
+                provider = PROVIDER
+                result.extend(_publications(store))
         except (OSError, ValueError, sqlite3.Error):
-            continue
-    return {'archives': result}
+            failures[provider] = failures.get(provider, 0) + 1
+    operation = getattr(request.state, 'archive_list_operation', None)
+    diagnostics = [record(request.app.state.paths.root, 'archive.list.partial_failure', 'archive', 'list',
+        recovery='partial_results', provider=provider, evidence={'failedCount': count}, operation=operation)
+        for provider, count in failures.items()]
+    return {'archives': result, 'diagnostics': diagnostics}
 
 
 @router.get('/archives/{corpus_id}/{dataset_id}/group-avatar')
@@ -347,21 +433,5 @@ def wechat_archive_group_avatar(request: Request, corpus_id: str, dataset_id: st
 def analyze(request: Request, corpus_id: str, dataset_id: str, body: dict = Body(default={})):
     if not (IDENT.fullmatch(corpus_id) and IDENT.fullmatch(dataset_id)):
         raise HTTPException(400, '归档标识无效')
-    policy = _policy(body.get('privacy', {}))
-    try:
-        path = corpus_path(_root(request), corpus_id)
-        values = _publications(path, dataset_id) if path.is_file() else []
-        if not values:
-            raise HTTPException(404, '找不到已完成的微信归档')
-        summary = values[0]
-        if not summary['archived']:
-            raise HTTPException(409, '归档没有可确定日期的消息')
-        dataset = summary['dataset']
-        settings = input_settings(dict(startMs=dataset['startMs'], endMs=dataset['endMs']))
-        analysis_id = _identity()
-        request.app.state.analysis_supervisor.submit(dict(operation='native', analysisId=analysis_id,
-            historySource='wechat', dataset=dataset, settings=settings,
-            privacy=dict(mode=policy.mode, hide=sorted(policy.hide))))
-        return {'analysisId': analysis_id}
-    except (ValueError, OSError, sqlite3.Error):
-        raise HTTPException(409, '当前无法启动分析，请核对归档或稍后重试') from None
+    from .providers import submit_archive
+    return submit_archive(request, corpus_id, dataset_id, body, expected_provider=PROVIDER)

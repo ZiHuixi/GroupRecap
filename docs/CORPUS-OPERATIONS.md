@@ -14,6 +14,7 @@
 | `exports/`、`media/`、`assets/` | 本机导出文件、补图设置与报告素材、输入相关资源 |
 | `groupreport.db`、`jobs/` | 服务端设置、本机群词库、首页摘要、任务、锁和运行状态 |
 | `cache/`、`logs/` | 运行缓存和日志，由应用管理 |
+| `diagnostics/` | 本机脱敏诊断，保留最多 14 天与 16 MiB |
 
 ## 备份和恢复
 
@@ -47,7 +48,8 @@ python tools/corpus_maintenance.py --data 'grouprecap-data' --corpus 群库ID --
 
 ## 资源与诊断
 
-- 设置页「分析性能」可选 1／2／4／8 个计算进程，默认 2。Windows 提交内存预算默认 3 GiB，可选 4／6 GiB，由整个分析进程树共用。设置在入队时固定，QQ 和 NapCat 独立运行。任务仍会按依赖、CPU 和可用内存调度。
+- 操作失败时，可在页面点「复制诊断」，或在「设置 → 诊断与反馈」按编号查找、预览和下载。剪贴板不可用时，可在文本框里手动复制。应用无法启动时，可从控制台或 Windows 对话框复制诊断编号。数据目录无法写入时，启动器会尝试把诊断保存在系统临时目录的 `grouprecap-diagnostics/`。[反馈字段与错误码](DIAGNOSTICS.md)
+- 设置页「分析性能」可选 1／2／4／8 个计算进程，默认 2。Windows 提交内存预算默认 3 GiB，可选 4／6 GiB，由整个分析进程树共用，入队时固定。诊断报告内存分配失败时，可以在系统有余量的情况下从 3 GiB 调到 4 GiB，再用同一份归档、范围和进程数重新提交任务。已达 6 GiB 时可以减少并行进程或缩小范围。
 - 单条原生消息上限 32 MiB。应用会检查磁盘余量，派生缓存空闲保留预算默认 8 GiB，计算工作预算 32 GiB。工作文件位于数据目录内，包含 `cache/worker-temp`、`cache/server-temp` 和群库派生目录。
 - 进度和用量见 `logs/analysis-<id>.performance.jsonl`。优先用 `selfSeconds` 比较互斥阶段，用 `treePeakCommitBytes`、`treeCpuSeconds` 查看 Windows 进程树。任务是否成功以最终报告和任务状态为准。
 

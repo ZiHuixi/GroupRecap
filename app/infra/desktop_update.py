@@ -93,6 +93,7 @@ def fetch_package(version, package, folder, on_progress, *, transport=None):
 
 class DesktopUpdate:
     def __init__(self, home, paths, update_status, *, restart_args=()):
+        from .diagnostics import sanitize
         self.home, self.paths, self.updates = Path(home), paths, update_status
         self.restart_args = list(restart_args)
         self.lock = threading.RLock()
@@ -100,9 +101,12 @@ class DesktopUpdate:
         self.result = {'phase': 'idle'}
         self.token = None
         self.package = None
+        self.outcome_diagnostic = None
         try:
-            self.outcome = json.loads((self.home / STATE_DIR / 'outcome.json').read_text(encoding='utf-8')).get('message')
-        except (OSError, ValueError):
+            outcome = json.loads((self.home / STATE_DIR / 'outcome.json').read_text(encoding='utf-8'))
+            self.outcome = outcome.get('message')
+            self.outcome_diagnostic = sanitize(outcome.get('diagnostic'))
+        except (OSError, ValueError, AttributeError):
             self.outcome = None
 
     def target(self):
@@ -124,7 +128,7 @@ class DesktopUpdate:
         with self.lock:
             target = self.target()
             return dict(self.result, available=bool(target), targetVersion=target[0] if target else None,
-                        outcome=self.outcome)
+                        outcome=self.outcome, outcomeDiagnostic=self.outcome_diagnostic)
 
     def prepare(self):
         with self.lock:
@@ -145,6 +149,7 @@ class DesktopUpdate:
             return self.view()
 
     def _prepare(self, version, package, folder):
+        from .diagnostics import error_evidence, record
         from .log import get
 
         def progress(received):
@@ -160,8 +165,10 @@ class DesktopUpdate:
             get('updates').exception('Unable to stage the release')
             shutil.rmtree(folder, ignore_errors=True)
             message = str(error) if isinstance(error, ValueError) else '下载或解压更新包失败，请检查网络及磁盘空间后重试'
+            diagnostic = record(self.paths.root, 'update.install.failed', 'update', 'fetch',
+                                operation=folder.name, evidence=error_evidence(error))
             with self.lock:
-                self.result = dict(phase='error', message=message)
+                self.result = dict(phase='error', message=message, diagnostic=diagnostic)
             return
         with self.lock:
             self.result = dict(phase='ready', version=version)

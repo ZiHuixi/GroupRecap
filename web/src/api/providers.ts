@@ -1,4 +1,5 @@
 import { requestJSON } from './http'
+import { type Diagnostic } from '../lib/diagnostics'
 
 export type ProviderPrivacyLabels = Record<string, [string, string]>
 
@@ -47,6 +48,13 @@ export function fetchProviders(): Promise<{ default: string; providers: Provider
   return cachedProviders
 }
 
-export function fetchAllArchives(): Promise<{ archives: ArchiveEntry[] }> {
-  return requestJSON<{ archives: ArchiveEntry[] }>('/archives')
+export function fetchAllArchives(): Promise<{ archives: ArchiveEntry[]; diagnostics?: Diagnostic[] }> {
+  return requestJSON('/archives')
+}
+
+export function analyzeArchive(dataset: Pick<ArchiveEntry['dataset'], 'corpusId' | 'datasetId'>, privacy: unknown) {
+  const path = `/archives/${encodeURIComponent(dataset.corpusId)}/${encodeURIComponent(dataset.datasetId)}/analyze`
+  return requestJSON<{ analysisId: string }>(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ privacy }),
+  })
 }

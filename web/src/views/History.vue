@@ -2,8 +2,9 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { deleteHistoryTask, deleteUnreferencedArchive, fetchHistory, fetchUnreferencedArchives, historyBusy, historyDate, historyReady, historyTaskPath, napcatAction, qqGroupAvatar, type HistoryTask, type UnreferencedArchive } from '../api/napcat'
-import { fetchAllArchives, fetchProviders, type ArchiveEntry, type ProviderMeta } from '../api/providers'
-import { analyzeWechat } from '../api/wechat'
+import { analyzeArchive, fetchAllArchives, fetchProviders, type ArchiveEntry, type ProviderMeta } from '../api/providers'
+import DiagnosticCard from '../components/DiagnosticCard.vue'
+import { readDiagnostic, type Diagnostic } from '../lib/diagnostics'
 import { deleteAnalysis } from '../api/analysis'
 import AnalysisPrivacy from '../components/AnalysisPrivacy.vue'
 import ChatSource from '../components/ChatSource.vue'
@@ -20,6 +21,8 @@ const tasks = ref<HistoryTask[]>([])
 const archives = ref<UnreferencedArchive[]>([])
 const providerList = ref<ProviderMeta[]>([])
 const externalArchives = ref<ArchiveEntry[]>([])
+const archiveDiagnostics = ref<Diagnostic[]>([])
+const archiveError = ref('')
 const sourceFilter = ref<'all' | string>('all')
 const activeId = ref(String(route.query.task || ''))
 const activeArchiveKey = ref(String(route.query.archive || ''))
@@ -182,8 +185,8 @@ async function analyzeExternalArchive(entry: ArchiveEntry) {
   busy.value = true
   actionError.value = ''
   try {
-    const result = await analyzeWechat(entry.dataset, privacy.value)
-    if (!closed) await router.push(progressRoute(result.analysisId, 'wechat'))
+    const result = await analyzeArchive(entry.dataset, privacy.value)
+    if (!closed) await router.push(progressRoute(result.analysisId, 'archive'))
   } catch (error) {
     actionError.value = (error as Error).message
   } finally {
@@ -288,13 +291,21 @@ function privacyLabel(mode?: Privacy['mode']) {
   return mode === 'public' ? '公开' : mode === 'share' ? '群内分享' : '仅自己'
 }
 
+async function refreshProviderArchives() {
+  try {
+    const res = await fetchAllArchives()
+    if (closed) return
+    externalArchives.value = res.archives.filter(item => item.provider !== 'napcat')
+    archiveDiagnostics.value = (res.diagnostics || []).map(readDiagnostic).filter((row): row is Diagnostic => !!row)
+    archiveError.value = ''
+  } catch (error) { if (!closed) archiveError.value = (error as Error).message }
+}
+
 onMounted(() => {
   void refreshArchives()
   void poll()
   void fetchProviders().then(meta => { providerList.value = meta.providers }).catch(() => {})
-  void fetchAllArchives().then(res => {
-    externalArchives.value = res.archives.filter(item => item.provider !== 'napcat')
-  }).catch(() => {})
+  void refreshProviderArchives()
 })
 onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
 </script>
@@ -305,16 +316,23 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
       <div class="desk-title"><span class="desk-glyph"><WorkspaceIcon name="history" :size="22" /></span><h1>聊天记录</h1></div>
       <div class="desk-actions">
         <template v-if="providerList.length">
-          <RouterLink v-for="p in providerList" :key="p.id" class="btn" :class="{ 'btn-primary': p.id === 'napcat' }" :to="p.acquireRoute">
+          <RouterLink v-for="p in providerList" :key="p.id" class="btn" :to="p.acquireRoute">
             <WorkspaceIcon name="new" :size="17" /> {{ p.acquireLabel }}
           </RouterLink>
         </template>
         <template v-else>
           <RouterLink class="btn" :to="{ name: 'wechat' }"><WorkspaceIcon name="new" :size="17" /> 从微信获取</RouterLink>
-          <RouterLink class="btn btn-primary" :to="{ name: 'new' }"><WorkspaceIcon name="new" :size="17" /> 从 QQ 获取</RouterLink>
+          <RouterLink class="btn" :to="{ name: 'new' }"><WorkspaceIcon name="new" :size="17" /> 从 QQ 获取</RouterLink>
         </template>
       </div>
     </header>
+    <div v-if="archiveError || archiveDiagnostics.length" class="desk-alert" role="status">
+      <p>{{ archiveError || '部分消息来源的归档读取失败，已显示可读结果。' }}</p>
+      <DiagnosticCard v-for="item in archiveDiagnostics" :key="item.id" :diagnostic="item">
+        <span v-if="item.providerId" class="tiny muted">{{ providerList.find(row => row.id === item.providerId)?.displayName || item.providerId }}</span>
+      </DiagnosticCard>
+      <button class="btn btn-sm" type="button" @click="refreshProviderArchives">重试归档读取</button>
+    </div>
     <div v-if="loadError" class="desk-alert row" role="alert">{{ loadError }} <button class="btn btn-sm" @click="refresh">重试</button></div>
     <p v-if="!loaded && !loadError" class="desk-state" role="status">正在读取聊天记录…</p>
     <div v-else-if="loaded && !tasks.length && !externalArchives.length" class="empty" role="status">
@@ -429,6 +447,7 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
               <div><dt>群消息库大小</dt><dd>{{ corpusSize }}</dd></div>
             </dl>
             <p v-if="selected.message" class="desk-note" role="status"><WorkspaceIcon name="info" :size="16" />{{ selected.message }}</p>
+            <DiagnosticCard v-if="selected.diagnostic" :diagnostic="selected.diagnostic" />
           </template>
           <small v-if="selected.corpusDbBytes != null" class="muted">同一账号下同一群的记录共用此消息库。</small>
           <small v-if="selected.avatars?.total" class="muted num">

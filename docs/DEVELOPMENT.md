@@ -86,6 +86,7 @@ python tools/build.py --update-signing-key D:\private\grouprecap-release.pem
 | 微信只读快照与原生读取 | `app/wechat`、`app/api/wechat.py` · [微信获取与验证说明](WECHAT_SNAPSHOT.md) |
 | 分析定义、算法、任务 | `app/declare`、`app/measure`、`app/infra` |
 | API、事实投影、拼装与交付 | `app/api`、`app/view`、`app/compose`、`app/deliver` |
+| 多来源诊断与脱敏反馈 | `app/infra/diagnostics.py`、`app/api/diagnostics.py`、`web/src/lib/diagnostics.ts` · [错误码与验收](DIAGNOSTICS.md) |
 | 工作台和模板 | `web/src`、`templates` |
 
 开发按 [分析架构](ANALYSIS_ARCHITECTURE.md) 核对数据边界。报告创建依次经过文字审核、选模板和编辑，导出面板在编辑器内打开。前端路由以 [router.ts](../web/src/router.ts) 为准。

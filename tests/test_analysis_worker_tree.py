@@ -235,6 +235,54 @@ def make_harness(tmp_path, monkeypatch):
         harness.dispose()
 
 
+@pytest.mark.parametrize('reported, code', [
+    (None, 'analysis.worker.exit_unconfirmed'),
+    (False, 'analysis.worker.failed'),
+    (True, 'analysis.worker.memory_allocation'),
+])
+def test_analysis_exit_classification_preserves_evidence_and_status(make_harness, reported, code):
+    harness = make_harness()
+    harness.events.records = [dict(kind='progress', stage='publish', diagnosticStage='review_index',
+                                   message='保存审核索引', progress=.9)]
+    if reported is not None:
+        harness.events.records.append(dict(kind='error', stage='review_index', memoryAllocation=reported))
+    harness.run()
+    diagnostic = harness.job.snapshot()['diagnostic']
+    assert diagnostic['code'] == code
+    assert diagnostic['stage'] == 'review_index'
+    assert diagnostic['evidence']['exitCode'] == 17
+    assert diagnostic['evidence']['maxMemoryGiB'] == 3
+    assert diagnostic['evidence']['peakJobCommitBytes'] == 1
+    assert diagnostic['operationId'] == harness.job.operation_id
+    saved = json.loads((harness.supervisor.root / 'synthetic-tree.state.json').read_text(encoding='utf-8'))
+    assert saved['diagnostic'] == diagnostic
+    assert harness.job.events[-1][1]['diagnostic'] == diagnostic
+
+
+def test_interrupted_owner_reports_last_persisted_stage_and_frozen_configuration(make_harness):
+    harness = make_harness()
+    harness.job.stage = 'publish'
+    harness.job.progress_detail = {'diagnosticStage': 'review_index'}
+    harness.supervisor.persist(harness.job)
+    atomic_json(harness.request_path, dict(harness.descriptor, providerId='napcat',
+        execution={'maxWorkers': 4, 'maxMemoryGiB': 6}))
+    harness.simulate_owner_exit()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(worker, 'Lease', Lease)
+        owner = worker.AnalysisSupervisor(harness.paths, harness.database, JobRegistry())
+        try:
+            job = owner.registry.get(harness.job.analysis_id)
+            diagnostic = job.snapshot()['diagnostic']
+            assert job.stage == 'interrupted'
+            assert diagnostic['stage'] == 'review_index'
+            assert diagnostic['providerId'] == 'napcat'
+            assert diagnostic['operationId'] == harness.job.operation_id
+            assert diagnostic['recoveryState'] == 'archive_available'
+            assert diagnostic['evidence'] == {'maxWorkers': 4, 'maxMemoryGiB': 6}
+        finally:
+            owner.close()
+
+
 @pytest.mark.parametrize('published', [False, True])
 def test_already_exited_root_still_cleans_entire_job_before_releasing_inputs(make_harness, published):
     harness = make_harness(published=published)

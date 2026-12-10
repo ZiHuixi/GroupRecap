@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
 from .log import get as task_logger
+from .diagnostics import DiagnosticError, error_evidence, operation_id, record
 
 _LOG = task_logger("tasks")
 
@@ -39,6 +40,8 @@ class Job:
     #: 已经确认停下（线程走完了取消分支）。取消请求刚发出时这里是 False。
     cancelled: bool = False
     cleanup_pending: bool = False
+    operation_id: str = field(default_factory=operation_id)
+    diagnostic: dict | None = None
     def request_cancel(self) -> None:
         self.cancel_flag.set()
         if self.persist:
@@ -91,11 +94,14 @@ class Job:
             "elapsedSeconds": round(self.seconds if self.done else
                 max(0, time.time() - self.started_at) if self.stage != 'queued' else 0, 2),
             "json_bytes": self.json_bytes,
+            "operationId": self.operation_id,
         }
         if not self.done:
             data.update(self.progress_detail)
         if self.error:
             data["error"] = self.error
+        if self.diagnostic:
+            data["diagnostic"] = self.diagnostic
         if self.cleanup_pending:
             data['cleanupPending'] = True
         if self.cancelled or self.cancelling:
@@ -146,9 +152,11 @@ class TaskFailure(Exception):
     """A task failure whose message can be displayed without exposing inputs."""
 
 
-def start_task(registry: JobRegistry, job_id: str, work: Callable[[Job], Any], *, label: str) -> Job:
+def start_task(registry: JobRegistry, job_id: str, work: Callable[[Job], Any], *, label: str,
+               root=None, component='api', stage='start', provider=None, on_finish=None) -> Job:
     """Run caller-supplied work; only the caller knows its input/output schema."""
     job = registry.create(job_id)
+    job.stage = stage
     _LOG.info("%s %s · 开始", label, job_id[-8:])
 
     def worker():
@@ -158,22 +166,37 @@ def start_task(registry: JobRegistry, job_id: str, work: Callable[[Job], Any], *
         except InterruptedError:
             job.cancelled = True
             job.stage, job.message = "cancelled", "已取消"
-        except TaskFailure as error:
+        except Exception as error:
+            if isinstance(error, DiagnosticError):
+                job.diagnostic = record(root, error.code, error.component, error.stage,
+                    recovery=error.recovery, provider=error.provider or provider, evidence=error.evidence,
+                    operation=job.operation_id)
+            else:
+                job.diagnostic = record(root, 'operation.failed', component, job.stage,
+                    provider=provider, evidence=error_evidence(error), operation=job.operation_id)
+                if not isinstance(error, TaskFailure):
+                    logging.getLogger(__name__).exception("%s %s · 失败 · %s", label, job_id[-8:],
+                                                           job.diagnostic['id'])
             job.stage = "error"
-            job.error = job.message = str(error)
-        except Exception:
-            logging.getLogger(__name__).exception("%s %s · 失败", label, job_id[-8:])
-            job.stage = "error"
-            job.error = job.message = label + "未完成，请查看程序日志"
+            job.error = job.message = str(error) if isinstance(error, (TaskFailure, DiagnosticError)) else label + "未完成"
         finally:
-            job.finished_at = time.time()
-            job.seconds = job.finished_at - job.started_at
-            job.done = True
-            job.push(job.stage, job.snapshot())
-            message = job.message
-            if isinstance(job.result, dict) and "ready" in job.result:
-                message += " · %d / %d 张" % (job.result["ready"], job.result["requested"])
-            _LOG.info("%s %s · %s · %.1f 秒", label, job_id[-8:], message, job.seconds)
+            try:
+                job.finished_at = time.time()
+                job.seconds = job.finished_at - job.started_at
+                job.done = True
+                job.push(job.stage, job.snapshot())
+                message = job.message
+                if isinstance(job.result, dict) and "ready" in job.result:
+                    message += " · %d / %d 张" % (job.result["ready"], job.result["requested"])
+                _LOG.info("%s %s · %s · %.1f 秒", label, job_id[-8:], message, job.seconds)
+            finally:
+                if on_finish is not None:
+                    on_finish()
 
-    threading.Thread(target=worker, name="analysis-" + job_id, daemon=True).start()
+    thread = threading.Thread(target=worker, name="task-" + job_id, daemon=True)
+    try:
+        thread.start()
+    except RuntimeError:
+        registry.discard(job_id)
+        raise
     return job

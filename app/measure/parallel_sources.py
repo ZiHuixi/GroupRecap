@@ -202,7 +202,8 @@ def _worker(bootstrap, connection, cancel, log, memory_gib=3):
                             recorder.write(_failure_details(error))
                         except MemoryError:
                             pass
-                    connection.send(False)
+                    from ..infra.diagnostics import allocation_failed
+                    connection.send('memory_allocation' if allocation_failed(error) else False)
                     break
                 finally:
                     DETAIL.reset(token)
@@ -383,6 +384,8 @@ def prebuild(preprocessing, catalog, wanted, parameters, calculation_input, rost
                     if available:
                         if isinstance(response, tuple):
                             child['detail'], child['measurement'] = response
+                        elif response == 'memory_allocation':
+                            raise MemoryError('Parallel analysis branch reported allocation failure')
                         elif not response:
                             raise RuntimeError('Parallel analysis branch failed')
                         else:

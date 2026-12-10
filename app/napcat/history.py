@@ -24,6 +24,7 @@ from .locking import Lease
 from ..corpus import Corpus
 from ..corpus.schema import alias_field
 from ..corpus.store import corpus_id, corpus_path
+from ..infra.diagnostics import DiagnosticError, error_evidence, operation_id, record, sanitize
 
 TZ = timezone(timedelta(hours=8))
 ACTIVE = ('queued', 'running', 'waiting', 'verifying')
@@ -111,6 +112,9 @@ class History:
         except (OSError, ValueError, TypeError, AttributeError):
             pass
         self.page_time_bounds = None
+        self.operation_id = operation_id()
+        self.previous_diagnostic = None
+        self.failure_stage = 'page'
 
     @classmethod
     def create(cls, root, account, group, name, start, end, *, refresh=False, prefetch_media=False):
@@ -167,7 +171,7 @@ class History:
     def state(self, status, message='', *, phase='fetch', phase_work=None, **extra):
         rows = [dict(r) for r in self.db.execute('SELECT * FROM segments WHERE task_id=? AND status!="split" ORDER BY start',(self.job_id,))]
         value = dict(id=self.job_id, spec=self.spec, status=status, message=message,
-                     messages=self.message_count,
+                     messages=self.message_count, operationId=self.operation_id,
                      completedSegments=sum(r['status'] == 'complete' for r in rows), totalSegments=len(rows),
                      segments=rows, updated=int(time.time()),
                      estimateSamples=[list(sample) for sample in self.estimate_samples],
@@ -373,7 +377,8 @@ class History:
                 self.metrics['nativeFailures'] = self.metrics.get('nativeFailures', 0) + 1
                 self.consecutive_failures += 1
                 if self.consecutive_failures >= 10:
-                    raise AccountChanged('QQ 持续查询失败，已暂停并保留断点；请等待服务恢复后续传') from None
+                    raise DiagnosticError('acquire.transport.interrupted', 'acquire', self.failure_stage,
+                                          recovery='checkpoint_preserved') from None
                 self.full_page_seconds.clear()
                 if fixed_count is None:
                     if self.page_size > BASE_PAGE:
@@ -385,32 +390,49 @@ class History:
                 self.wait(min(60, 3 * 2 ** attempt) * random.uniform(0.9, 1.1))
         raise NativeError('历史查询重试耗尽')
 
-    def validate(self, messages, row=None, cursor=0):
+    def validate(self, messages, row=None, cursor=0, *, stage='page'):
         result = []
-        for raw in messages:
-            try:
-                ident, seq, stamp = str(raw['msgId']), int(raw['msgSeq']), int(raw['msgTime'])
-                correct_peer = str(raw['peerUid']) == self.spec['group'] and raw['chatType'] == 2
-                if not correct_peer or not ident.isascii() or not ident.isdigit() or int(ident) <= 0 or seq <= 0:
-                    raise ValueError()
-                if row and not row['start'] <= stamp <= row['end']:
-                    raise ValueError()
-                if cursor and seq > cursor:
-                    raise ValueError()
-                result.append((ident, seq, stamp, raw))
-            except (KeyError, ValueError, TypeError):
-                # Non-retryable: don't split wrong-account/wrong-peer/invalid-cursor responses.
-                raise AccountChanged('消息会话、标识、时间或游标不符合任务，已停止且保留原断点') from None
+        for position, raw in enumerate(messages, 1):
+            def fail(reason, field, **evidence):
+                kind = (type(raw[field]).__name__ if isinstance(raw, dict) and field in raw
+                        else type(raw).__name__ if field == 'record' else 'missing')
+                raise DiagnosticError('acquire.page.' + reason, 'acquire', stage,
+                    recovery='checkpoint_preserved', evidence=dict(pageSize=len(messages),
+                        entryIndex=position, field=field, valueType=kind, **evidence)) from None
+
+            if not isinstance(raw, dict):
+                fail('invalid_field', 'record')
+            for field in ('peerUid', 'chatType', 'msgId', 'msgSeq', 'msgTime'):
+                if field not in raw:
+                    fail('invalid_field', field)
+            if str(raw['peerUid']) != self.spec['group']:
+                fail('peer_mismatch', 'peerUid')
+            if raw['chatType'] != 2:
+                fail('peer_mismatch', 'chatType')
+            values = []
+            for field in ('msgId', 'msgSeq', 'msgTime'):
+                value = str(raw[field])
+                if (not value.isascii() or not value.isdigit() or len(value) > 20
+                        or not 0 < int(value) <= (2**64 - 1 if field == 'msgId' else 2**63 - 1)):
+                    fail('invalid_field', field)
+                values.append(int(value))
+            _, seq, stamp = values
+            if row and not row['start'] <= stamp <= row['end']:
+                fail('time_out_of_range', 'msgTime', direction='before' if stamp < row['start'] else 'after')
+            if cursor and seq > cursor:
+                fail('cursor_out_of_range', 'msgSeq', direction='after', sequenceDelta=min(seq - cursor, 1_000_000))
+            result.append((str(raw['msgId']), seq, stamp, raw))
         return result
 
-    def save(self, row, records, cursor=None):
+    def save(self, row, records, cursor=None, *, accepted_probe=None):
         started = time.monotonic()
         try:
             checkpoint = (self.job_id, row['id'], cursor) if cursor is not None else None
             self.message_count += self.corpus.ingest(
-                (r[3] for r in records), checkpoint=checkpoint, count_inserted=True)
+                (r[3] for r in records), checkpoint=checkpoint, count_inserted=True, accepted_probe=accepted_probe)
         except ValueError as error:
-            raise AccountChanged(str(error)) from None
+            raise DiagnosticError('archive.write.failed', 'archive', self.failure_stage,
+                                  recovery='checkpoint_preserved', evidence=error_evidence(error)) from None
         finally:
             self.metrics['saveSeconds'] += time.monotonic() - started
         if self.avatars is not None:
@@ -427,7 +449,7 @@ class History:
                 raise NativeError('分页边界缺少消息 ID')
             page_limit = {'count': BOUNDARY_PROBE_PAGE} if probe == 0 and self.page_size > BOUNDARY_PROBE_PAGE else {}
             messages, exhausted = self.request('historyById', message=oldest[0], **page_limit)
-            records = self.validate(messages, cursor=cursor)
+            records = self.validate(messages, cursor=cursor, stage='boundary')
             same = [r for r in records if r[1] == cursor and row['start'] <= r[2] <= row['end']]
             older = [r for r in records if r[1] < cursor]
             added = {r[0] for r in same} - seen
@@ -452,7 +474,7 @@ class History:
     def read_edge(self, row, ascending):
         messages, _ = self.request('history', phase='edgeCheck', start=row['start'], end=row['end'],
                                    cursor='0', ascending=ascending, count=10)
-        return self.validate(messages, row)
+        return self.validate(messages, row, stage='edge')
 
     def edge_matches(self, records):
         for ident, seq, stamp, _ in records:
@@ -700,11 +722,17 @@ class History:
     def check_coverage(self):
         self.state('verifying', '正在核验采集覆盖范围', phase='coverage')
         gaps = self.gaps()
-        probes = self.db.execute('''SELECT p.before_seq,p.after_seq,s.task_id IS NULL AS charged
-            FROM capture_probes p LEFT JOIN capture_shared_probes s USING(task_id,before_seq,after_seq)
-            WHERE p.task_id=?''', (self.job_id,)).fetchall()
+        probes = self.db.execute('SELECT before_seq,after_seq FROM capture_probes WHERE task_id=?',
+                                 (self.job_id,)).fetchall()
         attempted = {(row['before_seq'], row['after_seq']) for row in probes}
-        spent = sum(row['charged'] for row in probes)
+        spent = self.db.execute('''SELECT
+            (SELECT COUNT(*) FROM capture_probe_attempts WHERE task_id=?) +
+            (SELECT COUNT(*) FROM capture_probes p
+             WHERE task_id=? AND NOT EXISTS(SELECT 1 FROM capture_shared_probes s
+               WHERE (s.task_id,s.before_seq,s.after_seq)=(p.task_id,p.before_seq,p.after_seq))
+             AND NOT EXISTS(SELECT 1 FROM capture_probe_attempts a
+               WHERE (a.task_id,a.before_seq,a.after_seq)=(p.task_id,p.before_seq,p.after_seq)))''',
+            (self.job_id, self.job_id)).fetchone()[0]
         # Probe only short time windows and keep the budget across restarts.
         while spent < PROBE_LIMIT:
             batch, window = self.gap_probe_batch(gaps, attempted)
@@ -719,7 +747,8 @@ class History:
             except ConnectionError:
                 break
             with self.db:
-                self.db.execute('INSERT INTO capture_probes VALUES(?,?,?)', (self.job_id,before,after))
+                self.db.execute('INSERT INTO capture_probe_attempts(task_id,before_seq,after_seq) VALUES(?,?,?)',
+                                (self.job_id, before, after))
             attempted.add((before,after))
             spent += 1
             try:
@@ -731,22 +760,17 @@ class History:
                 break
             except NativeError:
                 continue
-            facts = self.validate(messages, window, after)
+            facts = self.validate(messages, window, after, stage='coverage')
             sequences = {r[1] for r in facts}
             # A short or capped page may not reach the older gaps. Leave those
             # eligible for a separate query unless both anchors were returned.
             shared = [(g['prev_seq'], g['seq']) for g in batch[:-1]
                       if g['prev_seq'] in sequences and g['seq'] in sequences]
             checked = [*shared, (before, after)]
-            if shared:
-                with self.db:
-                    additions = [(self.job_id, left, right) for left, right in shared]
-                    self.db.executemany('INSERT INTO capture_probes VALUES(?,?,?)', additions)
-                    self.db.executemany('INSERT INTO capture_shared_probes VALUES(?,?,?)', additions)
-                attempted.update(shared)
             records = [r for r in facts if any(left < r[1] < right for left, right in checked)]
+            self.save(window, records, accepted_probe=(self.job_id, (before, after), shared))
+            attempted.update(shared)
             if records:
-                self.save(window, records)
                 gaps = self.refresh_repaired_gaps(gaps, checked)
         with self.db:
             self.db.execute('''UPDATE capture_checks SET reusable=1 WHERE edges=2 AND segment_id IN
@@ -841,6 +865,7 @@ class History:
                             break
                 remaining = self.db.execute('SELECT COUNT(*) FROM segments WHERE task_id=? AND status NOT IN ("complete","split")',(self.job_id,)).fetchone()[0]
                 if not remaining:
+                    self.failure_stage = 'coverage'
                     self.metrics['fetchSeconds'] = time.monotonic() - started
                     started = time.monotonic()
                     coverage = self.check_coverage()
@@ -848,18 +873,31 @@ class History:
                     started = time.monotonic()
                     self.enrich()
                     self.metrics['enrichSeconds'] = time.monotonic() - started
+                    self.failure_stage = 'freeze'
                     return self.publish(coverage)
                 if pass_index < 2:
                     self.state('waiting', '部分区间未完成，冷却后继续')
                     self.wait(30)
-            return self.state('incomplete', '仍有失败区间，已保留成功数据；可以续传')
+            return self.record_failure('incomplete', 'acquire.capture.incomplete', 'acquire', 'page')
         except InterruptedError:
             return self.state('paused', '已暂停，已保存的消息和断点可以续传')
-        except (ConnectionError, AccountChanged) as error:
+        except LoginRequired as error:
             return self.state('paused', str(error))
-        except Exception:
-            self.state('error', '任务未完成，已保留数据；请检查磁盘空间与运行环境后续传')
+        except DiagnosticError as error:
+            return self.record_failure('paused', error.code, error.component, error.stage, evidence=error.evidence)
+        except (ConnectionError, AccountChanged) as error:
+            code = 'acquire.account.changed' if isinstance(error, AccountChanged) else 'acquire.transport.interrupted'
+            return self.record_failure('paused', code, 'acquire', self.failure_stage)
+        except Exception as error:
+            self.record_failure('error', 'archive.write.failed', 'archive', self.failure_stage,
+                                evidence=error_evidence(error))
             raise
+
+    def record_failure(self, status, code, component, stage, *, evidence=None):
+        value = record(self.root.parents[2], code, component, stage, recovery='checkpoint_preserved',
+                       provider='napcat', operation=self.operation_id, previous=self.previous_diagnostic,
+                       evidence=dict(evidence or {}, completedCount=self.message_count))
+        return self.state(status, value['message'], diagnostic=value)
 
     def enrich(self):
         """Expand forwards without flattening them into the group's message count."""
@@ -1202,17 +1240,29 @@ class Tasks:
                 raise ValueError('另一个项目实例正在获取聊天记录，请在原窗口暂停后再继续')
             self.cancel = threading.Event()
             self.active = job_id
+            operation = operation_id()
+            last_failure = sanitize(state.pop('diagnostic', None))
             def work():
                 client, task = None, None
                 try:
                     client = Client(self.root)
                     task = History(self.root, job_id, client, self.cancel)
+                    task.operation_id = operation
+                    task.previous_diagnostic = last_failure and last_failure['id']
                     task.run()
-                except Exception:
+                except Exception as error:
                     logging.getLogger(__name__).exception('NapCat history worker failed')
-                    value = self.get(job_id)
-                    value.update(status='paused', message='任务启动或保存失败，已保留断点；检查磁盘空间及本项目日志后继续')
-                    atomic_json(self.root / 'tasks' / job_id / 'state.json', value)
+                    path = self.root / 'tasks' / job_id / 'state.json'
+                    try:
+                        value = json.loads(path.read_text(encoding='utf-8'))
+                    except (OSError, ValueError):
+                        value = dict(state)
+                    if not value.get('diagnostic'):
+                        value['diagnostic'] = record(self.root.parent, 'operation.failed', 'acquire', 'start',
+                            recovery='checkpoint_preserved', provider='napcat', operation=operation,
+                            previous=last_failure and last_failure['id'], evidence=error_evidence(error))
+                    value.update(status='paused', message=value['diagnostic']['message'])
+                    atomic_json(path, value)
                 finally:
                     try:
                         if task:
@@ -1226,7 +1276,7 @@ class Tasks:
                             self.lease.release()
             try:
                 state.pop('captureProgress', None)
-                state.update(status='queued', message='准备继续获取')
+                state.update(status='queued', message='准备继续获取', operationId=operation)
                 atomic_json(self.root / 'tasks' / job_id / 'state.json', state)
                 self.thread = threading.Thread(target=work, daemon=True, name='napcat-history')
                 self.thread.start()

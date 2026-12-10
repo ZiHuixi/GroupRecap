@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DiagnosticCard from '../DiagnosticCard.vue'
 import {computed,onBeforeUnmount,onMounted,ref,watch} from 'vue'
 import {fetchCopyMembers,fetchCopySlots,estimateBatchCopies,moneyRange,startCopyJob,latestCopyJob,fetchCopyJob,pauseCopyJob,resumeCopyJob,previewBatchCopies,
   type AiProfile,type CopyContext,type CopyMember,type CopyResult,type CostEstimate,type CopyJob,type BatchPreview} from '../../api/ai'
@@ -398,6 +399,7 @@ onBeforeUnmount(()=>{emit('profile-lock',false);alive=false;clearTimeout(pollTim
     </nav>
 
     <div ref="scrollArea" class="batch-scroll">
+      <DiagnosticCard v-if="job?.diagnostic" :diagnostic="job.diagnostic" />
       <div v-if="primaryError && (stage !== 'setup' || error)" class="desk-alert batch-alert" role="alert">
         <strong>{{ primaryError }}</strong>
         <details v-if="errorDetail">

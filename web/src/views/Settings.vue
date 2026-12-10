@@ -11,6 +11,7 @@ import AiUsage from '../components/edit/AiUsage.vue'
 import AnalysisExecution from '../components/edit/AnalysisExecution.vue'
 import ExportLimitSettings from '../components/ExportLimitSettings.vue'
 import VersionSettings from '../components/edit/VersionSettings.vue'
+import DiagnosticsSettings from '../components/DiagnosticsSettings.vue'
 
 const draft = ref<Settings>(JSON.parse(JSON.stringify(settings)))
 const execution = ref<InstanceType<typeof AnalysisExecution>>()
@@ -80,14 +81,19 @@ const sections = [
   { id: 'exports', name: '导出', icon: 'publish' },
   { id: 'copy', name: 'AI 文案', icon: 'copy' },
   { id: 'about', name: '关于与更新', icon: 'info' },
+  { id: 'diagnostics', name: '诊断与反馈', icon: 'info' },
 ] as const
-const sectionQuery = useRoute().query.section
-const current = ref<(typeof sections)[number]['id']>(sectionQuery === 'copy' || sectionQuery === 'exports' || sectionQuery === 'about' || sectionQuery === 'storage' ? sectionQuery : 'analysis')
+const route = useRoute()
+const current = ref<(typeof sections)[number]['id']>('analysis')
+watch(() => route.query.section, section => {
+  const match = sections.find(row => row.id === section)
+  if (match) selectSection(match.id)
+}, { immediate: true })
 
 const dirty = computed(() => {
   if (current.value === 'analysis') return !!execution.value?.dirty
   if (current.value === 'exports') return !!exportLimits.value?.dirty
-  if (current.value === 'storage' || current.value === 'about') return false
+  if (current.value === 'storage' || current.value === 'about' || current.value === 'diagnostics') return false
   return JSON.stringify(draft.value) !== JSON.stringify(settings)
 })
 
@@ -123,6 +129,7 @@ async function save() {
       </nav>
       <div class="card settings-panel">
         <fieldset class="settings-fields" :disabled="saving">
+          <DiagnosticsSettings v-if="current === 'diagnostics'" class="settings-body" />
           <div class="settings-body" v-show="current === 'copy'">
             <article class="desk-section block">
               <div class="section-title">

@@ -1,5 +1,6 @@
 // reports: HTTP resource functions and their response readers.
 import { API_BASE } from './http'
+import { localDiagnostic, readDiagnostic, type Diagnostic } from '../lib/diagnostics'
 
 export interface ProgressEvent {
   stage?: string
@@ -21,6 +22,9 @@ export interface ProgressEvent {
   remainingRange?: { minSeconds: number; maxSeconds: number }
   estimateAt?: number
   revision?: number
+  operationId?: string
+  diagnostic?: Diagnostic
+  connectionIssue?: Diagnostic
 }
 
 /** 隐私档：private = 不脱敏（默认）／share／public。生成时生效，不是渲染时打码。 */
@@ -45,13 +49,17 @@ export function streamProgress(
   let checking = false
   let firstMissingAt: number | undefined
   let revision = 0
+  let operationId: string | undefined
+  let connectionIssue: Diagnostic | undefined
 
   const accept = (data: ProgressEvent) => {
     if (data.revision !== undefined) {
       if (data.revision < revision) return
       revision = data.revision
     }
-    onEvent(data)
+    operationId = data.operationId || operationId
+    connectionIssue = undefined
+    onEvent({ ...data, diagnostic: readDiagnostic(data.diagnostic) })
     if (data.done || data.error || data.cancelled) finish()
   }
 
@@ -59,6 +67,12 @@ export function streamProgress(
     if (closed) return
     finish()
     onError(new Error(message))
+  }
+
+  const unreachable = (status?: number) => {
+    if (connectionIssue) return
+    connectionIssue = localDiagnostic('client.progress_unreachable', status, operationId)
+    onEvent({ connectionIssue })
   }
 
   // A delayed or missed SSE terminal frame must not hide a saved result.
@@ -75,7 +89,7 @@ export function streamProgress(
             disconnected('未找到本次分析。可返回数据来源重试。')
           }
         } else if (Date.now() - lastBeat > 20000) {
-          disconnected('暂时无法读取分析任务。可重新连接查看进度。')
+          unreachable(res.status)
         }
         return
       }
@@ -85,7 +99,7 @@ export function streamProgress(
       lastBeat = Date.now()
       accept(data)
     } catch {
-      if (Date.now() - lastBeat > 20000) disconnected('暂时无法连接本地服务。可重新连接查看进度。')
+      if (Date.now() - lastBeat > 20000) unreachable()
     }
     finally { checking = false }
   }
@@ -105,7 +119,7 @@ export function streamProgress(
       const data = JSON.parse(raw) as ProgressEvent
       accept(data)
     } catch {
-      onEvent({ message: raw })
+      unreachable()
     }
   }
 
@@ -137,10 +151,8 @@ export function streamProgress(
       if (closed) return
       const payload = (ev as MessageEvent).data
       if (payload) {
-        let error = String(payload)
-        try { error = JSON.parse(payload).error || error } catch { /* The event may be plain text. */ }
-        onEvent({ error })
-        finish()
+        try { accept({ ...JSON.parse(payload), done: true }) }
+        catch { void checkStatus() }
         return
       }
       // Keep status polling alive if the event stream cannot recover.

@@ -1,3 +1,4 @@
+import type { Diagnostic } from '../lib/diagnostics'
 import { requestJSON } from './http'
 import type { StorageRow } from './settings'
 import type { Privacy } from '../types/analysis'
@@ -53,6 +54,7 @@ export interface HistoryTask {
     estimateAt?: number | null
   }
   diagnostics?: Record<string, number>
+  diagnostic?: Diagnostic
   coverage?: {
     reusedSegments: number
     unconfirmedEdges: number

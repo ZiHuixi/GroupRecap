@@ -15,7 +15,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import shutil
 import threading
 from pathlib import Path
 from typing import Optional
@@ -40,6 +39,7 @@ from .deliver.ai_jobs import Jobs as AiCopyJobs
 from .api.media import router as media_router
 from .api.napcat import router as napcat_router
 from .api.providers import router as providers_router
+from .api.diagnostics import from_request, router as diagnostics_router
 from .api.wechat import Workspace as WeChatWorkspace, router as wechat_router
 from .napcat.runtime import AUTO_PREPARE_SETTING, Runtime, error_message as napcat_error_message
 from .napcat.history import Tasks
@@ -51,17 +51,11 @@ from .infra import paths as paths_module
 from .infra.jobs import JobRegistry
 from .infra.updates import UpdateStatus
 from .infra.desktop_update import DesktopUpdate
+from .infra.diagnostics import error_evidence, operation_id, record
 from .deliver.export_jobs import ExportJobs
 from .infra.analysis_worker import AnalysisSupervisor
 from .infra.input_lock import InputLock
 from .view.text_review_context import ReviewSourceCache
-
-
-def _clear_wechat_plaintext(paths):
-    """Remove decrypted WeChat copies. Archived messages live elsewhere and stay."""
-    root = paths.provider_dir('wechat') / 'live'
-    if root.is_dir():
-        shutil.rmtree(root, ignore_errors=True)
 
 
 def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = False, update_home=None,
@@ -81,7 +75,7 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
     runtime = Runtime(data_paths)
     history_tasks = Tasks(runtime, recover=trial_event is None)
     ai_copy_jobs = AiCopyJobs(database, data_paths)
-    export_jobs = ExportJobs()
+    export_jobs = ExportJobs(data_paths.root)
     trial_ready = threading.Event()
 
     async def finish_startup():
@@ -111,7 +105,8 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
                     await asyncio.sleep(.1)
                 try:
                     await finish_startup()
-                except Exception:
+                except Exception as error:
+                    record(data_paths.root, 'operation.failed', 'update', 'recovery', evidence=error_evidence(error))
                     logging.getLogger(__name__).exception('Post-update task recovery failed')
                 finally:
                     trial_ready.set()
@@ -123,15 +118,18 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
                 startup.cancel()
                 with suppress(asyncio.CancelledError):
                     await startup
-            update_status.close()
-            await run_in_threadpool(export_jobs.close)
-            await run_in_threadpool(app.state.analysis_supervisor.close)
-            await run_in_threadpool(ai_copy_jobs.close)
-            await run_in_threadpool(history_tasks.close)
-            await run_in_threadpool(runtime.close)
-            # Decrypted WeChat copies are a working cache, not an archive. Leaving
-            # them behind would keep chat plaintext on disk after the app is gone.
-            await run_in_threadpool(_clear_wechat_plaintext, data_paths)
+            operation = operation_id()
+            actions = (('update', update_status.close, (), None), ('export', export_jobs.close, (), None),
+                       ('analysis', app.state.analysis_supervisor.close, (), None), ('ai', ai_copy_jobs.close, (), None),
+                       ('acquire', history_tasks.close, (), 'napcat'), ('acquire', runtime.close, (), 'napcat'),
+                       ('archive', app.state.wechat.close, (data_paths,), 'wechat'))
+            for component, close, args, provider in actions:
+                try:
+                    await run_in_threadpool(close, *args)
+                except Exception as error:
+                    value = record(data_paths.root, 'desktop.cleanup.failed', component, 'cleanup',
+                        recovery='cleanup_pending', provider=provider, operation=operation, evidence=error_evidence(error))
+                    logging.getLogger(__name__).exception('Shutdown step failed · %s', value['id'])
 
     app = FastAPI(title="GroupRecap", version=__version__, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan,
                   dependencies=[Depends(require_local_api)])
@@ -159,13 +157,13 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
             writes = request.method in ('POST', 'PUT', 'PATCH', 'DELETE')
             if trial_event is not None and request.url.path != '/api/health':
                 if not trial_event.is_set() or (writes and not trial_ready.is_set()):
-                    return JSONResponse({'detail': '正在验证新版本'}, status_code=503)
+                    return JSONResponse({'detail': '正在验证新版本', 'operationState': 'waiting'}, status_code=503)
             if (not desktop_update or not writes
                     or request.url.path == '/api/settings/desktop-update/install'):
                 return await call_next(request)
             with desktop_update.lock:
                 if desktop_update.result['phase'] == 'installing':
-                    return JSONResponse({'detail': '正在安装更新'}, status_code=503)
+                    return JSONResponse({'detail': '正在安装更新', 'operationState': 'waiting'}, status_code=503)
                 desktop_update.pending_requests += 1
             try:
                 return await call_next(request)
@@ -196,6 +194,7 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
     app.include_router(media_router)
     app.include_router(napcat_router)
     app.include_router(providers_router)
+    app.include_router(diagnostics_router)
     app.include_router(wechat_router)
 
     dist = _web_dist()
@@ -213,7 +212,7 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
             return JSONResponse({"ok": False}, status_code=404)
 
         @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
-        async def spa(path: str):  # noqa: ANN202 - FastAPI 路由
+        async def spa(path: str, request: Request):  # noqa: ANN202 - FastAPI 路由
             """其余路径全交给前端路由（hash 模式下其实很少命中）。
 
             /api 下的路径必须在这里被挡住并给 404：否则拼错的接口地址会拿到
@@ -223,7 +222,8 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
             head = path.split("/", 1)[0]
             if head in RESERVED_PREFIXES:
                 return JSONResponse(
-                    {"ok": False, "message": "没有这个接口: /%s" % path}, status_code=404
+                    {"ok": False, "message": "没有这个接口",
+                     "diagnostic": await run_in_threadpool(from_request, request, 404)}, status_code=404
                 )
             candidate = dist / path
             try:
@@ -247,25 +247,50 @@ def _install_error_handlers(app: FastAPI) -> None:
     """
 
     @app.exception_handler(StarletteHTTPException)
-    async def _http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
+    async def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         detail = exc.detail
         if isinstance(detail, (dict, list)):
             message = json.dumps(detail, ensure_ascii=False)
         else:
             message = str(detail)
+        content = {"ok": False, "message": message, "detail": detail}
+        # Reject non-local callers and avoid recording searches for expired diagnostics.
+        if (exc.status_code != 403 and not getattr(exc, 'cancelled', False)
+                and getattr(request.scope.get('route'), 'path', '').startswith('/api/')):
+            if not request.url.path.startswith('/api/diagnostics'):
+                content['diagnostic'] = (getattr(exc, 'diagnostic', None)
+                                         or await run_in_threadpool(from_request, request, exc.status_code, exc))
+        if getattr(exc, 'cancelled', False):
+            content['operationState'] = 'cancelled'
         return JSONResponse(
             status_code=exc.status_code,
-            content={"ok": False, "message": message, "detail": detail},
+            content=content,
             headers=getattr(exc, "headers", None) or None,
         )
 
     @app.exception_handler(RequestValidationError)
-    async def _validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
-        message = "请求参数不合法：%s" % json.dumps(exc.errors(), ensure_ascii=False, default=str)
+    async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        dependant = getattr(request.scope.get('route'), 'dependant', None)
+        declared = {kind: {field.alias for field in getattr(dependant, kind + '_params', ())}
+                    for kind in ('query', 'path', 'header', 'cookie')}
+        detail = []
+        for row in exc.errors():
+            loc = row['loc']
+            named = len(loc) > 1 and loc[1] in declared.get(loc[0], ())
+            detail.append({'type': row['type'], 'loc': loc[:2] if named else loc[:1]})
         return JSONResponse(
             status_code=422,
-            content={"ok": False, "message": message, "detail": exc.errors()},
+            content={"ok": False, "message": "请求参数不合法", "detail": detail,
+                     "diagnostic": await run_in_threadpool(from_request, request, 422, code='request.invalid')},
         )
+
+    @app.exception_handler(Exception)
+    async def _unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+        diagnostic = await run_in_threadpool(from_request, request, 500, exc)
+        logging.getLogger(__name__).error('Unhandled request failure · %s', diagnostic['id'],
+                                          exc_info=exc)
+        return JSONResponse(status_code=500, content={"ok": False, "message": diagnostic["message"],
+                                                     "diagnostic": diagnostic})
 
 
 def _web_dist() -> Optional[Path]:

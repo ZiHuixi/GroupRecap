@@ -19,6 +19,7 @@ from .log import get
 from .input_lock import InputLock
 from .analysis_job import WindowsJob
 from .analysis_execution import SETTING_KEY, execution_scope, normalize_execution, memory_limit_bytes
+from .diagnostics import DiagnosticError, allocation_failed, error_evidence, record, sanitize
 from ..napcat.locking import Lease
 from ..napcat.runtime import atomic_json
 
@@ -30,17 +31,35 @@ def _worker(descriptor,events,cancel,gate):
     """Spawn entry point. Never initialize a server, NapCat or QQ runtime."""
     if not gate.wait(15):
         return
-    from .process_temp import configure_temp_directory
-    configure_temp_directory(descriptor['dataRoot'],'worker')
-    from .performance import recording
-    with execution_scope(descriptor.get('execution'), supervised=True), recording(
-        Path(descriptor['dataRoot'])/'logs'/('analysis-'+descriptor['analysisId']+'.performance.jsonl')
-    ) as recorder:
-        outcome = _execute_worker(descriptor,events,cancel)
-        recorder.write(dict(event='outcome', status=outcome))
+    try:
+        from .process_temp import configure_temp_directory
+        configure_temp_directory(descriptor['dataRoot'],'worker')
+        from .performance import recording
+        with execution_scope(descriptor.get('execution'), supervised=True), recording(
+            Path(descriptor['dataRoot'])/'logs'/('analysis-'+descriptor['analysisId']+'.performance.jsonl')
+        ) as recorder:
+            outcome = _execute_worker(descriptor,events,cancel)
+            recorder.write(dict(event='outcome', status=outcome))
+    except BaseException as error:
+        _send_error(events, error, 'bootstrap')
+
+
+def _send_error(events, error, stage, item=None):
+    evidence = dict(error_evidence(error), itemId=item)
+    memory_failure = allocation_failed(error)
+    if isinstance(error, DiagnosticError):
+        evidence.update(error.evidence or {})
+        memory_failure |= allocation_failed(error.__cause__)
+    try:
+        events.put(dict(kind='error', stage=stage, memoryAllocation=memory_failure,
+                        evidence=evidence), timeout=.2)
+    except (queue.Full, OSError, MemoryError):
+        pass
 
 
 def _execute_worker(descriptor,events,cancel):
+    failure_stage = 'bootstrap'
+    current_item = None
     try:
         from .paths import init
         from .db import Database
@@ -59,7 +78,8 @@ def _execute_worker(descriptor,events,cancel):
                 events.put(dict(kind=kind,**details),timeout=.2)
             except queue.Full:
                 pass
-        notify('progress',stage='load',message='正在读取已获取的聊天记录',progress=.01)
+        failure_stage = 'load'
+        notify('progress',stage='load',diagnosticStage=failure_stage,message='正在读取已获取的聊天记录',progress=.01)
         def trim(reference):
             from ..corpus.store import corpus_path
             from ..measure.artifacts import trim_cache
@@ -86,6 +106,7 @@ def _execute_worker(descriptor,events,cancel):
                 details.update({key: measurement[key] for key in
                     ('completedUnits', 'totalUnits', 'stepLabel', 'unitLabel') if key in measurement})
             notify('progress', stage='measure' if phase == 'measure' else 'publish',
+                   diagnosticStage=failure_stage, itemId=current_item,
                    message=message, progress=position, detail=dict(details, **forecast))
 
         def item_fraction(index, total):
@@ -93,6 +114,8 @@ def _execute_worker(descriptor,events,cancel):
             return start + (1 - start) * index / max(total, 1)
 
         def progress(item,index,total):
+            nonlocal current_item
+            current_item = item
             if cancel.is_set():
                 raise InterruptedError()
             from ..declare.registry import ITEMS_BY_ID
@@ -111,6 +134,9 @@ def _execute_worker(descriptor,events,cancel):
         scan = StepEstimate()
 
         def publish(stage, **counts):
+            nonlocal failure_stage, current_item
+            current_item = None
+            failure_stage = stage
             if stage == 'review':
                 report('review', '正在准备文字审核材料')
                 return
@@ -130,6 +156,7 @@ def _execute_worker(descriptor,events,cancel):
         progress.detail = detail
         progress.preparing = preparing
         progress.publish = publish
+        failure_stage = 'measure'
         report('measure', '正在准备分词与统计任务')
         result = _compute_publish(request,session,descriptor['analysisId'],previous=previous,
             changes=descriptor.get('changes'),upload_id=descriptor.get('uploadId'),
@@ -142,10 +169,9 @@ def _execute_worker(descriptor,events,cancel):
         try: events.put(dict(kind='cancelled'),timeout=.2)
         except queue.Full: pass
         return 'cancelled'
-    except BaseException:
+    except BaseException as error:
+        _send_error(events, error, failure_stage, current_item)
         logging.getLogger(__name__).exception('Isolated analysis worker failed')
-        try: events.put(dict(kind='error',message='分析未完成，请检查本地日志、磁盘空间和参数后重试'),timeout=.2)
-        except queue.Full: pass
         return 'error'
 
 
@@ -174,7 +200,13 @@ class AnalysisSupervisor:
                 ident = request_path.name.removesuffix('.request.json')
                 state_path = self.root/(ident+'.state.json')
                 if not state_path.exists() and not self.owner_alive(ident):
-                    atomic_json(state_path,Job(ident).snapshot())
+                    job = Job(ident)
+                    try:
+                        descriptor = json.loads(request_path.read_text(encoding='utf-8'))
+                        job.operation_id = descriptor.get('operationId') or job.operation_id
+                    except (OSError, ValueError, AttributeError):
+                        _LOG.exception('Cannot read interrupted analysis descriptor')
+                    atomic_json(state_path,job.snapshot())
             for path in self.root.glob('*.state.json'):
                 try:
                     value = json.loads(path.read_text(encoding='utf-8'))
@@ -189,7 +221,7 @@ class AnalysisSupervisor:
                         if analysis_store.analysis_path(self.paths.analyses,job.analysis_id).exists():
                             job.stage,job.message,job.done,job.progress = 'done','分析已完成',True,1.0
                         else:
-                            job.stage,job.message,job.done = 'interrupted','上次分析被中断；数据集和已完成源保留，可重新分析',True
+                            self.mark_interrupted(job)
                     job.persist = self.persist
                     self.registry.put(job)
                     if dead:
@@ -203,14 +235,37 @@ class AnalysisSupervisor:
                 lease.release()
 
     def persist(self,job):
-        atomic_json(self.root / (job.analysis_id+'.state.json'),job.snapshot())
+        try:
+            atomic_json(self.root / (job.analysis_id+'.state.json'),job.snapshot())
+        except OSError:
+            if not job.done:
+                raise
+            _LOG.exception('Cannot save terminal analysis state')
+
+    def mark_interrupted(self, job):
+        descriptor, execution = {}, {}
+        try:
+            value = json.loads((self.root / (job.analysis_id+'.request.json')).read_text(encoding='utf-8'))
+            if isinstance(value, dict):
+                descriptor = value
+                execution = normalize_execution(descriptor.get('execution'))
+        except (OSError, ValueError):
+            _LOG.warning('Cannot read execution facts for interrupted analysis %s', job.analysis_id[-8:])
+        job.diagnostic = record(self.paths.root, 'analysis.worker.exit_unconfirmed', 'analysis',
+            job.progress_detail.get('diagnosticStage', job.stage), operation=job.operation_id,
+            provider=descriptor.get('providerId'), recovery='archive_available' if descriptor.get('dataset') else 'retained',
+            evidence=dict(execution, itemId=job.progress_detail.get('itemId')))
+        job.stage, job.message, job.done = 'interrupted', '上次分析被中断，可重新分析', True
 
     @staticmethod
     def restore_progress(job,value):
+        job.operation_id = value.get('operationId', job.operation_id)
+        job.diagnostic = sanitize(value.get('diagnostic'))
         job.started_at = value.get('startedAt',job.started_at)
         job.revision = value.get('revision',0)
         job.progress_detail = {key:value[key] for key in
-            ('activeSteps','completedUnits','totalUnits','remainingSeconds','remainingRange','estimateAt','stepLabel','unitLabel') if key in value}
+            ('activeSteps','completedUnits','totalUnits','remainingSeconds','remainingRange','estimateAt',
+             'stepLabel','unitLabel','diagnosticStage','itemId') if key in value}
 
     def owner_alive(self,ident):
         try:
@@ -229,6 +284,8 @@ class AnalysisSupervisor:
     def refresh(self,ident):
         analysis_store.analysis_path(self.root,ident)
         job = self.registry.get(ident)
+        if job and job.done:
+            return job
         if job is None or not any(thread.name == 'supervisor-'+ident and thread.is_alive() for thread in self.threads):
             try:
                 value = json.loads((self.root/(ident+'.state.json')).read_text(encoding='utf-8'))
@@ -243,7 +300,7 @@ class AnalysisSupervisor:
                     if analysis_store.analysis_path(self.paths.analyses,ident).exists():
                         job.stage,job.message,job.done,job.progress = 'done','分析已完成',True,1.0
                     else:
-                        job.stage,job.message,job.done = 'interrupted','上次分析被中断，可重新分析',True
+                        self.mark_interrupted(job)
                         self.release_failed(ident)
                     self.persist(job)
             except FileNotFoundError:
@@ -264,9 +321,11 @@ class AnalysisSupervisor:
                     continue
                 descriptor = json.loads(path.read_text(encoding='utf-8'))
                 source = {'native':'history','reanalyze':'reanalyze','recover':'reanalyze'}[descriptor['operation']]
-                if source == 'history' and descriptor.get('historySource') == 'wechat':
-                    source = 'wechat'
-                active.append(dict(job.snapshot(),source=source,task=descriptor.get('historyTaskId'),parent=descriptor.get('previousId')))
+                provider = descriptor.get('providerId') or descriptor.get('historySource')
+                if source == 'history' and not descriptor.get('historyTaskId'):
+                    source = 'archive'
+                active.append(dict(job.snapshot(), source=source, providerId=provider,
+                                   task=descriptor.get('historyTaskId'),parent=descriptor.get('previousId')))
             except FileNotFoundError:
                 continue
         return sorted(active,key=lambda row:row['analysisId'],reverse=True)
@@ -331,7 +390,7 @@ class AnalysisSupervisor:
         reference = descriptor.get('dataset')
         if reference:
             from ..corpus.store import Corpus,corpus_path
-            with Corpus(corpus_path(self.paths.root/'napcat',reference['corpusId'])) as corpus:
+            with Corpus(corpus_path(self.paths.corpora_root,reference['corpusId'])) as corpus:
                 corpus.unpin(ident)
         self.database.release_analysis_input(ident)
         self.database.delete_analysis_config(ident)
@@ -359,7 +418,8 @@ class AnalysisSupervisor:
                 active.discard(ident)
         if len(active)>=8:
             raise ValueError('分析队列已满，请先完成或取消已有任务')
-        descriptor = dict(descriptor,dataRoot=str(self.paths.root),ownerToken=self.owner_token,
+        job = Job(descriptor['analysisId'])
+        descriptor = dict(descriptor,operationId=job.operation_id,dataRoot=str(self.paths.root),ownerToken=self.owner_token,
             appVersion=__version__,analysisFormat=ANALYSIS_FORMAT,
             execution=normalize_execution(self.database.get_setting(SETTING_KEY)))
         ident = descriptor['analysisId']
@@ -367,21 +427,46 @@ class AnalysisSupervisor:
         analysis_store.analysis_path(self.root,ident)
         if (self.root/(ident+'.request.json')).exists() or analysis_store.analysis_path(self.paths.analyses,ident).exists():
             raise ValueError('分析任务标识已存在')
-        atomic_json(self.root / (ident+'.request.json'),descriptor)
+        request_path = self.root / (ident+'.request.json')
         reference = descriptor.get('dataset')
-        if reference:
-            from ..corpus.store import Corpus,corpus_path
-            with Corpus(corpus_path(self.paths.root/'napcat',reference['corpusId'])) as corpus:
-                corpus.pin(ident,corpus.dataset(reference['datasetId']))
-        self.database.reserve_analysis_input(ident,descriptor.get('uploadId') or ident)
-        job = self.registry.create(ident)
-        job.persist = self.persist
-        self.persist(job)
-        _LOG.info('%s %s · 已排队', _OPERATIONS[descriptor['operation']], ident[-8:])
+        label = _OPERATIONS[descriptor['operation']]
         thread = threading.Thread(target=self.run,args=(descriptor,job),daemon=True,name='supervisor-'+ident)
-        self.threads = [old for old in self.threads if old.is_alive()]
-        self.threads.append(thread)
-        thread.start()
+        try:
+            if reference:
+                from ..corpus.store import Corpus,corpus_path
+                from ..providers import provider_id_of_corpus
+                with Corpus(corpus_path(self.paths.corpora_root,reference['corpusId'])) as corpus:
+                    descriptor['providerId'] = provider_id_of_corpus(corpus)
+                    atomic_json(request_path,descriptor)
+                    corpus.pin(ident,corpus.dataset(reference['datasetId']))
+            else:
+                atomic_json(request_path,descriptor)
+            self.database.reserve_analysis_input(ident,descriptor.get('uploadId') or ident)
+            self.registry.put(job)
+            job.persist = self.persist
+            self.persist(job)
+            _LOG.info('%s %s · 已排队', label, ident[-8:])
+            self.threads = [old for old in self.threads if old.is_alive()]
+            self.threads.append(thread)
+            thread.start()
+        except Exception:
+            self.registry.discard(ident)
+            try:
+                if request_path.is_file():
+                    self._release_failed(ident)
+                    (self.root / (ident+'.state.json')).unlink(missing_ok=True)
+                    request_path.unlink()
+            except Exception:
+                _LOG.exception('Cannot roll back analysis submission')
+                job.stage, job.done = 'error', True
+                job.message = '未能完成分析入队，退出后将重新清理'
+                descriptor.pop('ownerToken', None)
+                try:
+                    atomic_json(request_path, descriptor)
+                    self.persist(job)
+                except OSError:
+                    _LOG.exception('Cannot save interrupted submission state')
+            raise
         return job
 
     def run(self,descriptor,job):
@@ -391,6 +476,33 @@ class AnalysisSupervisor:
         label = _OPERATIONS[descriptor['operation']]
         last_logged = time.monotonic()
         last_stage = None
+        evidence_stage = 'start'
+        evidence_item = None
+        terminal = None
+        provider = descriptor.get('providerId') or descriptor.get('historySource')
+        if not provider and descriptor.get('historyTaskId'):
+            provider = 'napcat'
+
+        def failure(code, stage, error=None, *, recovery=None):
+            execution = normalize_execution(descriptor.get('execution'))
+            evidence = dict(execution, **error_evidence(error), itemId=evidence_item)
+            if terminal and terminal.get('kind') == 'error':
+                evidence.update(terminal.get('evidence', {}))
+            if process is not None:
+                evidence['exitCode'] = process.exitcode
+            if owner is not None:
+                try:
+                    usage = owner.usage() or {}
+                    evidence.update(peakJobCommitBytes=usage.get('peakCommitBytes'),
+                                    jobMemoryLimitBytes=usage.get('memoryLimitBytes'))
+                except OSError:
+                    pass
+            job.diagnostic = record(self.paths.root, code, 'analysis', stage, provider=provider,
+                recovery=recovery or ('archive_available' if descriptor.get('dataset') else 'retained'),
+                evidence=evidence, operation=job.operation_id)
+            job.stage = 'error'
+            job.error = job.message = job.diagnostic['message']
+
         def cancelled():
             return job.cancel_flag.is_set() or self.closing.is_set() or (self.root/(job.analysis_id+'.cancel')).exists()
         try:
@@ -408,14 +520,15 @@ class AnalysisSupervisor:
             events,cancel,gate = context.Queue(maxsize=32),context.Event(),context.Event()
             process = context.Process(target=_worker,args=(descriptor,events,cancel,gate),name='groupreport-analysis')
             process.start()
+            evidence_stage = 'limit'
             owner = WindowsJob(process, memory_bytes=memory_limit_bytes(descriptor.get('execution')))
             gate.set()
+            evidence_stage = 'bootstrap'
             job.stage,job.message = 'load','正在打开已保存的数据集'
             job.started_at = time.time()
             job.push('progress',job.snapshot())
             _LOG.info('%s %s · 开始', label, job.analysis_id[-8:])
             cancel_at = None
-            terminal = None
             while process.is_alive() or not events.empty():
                 if cancelled():
                     cancel.set()
@@ -429,8 +542,10 @@ class AnalysisSupervisor:
                 except queue.Empty:
                     continue
                 if value['kind'] == 'progress':
+                    evidence_stage = value.get('diagnosticStage', value['stage'])
+                    evidence_item = value.get('itemId')
                     job.stage,job.message,job.progress = value['stage'],value['message'],value['progress']
-                    job.progress_detail = value.get('detail',{})
+                    job.progress_detail = dict(value.get('detail', {}), diagnosticStage=evidence_stage, itemId=evidence_item)
                     job.push('progress',job.snapshot())
                     now = time.monotonic()
                     if now - last_logged >= (3 if job.stage != last_stage else 15):
@@ -438,23 +553,30 @@ class AnalysisSupervisor:
                                   round(job.progress * 100), job.message)
                         last_logged, last_stage = now, job.stage
                 else:
-                    terminal = value['kind']
+                    terminal = value
             process.join(timeout=1)
             target = analysis_store.analysis_path(self.paths.analyses,job.analysis_id)
             if target.is_file():
                 job.stage,job.message,job.progress = 'done','分析已完成',1.0
                 job.json_path,job.json_bytes = str(target),target.stat().st_size
                 job.result = dict(analysisId=job.analysis_id)
-            elif cancelled() or terminal == 'cancelled':
+            elif cancelled() or (terminal and terminal['kind'] == 'cancelled'):
                 raise InterruptedError()
             else:
-                raise RuntimeError('Computation did not publish a complete analysis')
+                if terminal and terminal['kind'] == 'error':
+                    code = 'memory_allocation' if terminal.get('memoryAllocation') else 'failed'
+                    failure('analysis.worker.' + code, terminal.get('stage', evidence_stage))
+                else:
+                    # Windows may supply an explicit allocation-failure NTSTATUS.
+                    exit_code = (process.exitcode or 0) & 0xffffffff
+                    code = 'memory_allocation' if exit_code in (0xc0000017, 0xc000012d) else 'exit_unconfirmed'
+                    failure('analysis.worker.' + code, evidence_stage)
         except InterruptedError:
             job.stage,job.message,job.cancelled = 'cancelled','已取消，已完成的源产物可复用',True
-        except BaseException:
+        except BaseException as error:
             logging.getLogger(__name__).exception('Analysis supervisor failed')
-            job.stage = 'error'
-            job.error = job.message = '分析未完成或超出工作内存预算，请检查本地日志后重试'
+            code = 'start_failed' if evidence_stage in ('start', 'limit') else 'failed'
+            failure('analysis.worker.' + code, evidence_stage, error)
         finally:
             tree_stopped = False
             try:
@@ -474,8 +596,7 @@ class AnalysisSupervisor:
                         atomic_json(request_path,dict(current,cleanupPending=True))
                 except OSError:
                     logging.getLogger(__name__).exception('Cannot persist retained analysis resources')
-                job.stage = 'error'
-                job.error = job.message = '分析进程未能完全退出，请关闭程序后重新打开；数据和任务引用已保留'
+                failure('analysis.worker.cleanup_pending', 'cleanup', recovery='cleanup_pending')
             if tree_stopped:
                 for resource in (process,owner,events):
                     if resource is not None:

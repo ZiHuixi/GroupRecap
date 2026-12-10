@@ -3,13 +3,14 @@ from __future__ import annotations
 
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import math
 from threading import Lock
 from time import monotonic
 
 from ..infra.log import get
+from ..infra.diagnostics import error_evidence, operation_id, record
 
 
 class ExportCancelled(Exception):
@@ -39,6 +40,8 @@ class ExportJob:
     started: float = 0
     observed: float = 0
     future: Future | None = None
+    operation_id: str = field(default_factory=operation_id)
+    diagnostic: dict | None = None
 
     @property
     def can_cancel(self):
@@ -55,11 +58,13 @@ class ExportJob:
                 "createdAt": self.created_at, "status": self.status, "stage": self.stage,
                 "progress": self.progress, "etaSeconds": eta, "queuePosition": position,
                 "error": self.error, "budget": self.budget, "result": self.result,
-                "cancelRequested": self.cancel_requested, "canCancel": self.can_cancel}
+                "cancelRequested": self.cancel_requested, "canCancel": self.can_cancel,
+                "operationId": self.operation_id, "diagnostic": self.diagnostic}
 
 
 class ExportJobs:
-    def __init__(self):
+    def __init__(self, diagnostic_root=None):
+        self.diagnostic_root = diagnostic_root
         self._lock = Lock()
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="report-export")
         self._active: dict[str, ExportJob] = {}
@@ -143,28 +148,40 @@ class ExportJobs:
                     job.observed = monotonic()
 
         try:
-            record = run(advance)
+            result = run(advance)
         except ExportCancelled:
             with self._lock:
                 self._finish(job, "cancelled")
             raise
         except ExportFailure as error:
+            self._record_failure(job, error)
             with self._lock:
                 job.budget = error.budget
                 self._finish(job, "failed", str(error))
             get("exports").warning("报告导出 %s · 未完成 · %s", job.id[-8:], error)
             raise
-        except Exception:
+        except Exception as error:
+            self._record_failure(job, error)
             with self._lock:
                 self._finish(job, "failed", "导出失败，请查看本地日志后重试。")
             get("exports").exception("报告导出 %s · 失败", job.id[-8:])
             raise
         with self._lock:
             job.progress = 100
-            job.budget = record.get("site")
-            job.result = {key: record[key] for key in ("name", "path", "bytes")}
+            job.budget = result.get("site")
+            job.result = {key: result[key] for key in ("name", "path", "bytes")}
             self._finish(job, "done")
-        return record
+        return result
+
+    def _record_failure(self, job, error):
+        stage = {'assets': 'prepare', 'package': 'deliver', 'saving': 'save'}.get(job.stage, job.stage)
+        budget = isinstance(error, ExportFailure) and error.budget is not None
+        diagnostic = record(self.diagnostic_root, 'export.budget.exceeded' if budget else 'export.write.failed',
+                            'export', stage, operation=job.operation_id, recovery='not_published',
+                            evidence=dict(error_evidence(error), httpStatus=getattr(error, 'status', None)))
+        job.diagnostic = diagnostic
+        if isinstance(error, ExportFailure):
+            error.diagnostic = diagnostic
 
     def close(self):
         with self._lock:

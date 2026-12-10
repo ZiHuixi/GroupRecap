@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DiagnosticCard from './DiagnosticCard.vue'
 import { computed, ref } from 'vue'
 import { revealExport, type ExportJob } from '../api/export'
 import { bytes, duration } from '../lib/format'
@@ -40,6 +41,7 @@ async function reveal(path: string) {
       {{ job.etaSeconds === null ? '正在估算剩余时间…' : `预计还需 ${duration(job.etaSeconds)}` }}
     </small>
     <p v-if="job.error" class="desk-alert failure-detail" role="alert">{{ job.error }}</p>
+    <DiagnosticCard v-if="job.diagnostic" :diagnostic="job.diagnostic" />
     <div v-if="job.result" class="job-result">
       <div class="result-file">
         <strong>{{ job.result.name }}</strong>

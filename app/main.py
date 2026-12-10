@@ -80,7 +80,12 @@ def main(argv=None) -> int:
         return 0
 
     if sys.platform == 'win32' and paths.is_frozen():
-        return _run_desktop(args)
+        try:
+            return _run_desktop(args)
+        except Exception as error:
+            from .infra.desktop_diagnostics import startup_failed
+            return startup_failed(args.data_dir or None, 'bootstrap', error=error,
+                                  dialog=not args.no_browser and not args.desktop_update_trial)
     if args.apply_desktop_update or args.desktop_update_trial:
         return 1
     if args.data_dir:
@@ -113,7 +118,8 @@ def _run_desktop(args):
             home, folder = update_install.verify_trial(program, args.desktop_update_trial)
         except (ValueError, OSError, KeyError) as error:
             update_install.log_failure(home, error)
-            return 1
+            from .infra.desktop_diagnostics import startup_failed
+            return startup_failed(args.data_dir or None, 'validate', error=error)
         trial = (threading.Event(), lambda: update_install.confirm_trial(home, folder))
     elif (home / STATE_DIR).exists():
         gate = Lease(home / STATE_DIR / 'apply.lock')

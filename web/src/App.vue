@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { shutdownApp } from './api/settings'
 import { hasUpdates, loadUpdateStatus, updateStatus } from './lib/updates'
 import WorkspaceIcon from './components/WorkspaceIcon.vue'
+import DiagnosticCard from './components/DiagnosticCard.vue'
+import { latestDiagnostic } from './lib/diagnostics'
 import groupRecapRailLogo from './assets/grouprecap-rail.svg?url'
 
 const route = useRoute()
@@ -87,6 +89,17 @@ async function quit() {
       <RouterView v-else v-slot="{ Component, route: current }">
         <component :is="Component" :key="current.path" />
       </RouterView>
+      <aside v-if="latestDiagnostic && route.query.section !== 'diagnostics'" class="app-diagnostic">
+        <DiagnosticCard :diagnostic="latestDiagnostic">
+          <RouterLink class="btn btn-sm" :to="{ name: 'settings', query: { section: 'diagnostics', diagnostic: latestDiagnostic.id } }">诊断与反馈</RouterLink>
+          <button class="btn btn-sm btn-ghost" type="button" @click="latestDiagnostic = undefined">关闭</button>
+        </DiagnosticCard>
+      </aside>
     </main>
   </div>
 </template>
+
+<style scoped>
+.app-diagnostic { position: fixed; right: 16px; bottom: 16px; z-index: 30; width: min(420px, calc(100vw - 80px)); }
+.app-diagnostic > section { background: var(--panel); box-shadow: 0 4px 18px #0003; }
+</style>

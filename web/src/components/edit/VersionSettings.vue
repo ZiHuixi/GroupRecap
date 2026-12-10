@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DiagnosticCard from '../DiagnosticCard.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { downloadDesktopUpdate, fetchDesktopUpdate, fetchVersionInfo, installDesktopUpdate, type DesktopUpdate, type VersionInfo } from '../../api/settings'
 import { checkUpdates, updateStatus } from '../../lib/updates'
@@ -96,6 +97,8 @@ async function check() {
       </div>
       <p v-else-if="lastChecked && !result?.checking && !checking && !result?.error" class="muted" role="status">{{ result?.latest ? '当前已是最新版本' : '暂未找到可用的发布版本' }}</p>
       <p v-if="installer?.outcome" class="desk-alert" role="status">{{ installer.outcome }}</p>
+      <DiagnosticCard v-if="installer?.outcomeDiagnostic" :diagnostic="installer.outcomeDiagnostic" />
+      <DiagnosticCard v-if="installer?.diagnostic" :diagnostic="installer.diagnostic" />
     </section>
     <section v-if="info" class="desk-section" aria-labelledby="template-versions-heading">
       <h2 id="template-versions-heading">已安装模板</h2>

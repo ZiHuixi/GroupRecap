@@ -195,34 +195,41 @@ def run(
     import uvicorn
 
     from .server import create_app
+    from .infra.desktop_diagnostics import startup_failed
 
     #: 用 get() 而不是 init()：main.py 可能已经用 --data-dir 初始化过了
     data_paths = paths_module.get()
-    data_paths.ensure()
-    from .infra.process_temp import configure_temp_directory
-    configure_temp_directory(data_paths.root,'server')
-    logger = log_module.setup(data_paths.logs)
-    bind_port = port or _free_port()
+    desktop_dialog = open_browser and paths_module.is_frozen() and not update_trial
+    try:
+        data_paths.ensure()
+        from .infra.process_temp import configure_temp_directory
+        configure_temp_directory(data_paths.root,'server')
+        logger = log_module.setup(data_paths.logs)
+        bind_port = port or _free_port()
+    except (OSError, ValueError) as error:
+        return startup_failed(data_paths.root, 'prepare', error=error, dialog=desktop_dialog)
     url = "http://%s:%d" % (host, bind_port)
     _start_warm_up(logger)
     trial_event, confirm_update = update_trial or (None, None)
-    app = create_app(auto_check_updates=True, update_home=update_home, restart_args=restart_args,
-                     trial_event=trial_event)
-    config = uvicorn.Config(app, host=host, port=bind_port, log_level="warning", access_log=False)
-    server = uvicorn.Server(config)
-
-    thread = threading.Thread(target=_run_server, args=(server,), name="uvicorn", daemon=True)
-    thread.start()
-    if not _wait_ready(url + "/api/health"):
-        logger.error("服务没能在 20 秒内起来，端口 %d", bind_port)
-        return 1
-    if not server.started or not thread.is_alive():
-        return 1
+    try:
+        app = create_app(auto_check_updates=True, update_home=update_home, restart_args=restart_args,
+                         trial_event=trial_event)
+        config = uvicorn.Config(app, host=host, port=bind_port, log_level="warning", access_log=False)
+        server = uvicorn.Server(config)
+        thread = threading.Thread(target=_run_server, args=(server,), name="uvicorn", daemon=True)
+        thread.start()
+    except Exception as error:
+        logger.exception('Server initialization failed')
+        return startup_failed(data_paths.root, 'bootstrap', error=error, dialog=desktop_dialog)
+    if not _wait_ready(url + "/api/health") or not server.started or not thread.is_alive():
+        server.should_exit = True
+        thread.join(timeout=5)
+        return startup_failed(data_paths.root, 'ready', dialog=desktop_dialog)
     if confirm_update:
         if not confirm_update():
             server.should_exit = True
             thread.join(timeout=5.0)
-            return 1
+            return startup_failed(data_paths.root, 'ready')
         trial_event.set()
     logger.debug("服务已就绪：%s", url)
 
@@ -242,6 +249,11 @@ def run(
     finally:
         server.should_exit = True
         thread.join(timeout=5.0)
+        if thread.is_alive():
+            from .infra.desktop_diagnostics import save_failure, show
+            value, path = save_failure(data_paths.root, 'desktop.cleanup.failed', 'desktop', 'cleanup',
+                                       recovery='cleanup_pending')
+            show(value, path)
         # 告诉关窗回调「可以返回了」—— 它一直在 wait_done 上等着。
         lifecycle.mark_done()
     return 0

@@ -5,11 +5,14 @@ import type { ActiveAnalysis } from '../api/analysis'
 import type { ProgressEvent } from '../api/progress'
 import { duration } from '../lib/format'
 import WorkspaceIcon from './WorkspaceIcon.vue'
+import DiagnosticCard from './DiagnosticCard.vue'
+import { type Diagnostic } from '../lib/diagnostics'
 
 const props = defineProps<{ job: ActiveAnalysis }>()
 const emit = defineEmits<{ finished: [id: string]; dismiss: []; returnSource: [] }>()
 const progress = ref<ProgressEvent>(props.job)
 const disconnected = ref('')
+const connectionIssue = ref<Diagnostic>()
 const actionError = ref('')
 const cancels = ref(false)
 const cancelRequested = ref(false)
@@ -29,7 +32,7 @@ const state = computed(() => {
 const terminal = computed(() => !!progress.value.done || state.value === 'error' || state.value === 'cancelled')
 const title = computed(() => props.job.source === 'reanalyze' ? '重新分析' : '新报告分析')
 const isCancelling = computed(() => !terminal.value && (cancels.value || cancelRequested.value || progress.value.cancelling))
-const phase = computed(() => disconnected.value ? '未能读取进度' : isCancelling.value ? '正在取消…' : states[state.value] || '正在连接分析任务…')
+const phase = computed(() => disconnected.value || connectionIssue.value ? '未能读取进度' : isCancelling.value ? '正在取消…' : states[state.value] || '正在连接分析任务…')
 const detail = computed(() => progress.value.error || progress.value.message)
 const count = computed(() => {
   const { completedUnits, totalUnits } = progress.value
@@ -55,6 +58,7 @@ const remaining = computed(() => {
 const source = computed(() => {
   if (props.job.source === 'history') return { name: 'history', query: { task: props.job.task } }
   if (props.job.source === 'wechat') return { name: 'wechat' }
+  if (props.job.source === 'archive') return { name: 'history' }
   if (props.job.parent) return { name: 'editor', params: { id: props.job.parent } }
   return null
 })
@@ -62,6 +66,8 @@ const next = computed(() => ({ name: props.job.source === 'reanalyze' ? 'editor'
 
 function update(event: ProgressEvent) {
   if (terminal.value) return
+  connectionIssue.value = event.connectionIssue
+  if (event.connectionIssue) return
   if (event.cancelling) cancelRequested.value = true
   if (event.revision != null && progress.value.revision != null && event.revision < progress.value.revision) return
   progress.value = event
@@ -75,6 +81,7 @@ function update(event: ProgressEvent) {
 function connect() {
   stop?.()
   disconnected.value = ''
+  connectionIssue.value = undefined
   actionError.value = ''
   stop = streamAnalysisProgress(props.job.analysisId, update, error => {
     disconnected.value = error.message
@@ -115,7 +122,7 @@ onBeforeUnmount(() => {
           <li v-for="step in progress.activeSteps" :key="step">{{ step }}</li>
         </ul>
       </div>
-      <template v-if="!terminal && !disconnected && state && state !== 'queued'">
+      <template v-if="!terminal && !disconnected && !connectionIssue && state && state !== 'queued'">
         <progress :value="overall" :max="1" aria-label="分析总体进度" />
         <dl class="task-metrics">
           <div><dt>总体进度</dt><dd>{{ Math.floor(overall * 100) }}%</dd></div>
@@ -125,6 +132,7 @@ onBeforeUnmount(() => {
         </dl>
       </template>
       <p v-if="progress.error || disconnected || actionError" class="desk-alert" role="alert">{{ progress.error || disconnected || actionError }}</p>
+      <DiagnosticCard v-if="progress.diagnostic || connectionIssue" :diagnostic="(progress.diagnostic || connectionIssue)!" />
       <div class="desk-actions task-actions">
         <RouterLink v-if="terminal && state === 'done'" class="btn btn-primary btn-sm" :to="next">{{ job.source === 'reanalyze' ? '打开报告' : '开始文字审核' }}</RouterLink>
         <RouterLink v-else-if="(terminal || disconnected) && source" class="btn btn-sm" :to="source" @click="$emit('returnSource')">返回数据来源</RouterLink>

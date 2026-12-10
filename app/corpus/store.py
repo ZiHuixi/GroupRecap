@@ -168,7 +168,7 @@ class Corpus:
         self.db.executemany('''INSERT OR IGNORE INTO projection_pending SELECT mid
             FROM projection_dependencies WHERE kind=? AND key=?''', changed)
 
-    def ingest(self, raws, *, checkpoint=None, forward_failures=-1, count_inserted=False):
+    def ingest(self, raws, *, checkpoint=None, forward_failures=-1, count_inserted=False, accepted_probe=None):
         """Insert one bounded page and optional (task_id,segment_id,cursor).
 
         A conflicting source ID or any failure rolls back blocks, facts and cursor.
@@ -266,6 +266,12 @@ class Corpus:
                     (cursor,segment,task))
                 if result.rowcount != 1:
                     raise ValueError('采集断点不属于当前任务')
+            if accepted_probe is not None:
+                task, primary, shared = accepted_probe
+                additions = [(task, left, right) for left, right in shared]
+                self.db.executemany('INSERT OR IGNORE INTO capture_probes VALUES(?,?,?)',
+                                    [(task, *primary), *additions])
+                self.db.executemany('INSERT OR IGNORE INTO capture_shared_probes VALUES(?,?,?)', additions)
         return inserted if count_inserted else count
 
     def raw(self, raw_id):

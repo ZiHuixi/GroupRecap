@@ -5,6 +5,7 @@ from typing import Any, Mapping, Sequence
 
 from . import capabilities as cap
 from .spec import (
+    ArchiveListing,
     AvatarPolicy,
     IdentityPolicy,
     MediaChannel,
@@ -37,25 +38,30 @@ def _publish_wechat_avatars(request: Any, export: Any, snapshot: dict, policy: A
         snapshot["group"]["avatarRef"] = asset_store.publish(request.app.state.paths.assets, upload_id, group_data)
 
 
-def _list_wechat_archives(request: Any) -> list[dict[str, Any]]:
+def _list_wechat_archives(request: Any) -> ArchiveListing:
     from ..api.wechat import list_archives
 
-    items = list_archives(request).get("archives", [])
-    result: list[dict[str, Any]] = []
-    for item in items:
-        dataset = item.get("dataset")
-        if not dataset:
-            continue
-        result.append({
-            "provider": "wechat",
-            "providerName": "微信",
-            "groupName": item.get("groupName") or "",
-            "dataset": dataset,
-            "archived": int(item.get("archived") or 0),
-            "analyzed": int(item.get("analyzed") or 0),
-            "wechatVersion": item.get("wechatVersion") or "",
-        })
-    return result
+    listing = list_archives(request)
+    return ArchiveListing([_archive_entry(item) for item in listing['archives'] if item.get('dataset')],
+                          tuple(listing['diagnostics']))
+
+
+def _find_wechat_archive(corpus: Any, dataset_id: str) -> dict[str, Any] | None:
+    from ..api.wechat import _publications
+
+    return next((_archive_entry(item) for item in _publications(corpus, dataset_id) if item.get('dataset')), None)
+
+
+def _archive_entry(item: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "provider": "wechat",
+        "providerName": "微信",
+        "groupName": item.get("groupName") or "",
+        "dataset": item["dataset"],
+        "archived": int(item.get("archived") or 0),
+        "analyzed": int(item.get("analyzed") or 0),
+        "wechatVersion": item.get("wechatVersion") or "",
+    }
 
 
 class WeChatMediaAdapter:
@@ -125,4 +131,5 @@ WECHAT_PROVIDER = ProviderSpec(
     parser_factory=_wechat_parser,
     media=WeChatMediaAdapter(),
     list_archives=_list_wechat_archives,
+    find_archive=_find_wechat_archive,
 )

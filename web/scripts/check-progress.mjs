@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import ts from 'typescript'
-const source=readFileSync(new URL('../src/api/progress.ts',import.meta.url),'utf8').replace("import { API_BASE } from './http'","const API_BASE='/api'")
-const {outputText}=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}})
-const {streamProgress}=await import('data:text/javascript;base64,'+Buffer.from(outputText).toString('base64'))
+const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
+const compile = source => 'data:text/javascript;base64,' + Buffer.from(ts.transpileModule(source, {
+  compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext},
+}).outputText).toString('base64')
+const diagnostics = compile(read('../src/lib/diagnostics.ts').replace("from 'vue'",'from '+JSON.stringify(import.meta.resolve('vue'))))
+const source = read('../src/api/progress.ts').replace("import { API_BASE } from './http'","const API_BASE='/api'")
+  .replace("from '../lib/diagnostics'",'from '+JSON.stringify(diagnostics))
+const {streamProgress}=await import(compile(source))
 let interval,cleared=false,streamClosed=false
 const listeners = new Map()
 globalThis.window={setInterval(fn){interval=fn;return 1},clearInterval(){cleared=true}}
@@ -27,4 +32,13 @@ const count=events.length
 interval();stop()
 await new Promise(resolve=>setTimeout(resolve,0))
 assert.equal(events.length,count)
+state={stage:'measure',revision:1,done:false}
+const stopped = streamProgress('failed-analysis', event => events.push(event), e => { throw e })
+await new Promise(resolve => setTimeout(resolve, 0))
+const id = 'ab'.repeat(16)
+listeners.get('error')({data:JSON.stringify({error:'分析进程提前退出',revision:2,
+  diagnostic:{id,code:'analysis.worker.exit_unconfirmed',stage:'measure',evidence:{raw:'秘密消息'}}})})
+assert.equal(events.at(-1).diagnostic.id,id)
+assert.deepEqual(events.at(-1).diagnostic.evidence,{})
+stopped()
 console.log('Progress checks passed: stale SSE does not overwrite status and polling finds a saved result')
