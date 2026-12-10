@@ -480,8 +480,8 @@
     }
 
     function expressionFeature(target, choices, type, total, collection = '') {
-      const builtin = Boolean(collection) || type !== 'Unicode Emoji';
-      const assetCollection = collection || (builtin ? 'qq-faces' : '');
+      const builtin = Boolean(collection);
+      const assetCollection = collection || '';
       const { stage, mount, label, reading, meta } = galleryStage(builtin ? 'shush' : 'laugh');
       const track = el('span', 'personal-glyph-usage-track');
       const fill = el('i');
@@ -512,7 +512,7 @@
         add(mount, glyphView(item));
         label.textContent = choices.length > 1 ? type + ' #' + String(index + 1).padStart(2, '0') : '常用 ' + type;
         reading.textContent = stories.fmt(item.count) + ' 次';
-        meta.textContent = qq ? String(item.label).replace(/^\//, '') : Number.isFinite(total) ? '本期共用 ' + stories.fmt(total) + ' 次' : '';
+        meta.textContent = builtin ? String(item.label).replace(/^\//, '') : Number.isFinite(total) ? '本期共用 ' + stories.fmt(total) + ' 次' : '';
         tiles.forEach((tile, i) => tile.setAttribute('aria-pressed', String(index === i)));
         if (total > 0 && item.count <= total) {
           const fraction = (item.count / total * 100).toFixed(1) + '%';
@@ -791,10 +791,12 @@
       case 'gallery': {
         const counts = el('dl', 'personal-expression-counts');
         const usable = record => record && (!record.state || record.state === 'ok');
+        const faceLabel = data.faceLabel || '自带表情';
+        const faceCollection = data.faceCollection || 'qq-faces';
         const families = [
           ['pictures', 'count', '表情包', 'camera-with-flash'],
           ['emoji', 'emojiCount', 'Emoji', 'laugh'],
-          ['face', 'faceCount', 'QQ 表情', 'shush']
+          ['face', 'faceCount', faceLabel, 'shush']
         ].map(([key, countKey, label, art]) => {
           const record = row(key);
           const usage = row(countKey);
@@ -830,7 +832,7 @@
 
         if (!types.length) {
           let message = '这段时间暂无可展示的表情使用数据。';
-          if (families.every(family => family.total === 0)) message = '这段时间没有使用表情包、Emoji 或 QQ 表情。';
+          if (families.every(family => family.total === 0)) message = '这段时间没有使用表情包、Emoji 或' + faceLabel + '。';
           else if (families.some(family => family.insufficient)) message = '样本不足，暂时无法展示常用表情。';
           else if (families.some(family => family.total > 0)) message = '已统计使用次数，暂无可展示的单款表情。';
           noPersonalData(message, 'popcorn');
@@ -853,7 +855,7 @@
               target => {
                 counts.dataset.activeFamily = key;
                 if (key === 'pictures') pictures(target, record, prints);
-                else expressionFeature(target, choices, label, total);
+                else expressionFeature(target, choices, label, total, key === 'face' ? faceCollection : '');
               }
             ]));
             content.prepend(gallery);

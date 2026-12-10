@@ -1113,8 +1113,8 @@
 
   function faces(box, p, input, data, kind, source, context) {
     const facePayload = input.faces || (source === 'face.top::main' ? p : null);
-    const faceTitle = facePayload?.facts?.faceLabel || '自带表情';
-    const faceCollection = facePayload?.facts?.collection || 'qq-faces';
+    const faceTitle = facePayload?.faceLabel || facePayload?.facts?.faceLabel || '自带表情';
+    const faceCollection = facePayload?.collection || facePayload?.facts?.collection || 'qq-faces';
     const panels = [
       [faceTitle, facePayload, 'face.top::personal', faceCollection],
       ['Unicode Emoji', input.emoji || (source === 'emoji.top::main' ? p : null), 'emoji.top::personal', '']

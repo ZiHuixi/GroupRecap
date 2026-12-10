@@ -438,8 +438,8 @@
     else if(kind==='faces'){
       var faceSource=input.faces||(instance.source==='face.top::main'?p:null);
       var faceFacts=(faceSource&&faceSource.facts)||{};
-      var faceTitle=faceFacts.faceLabel||'自带表情';
-      var faceCollection=faceFacts.collection||'qq-faces';
+      var faceTitle=(faceSource&&faceSource.faceLabel)||faceFacts.faceLabel||'自带表情';
+      var faceCollection=(faceSource&&faceSource.collection)||faceFacts.collection||'qq-faces';
       var groups=[
         {enabled:opt.showFaces!==false&&rows(faceSource).length>0,title:faceTitle,source:faceSource,size:count(opt.faceCount,1,3),collection:faceCollection},
         {enabled:opt.showEmoji!==false,title:'Emoji',source:input.emoji||(instance.source==='emoji.top::main'?p:null),size:count(opt.emojiCount,1,5),collection:''}

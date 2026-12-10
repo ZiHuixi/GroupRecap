@@ -14445,7 +14445,7 @@
       "sharedAssets": [
         {
           "collection": "qq-faces",
-          "collectionFrom": "facts.collection",
+          "collectionFrom": "collection",
           "idField": "faceId",
           "source": "face.top::main",
           "limit": 30,
@@ -14511,7 +14511,7 @@
       "sharedAssets": [
         {
           "collection": "qq-faces",
-          "collectionFrom": "facts.collection",
+          "collectionFrom": "collection",
           "idField": "faceId",
           "source": "face.top::main",
           "limit": 30,
@@ -14591,7 +14591,7 @@
       "sharedAssets": [
         {
           "collection": "qq-faces",
-          "collectionFrom": "facts.collection",
+          "collectionFrom": "collection",
           "idField": "faceId",
           "source": "face.top::main",
           "limit": 30,
@@ -37624,7 +37624,7 @@
       "sharedAssets": [
         {
           "collection": "qq-faces",
-          "collectionFrom": "facts.collection",
+          "collectionFrom": "collection",
           "idField": "faceId",
           "source": "face.top::main",
           "input": "faces",
@@ -37664,7 +37664,7 @@
         },
         "showFaces": {
           "type": "bool",
-          "label": "显示 QQ 表情",
+          "label": "显示自带表情",
           "default": true
         },
         "showEmoji": {
@@ -37684,7 +37684,7 @@
         },
         "faceCount": {
           "type": "number",
-          "label": "QQ 表情显示数量",
+          "label": "自带表情显示数量",
           "default": 3,
           "min": 1,
           "max": 3,
