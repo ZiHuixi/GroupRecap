@@ -11,7 +11,7 @@ output directory is rebuilt from scratch on each connection.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from hashlib import md5
+from hashlib import md5, sha256
 import json
 from pathlib import Path
 import re
@@ -22,13 +22,22 @@ from contextlib import closing
 from . import cipher, discovery, keystore as keystore_module
 from .cipher import DecryptError, decrypt_database, is_encrypted, readable
 from .keys import KeyRecoverer, KeyRecoveryError
-from .source import FORMAT, SnapshotError
+from .source import FORMAT, MAX_TIME, SnapshotError
+from ..media.images import MAX_SOURCE_BYTES
+from ..media.local import read_image
 
 TZ = timezone.utc
 SHARD_ID = re.compile(r'message_(\d+)\.db\Z')
 MAX_GROUPS = 1000
 NICKNAME_FIELDS = ('groupNickname', 'wechatNickname')
 NAME_SOURCES = {'groupNickname': '群成员资料', 'wechatNickname': '联系人昵称字段'}
+HEAD_IMAGE_DB = 'head_image/head_image.db'
+AVATAR_SOURCE = '微信头像缓存'
+#: Avatars are only ever read for the people who actually spoke in the window, and
+#: a room cannot hold more members than this.
+MAX_AVATARS = 1000
+#: SQLite refuses very long IN lists; keep each query well inside its variable limit.
+AVATAR_BATCH = 400
 
 
 class ConnectError(SnapshotError):
@@ -268,14 +277,32 @@ def _placeholder(target):
     cipher.finalize(target)
 
 
-def _scope(source, target, table):
+def _window(start, end):
+    """The row filter `source.records` applies, so a scoped copy reads identically.
+
+    Rows whose timestamp is missing or unusable are always kept: the archive calls
+    them unplaced, and dropping them here would silently shrink the receipt.
+    """
+    if start is None or end is None:
+        return '', []
+    return (''' WHERE (typeof(create_time)='integer' AND create_time BETWEEN ? AND ?)
+                OR typeof(create_time)<>'integer' OR create_time NOT BETWEEN 1 AND ?''',
+            [start, end, MAX_TIME])
+
+
+def _scope(source, target, table, start=None, end=None):
     """Copy only one group's rows out of a decrypted shard.
 
     The whitelist is deliberate: the group's own message table plus the sender rows
     it references. Every other table and every other group's messages are dropped,
-    so analysing one group never leaves the rest of the account on disk.
+    so analysing one group never leaves the rest of the account on disk. When a
+    window is given, rows outside it are dropped as well, so the plaintext copy
+    never exceeds what the report asked for.
+
+    Returns the number of rows written and the usernames that sent them.
     """
     target.parent.mkdir(parents=True, exist_ok=True)
+    where, params = _window(start, end)
     db = sqlite3.connect(target)
     try:
         db.execute('PRAGMA page_size=4096')
@@ -290,22 +317,77 @@ def _scope(source, target, table):
                        if row['hidden'] in (0, 1)]
             quoted = ','.join(f'"{name}"' for name in columns)
             marks = ','.join('?' * (len(columns) + 1))
-            rows = src.execute(f'SELECT rowid, {quoted} FROM "{table}"').fetchall()
+            rows = src.execute(f'SELECT rowid, {quoted} FROM "{table}"{where}', params).fetchall()
             # Keep the source rowid: it backs the fallback message id, so changing it
             # would break deduplication across runs.
             db.executemany(f'INSERT INTO "{table}"(rowid,{quoted}) VALUES({marks})',
                            [tuple(row) for row in rows])
-            senders = {row[0] for row in src.execute(f'SELECT DISTINCT real_sender_id FROM "{table}"')}
+            senders = {row[0] for row in src.execute(
+                f'SELECT DISTINCT real_sender_id FROM "{table}"{where}', params)}
+            names = set()
             for rowid, username, session in src.execute('SELECT rowid, user_name, is_session FROM Name2Id'):
                 if rowid in senders:
                     db.execute('INSERT INTO Name2Id(rowid,user_name,is_session) VALUES(?,?,?)',
                                (rowid, username, session))
+                    if isinstance(username, str) and username and not username.endswith('@chatroom'):
+                        names.add(username)
             db.commit()
             written = len(rows)
     finally:
         db.close()
     cipher.finalize(target)
-    return written
+    return written, names
+
+
+def _head_images(account, target, keys, members, *, stopped, progress):
+    """Write the cached head image of each wanted member next to the manifest.
+
+    WeChat keeps avatars in their own encrypted database. A missing database, a
+    missing key or an unexpected schema only costs the report its avatars, so every
+    failure except cancellation degrades to no avatars at all.
+    """
+    source = Path(account) / discovery.DB_STORAGE / HEAD_IMAGE_DB
+    wanted = sorted(members)[:MAX_AVATARS]
+    if not wanted or not source.is_file():
+        return {}
+    folder = target / 'avatars'
+    whole = target / 'scratch' / 'head.db'
+    whole.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        progress('正在读取群成员头像')
+        try:
+            _decrypt(source, whole, keys, stopped=stopped)
+            with _open(whole) as db:
+                columns = {row['name'].lower() for row in db.execute('PRAGMA table_info("head_image")')}
+                if not {'username', 'image_buffer'} <= columns:
+                    return {}
+                found = {}
+                for offset in range(0, len(wanted), AVATAR_BATCH):
+                    if stopped():
+                        raise InterruptedError
+                    batch = wanted[offset:offset + AVATAR_BATCH]
+                    marks = ','.join('?' * len(batch))
+                    for username, blob in db.execute(
+                            f'SELECT username, image_buffer FROM head_image WHERE username IN ({marks})', batch):
+                        if not isinstance(blob, bytes) or not 0 < len(blob) <= MAX_SOURCE_BYTES:
+                            continue
+                        digest = sha256(blob).hexdigest()
+                        path = folder / (digest + '.img')
+                        try:
+                            if not path.exists():
+                                folder.mkdir(parents=True, exist_ok=True)
+                                path.write_bytes(blob)
+                            read_image(path)
+                        except (OSError, ValueError):
+                            path.unlink(missing_ok=True)
+                            continue
+                        found[username] = digest
+                return found
+        except (ConnectError, sqlite3.Error, OSError):
+            return {}
+    finally:
+        whole.unlink(missing_ok=True)
+
 
 
 def _has_table(path, table):
@@ -317,12 +399,17 @@ def _has_table(path, table):
         return False
 
 
-def prepare(selection, group_id, workspace, *, stopped=lambda: False, progress=lambda _message: None):
+def prepare(selection, group_id, workspace, *, start=None, end=None,
+            stopped=lambda: False, progress=lambda _message: None):
     """Decrypt and narrow the shards down to one group, then return a manifest path.
 
     `selection` is the state `connect` returned. Only shards that actually hold the
     group's table are decrypted; the rest become empty placeholders so the archive
     can still report how many shards lack the group.
+
+    `start` and `end` bound the copy to the range the report will analyse. The
+    manifest records that window, so a later read outside it is refused instead of
+    quietly returning a partial range.
     """
     account = Path(selection['account'])
     keys = {salt: bytes.fromhex(value) for salt, value in selection['keys'].items()}
@@ -335,6 +422,7 @@ def prepare(selection, group_id, workspace, *, stopped=lambda: False, progress=l
     try:
         shards = []
         decrypted = 0
+        speakers = set()
         for path in discovery.message_shards(account):
             if stopped():
                 raise InterruptedError
@@ -351,7 +439,8 @@ def prepare(selection, group_id, workspace, *, stopped=lambda: False, progress=l
             _decrypt(path, whole, keys, stopped=stopped)
             if _has_table(whole, table):
                 progress(f'正在提取 {path.name} 中本群的消息')
-                _scope(whole, output, table)
+                _, names = _scope(whole, output, table, start, end)
+                speakers.update(names)
                 decrypted += 1
             else:
                 _placeholder(output)
@@ -359,21 +448,30 @@ def prepare(selection, group_id, workspace, *, stopped=lambda: False, progress=l
             shards.append({'id': shard_id, 'path': output.name})
         if not shards:
             raise ConnectError('该账号下没有找到消息数据库')
+        avatars = _head_images(account, target, keys, speakers, stopped=stopped, progress=progress)
         shutil.rmtree(scratch, ignore_errors=True)
+        group = next((item for item in selection['groups'] if item['id'] == group_id), None)
+        if group is None:
+            raise ConnectError('所选群聊不在当前微信会话中')
+        group = dict(group)
+        if avatars:
+            group['avatars'] = {member: {'source': AVATAR_SOURCE, 'path': f'avatars/{digest}.img'}
+                                for member, digest in avatars.items()}
         manifest = {
             'format': FORMAT,
             'archiveKey': selection['archiveKey'],
             'wechatVersion': selection['wechatVersion'],
             'observedAt': selection['observedAt'],
-            'groups': [group for group in selection['groups'] if group['id'] == group_id],
+            'groups': [group],
             'shards': shards,
         }
-        if not manifest['groups']:
-            raise ConnectError('所选群聊不在当前微信会话中')
+        if start is not None and end is not None:
+            manifest['scope'] = {'start': start, 'end': end}
+
         path = target / 'manifest.json'
         path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
-        return dict(manifest=str(path), decryptedShards=decrypted,
-                    plaintextBytes=sum(item.stat().st_size for item in target.glob('*.db')))
+        return dict(manifest=str(path), decryptedShards=decrypted, avatars=len(avatars),
+                    plaintextBytes=sum(item.stat().st_size for item in target.rglob('*') if item.is_file()))
     except BaseException:
         shutil.rmtree(target, ignore_errors=True)
         raise

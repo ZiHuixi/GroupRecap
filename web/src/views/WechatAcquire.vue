@@ -7,6 +7,7 @@ import { analyzeWechat, archiveWechat, cancelWechat, cancelWechatConnect, clearW
 import type { WechatAccount, WechatArchive, WechatConnected, WechatConnectJob, WechatJob, WechatPreview,
   WechatPrepared, WechatSource } from '../api/wechat'
 import AnalysisPrivacy from '../components/AnalysisPrivacy.vue'
+import WechatRangeFields from '../components/WechatRangeFields.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { historyDate } from '../api/napcat'
 import { progressRoute } from '../lib/report-workflow'
@@ -108,6 +109,7 @@ async function poll() {
 }
 const inspect = () => run('inspect', async () => {
   source.value = await inspectWechat(manifest.value)
+  prepared.value = undefined
   group.value = source.value.groups.length === 1 ? source.value.groups[0].id : ''
 })
 async function refreshPlaintext() {
@@ -126,8 +128,9 @@ async function pollConnect() {
         connected.value = result as WechatConnected
         group.value = result.groups.length === 1 ? result.groups[0].id : ''
       } else if (stage.value === 'prepare' && result && 'manifest' in result) {
-        const prepared = result as WechatPrepared
-        manifest.value = prepared.manifest
+        const info = result as WechatPrepared
+        manifest.value = info.manifest
+        prepared.value = info
         await run('inspect', async () => {
           source.value = await inspectWechat(manifest.value)
         })
@@ -147,18 +150,21 @@ const connect = () => run('connect', async () => {
   connected.value = undefined
   source.value = undefined
   coverage.value = undefined
+  prepared.value = undefined
   connectJob.value = undefined
   connectJobId.value = (await connectWechat(folder.value.trim() || undefined)).jobId
   sessionStorage.setItem(connectPendingKey, connectJobId.value)
   void pollConnect()
 })
+const prepared = ref<WechatPrepared>()
 const prepare = () => run('prepare', async () => {
-  if (!connected.value || !group.value) return
+  if (!connected.value || !group.value || !start.value || !end.value || start.value > end.value) return
   stage.value = 'prepare'
   source.value = undefined
   coverage.value = undefined
+  prepared.value = undefined
   connectJob.value = undefined
-  connectJobId.value = (await prepareWechat(group.value)).jobId
+  connectJobId.value = (await prepareWechat(group.value, start.value, end.value)).jobId
   sessionStorage.setItem(connectPendingKey, connectJobId.value)
   void pollConnect()
 })
@@ -225,12 +231,12 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
           <ul>
             <li>GroupRecap 只读取<strong>本机已登录微信</strong>的本地数据库，不联网、不上传。请勿用于他人设备或他人账号。</li>
             <li>读取数据库密钥需要访问微信进程内存。微信与 GroupRecap 同属当前用户时通常无需额外权限。</li>
-            <li>只提取<strong>所选群聊</strong>的消息，其余群的数据不会落到磁盘。已归档的记录保存在本机消息库中。</li>
+            <li>只提取<strong>所选群聊、所选日期范围</strong>的消息，其余群和范围之外的数据不会落到磁盘。已归档的记录保存在本机消息库中。</li>
           </ul>
           <button class="btn btn-primary" type="button" @click="acknowledge">我已知悉</button>
         </section>
         <template v-else>
-          <p class="muted">先读取群列表，此时不解密任何聊天记录。选定群聊后再提取该群的数据。</p>
+          <p class="muted">先读取群列表，此时不解密任何聊天记录。选定群聊和日期范围后，只提取该群在该范围内的数据。</p>
           <form @submit.prevent="connect">
             <label v-if="accounts.length" class="field">已登录账号
               <select v-model="folder" class="input" :disabled="connecting || active || !!busy">
@@ -254,8 +260,11 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
                 <option v-for="item in connected.groups" :key="item.id" :value="item.id">{{ item.name }}</option>
               </select>
             </label>
-            <button class="btn" type="submit" :disabled="connecting || active || !!busy || !group">{{ busy === 'prepare' ? '正在提取…' : '提取该群数据' }}</button>
+            <WechatRangeFields v-model:start="start" v-model:end="end" :disabled="connecting || active || !!busy"
+              hint="只提取这个范围内的消息，范围之外的本群记录不会落到磁盘。" />
+            <button class="btn" type="submit" :disabled="connecting || active || !!busy || !group || !start || !end || start > end">{{ busy === 'prepare' ? '正在提取…' : '提取该群数据' }}</button>
           </form>
+          <p v-if="prepared && source" class="muted">已提取 {{ prepared.decryptedShards }} 个分片、{{ prepared.avatars }} 个头像。只保留 {{ start }} 至 {{ end }} 的本群消息。</p>
           <section v-if="plaintext.files" class="wechat-step" aria-labelledby="wechat-plaintext">
             <h3 id="wechat-plaintext">本机明文副本</h3>
             <p class="muted">{{ plaintext.files }} 个文件 · {{ (plaintext.bytes / 1048576).toFixed(1) }} MiB。归档完成后可以删除；已归档的记录不受影响。</p>
@@ -282,11 +291,8 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
               <option v-for="item in source.groups" :key="item.id" :value="item.id">{{ item.name }}</option>
             </select>
           </label>
-          <fieldset class="date-fields" :disabled="active || !!busy">
-            <legend>获取范围（北京时间）</legend>
-            <label class="field">开始日期<input v-model="start" class="input" type="date" required /></label>
-            <label class="field">结束日期<input v-model="end" class="input" type="date" required /></label>
-          </fieldset>
+          <WechatRangeFields v-model:start="start" v-model:end="end" :disabled="active || !!busy"
+            :hint="prepared ? `明文副本只覆盖 ${start} 至 ${end}，超出这个范围需要重新提取。` : ''" />
           <button class="btn" type="submit" :disabled="active || !!busy || !group || !start || !end || start > end">{{ busy === 'preview' ? '正在预览…' : '预览覆盖情况' }}</button>
         </form>
         <section v-if="coverage" aria-labelledby="wechat-coverage" class="wechat-step">
