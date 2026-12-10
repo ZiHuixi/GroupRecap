@@ -2,6 +2,9 @@
 from hashlib import md5
 from io import BytesIO
 import json
+from pathlib import Path
+import threading
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -9,6 +12,7 @@ from PIL import Image
 
 from app.corpus.snapshot import open_export
 from app.measure.datasets.resources import is_sticker, sticker_key
+from app.media import store
 from app.wechat import archive, media
 from app.wechat.projection import describe
 from app.wechat.source import FORMAT, load
@@ -16,11 +20,12 @@ from tests.test_wechat_native import END, GROUP, START, message, write_shard
 
 HOST = "vweixinf.tc.qq.com"
 URL = f"http://{HOST}/110/20401/stodownload?m=abc&filekey=3044&bizid=1022"
+OPTIONS = {"personalTop": 0, "edge": 256, "memberScope": "all", "memberValue": 1}
 
 
-def gif():
+def gif(color="red"):
     stream = BytesIO()
-    frames = [Image.new("RGB", (12, 12), color) for color in ("red", "blue")]
+    frames = [Image.new("RGB", (12, 12), color), Image.new("RGB", (12, 12), "blue")]
     frames[0].save(stream, format="GIF", save_all=True, append_images=frames[1:],
                    duration=[80, 120], loop=0)
     return stream.getvalue()
@@ -31,11 +36,20 @@ def sticker_xml(digest, url, size=1234):
     return f'<msg><emoji md5="{digest}" len="{size}" cdnurl="{url.replace("&", "&amp;")}"/></msg>'
 
 
+def sealed_xml(digest, url):
+    return (f'<msg><emoji md5="{digest}" len="99" encrypturl="{url.replace("&", "&amp;")}" '
+            'aeskey="0123456789abcdef0123456789abcdef"/></msg>')
+
+
 def make_input(folder, digest, url):
+    return make_input_rows(folder, [sticker_xml(digest, url)])
+
+
+def make_input_rows(folder, bodies):
     folder.mkdir(parents=True, exist_ok=True)
     write_shard(folder / "first.db", [
         message(1, 1, 1, "合成文本", seq=1),
-        message(2, 47, 1, sticker_xml(digest, url), seq=2),
+        *[message(index + 2, 47, 1, body, seq=index + 2) for index, body in enumerate(bodies)],
     ])
     spec = dict(format=FORMAT, archiveKey="synthetic-alias", wechatVersion="4.2.0.53",
                 groups=[dict(id=GROUP, name="合成微信测试群")],
@@ -43,6 +57,37 @@ def make_input(folder, digest, url):
     path = folder / "snapshot.json"
     path.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
     return path
+
+
+class Job:
+    analysis_id = "a" * 32
+
+    def __init__(self):
+        self.stage = self.message = ""
+        self.progress = 0.0
+        self.progress_detail = None
+        self.cancel_flag = threading.Event()
+
+
+def prepare_export(tmp_path, bodies):
+    snapshot = load(make_input_rows(tmp_path / "source", bodies))
+    group = snapshot.group(GROUP)
+    coverage = archive.preview(snapshot, group, START, END)
+    result = archive.acquire(tmp_path / "corpus", snapshot, group, START, END, coverage)
+    return open_export(tmp_path / "corpus", result["dataset"]), result["dataset"]
+
+
+def run_fetch(tmp_path, export, keys, handler, monkeypatch):
+    paths = SimpleNamespace(root=tmp_path / "app", cache=tmp_path / "app" / "cache",
+                            assets=tmp_path / "app" / "assets")
+    paths.root.mkdir(parents=True, exist_ok=True)
+    real = media.Client
+    monkeypatch.setattr(media, "Client", lambda: real(transport=httpx.MockTransport(handler)))
+    pruned = []
+    monkeypatch.setattr(media, "prune_cache", lambda folder: pruned.append(folder))
+    snapshot = {"analysisId": Job.analysis_id, "provenance": {}}
+    result = media.fetch(paths, snapshot, {"selected": keys, "options": OPTIONS}, export, Job())
+    return result, store.state(paths, Job.analysis_id)["assets"], pruned
 
 
 def test_wechat_sticker_is_recognised_and_keeps_its_size():
@@ -69,10 +114,71 @@ def test_locator_scan_reads_only_sticker_rows_and_stops_early(tmp_path):
     result = archive.acquire(tmp_path / "corpus", snapshot, group, START, END, coverage)
     export = open_export(tmp_path / "corpus", result["dataset"])
 
-    found = media.locators(export.messages.path, result["dataset"]["datasetId"], [digest])
-    assert found == {digest: URL}
+    assert media.locators(export.messages.path, result["dataset"]["datasetId"], [digest]) == ({digest: URL}, set())
     # An unknown digest and a malformed key both yield nothing rather than an error.
-    assert media.locators(export.messages.path, result["dataset"]["datasetId"], ["c" * 32, "not-a-digest"]) == {}
+    assert media.locators(export.messages.path, result["dataset"]["datasetId"],
+                          ["c" * 32, "not-a-digest"]) == ({}, set())
+
+
+def test_a_sealed_sticker_is_told_apart_from_a_missing_address(tmp_path, monkeypatch):
+    digest = md5(gif("green")).hexdigest()
+    export, dataset = prepare_export(tmp_path, [sealed_xml(digest, URL)])
+    assert media.locators(export.messages.path, dataset["datasetId"], [digest]) == ({}, {digest})
+
+    calls = []
+    result, assets, _ = run_fetch(tmp_path, export, [digest],
+                                  lambda request: calls.append(request) or httpx.Response(200, content=gif("green")),
+                                  monkeypatch)
+    assert not calls
+    assert result["ready"] == 0
+    assert assets[digest]["reason"] == media.SEALED_REASON
+
+
+def test_a_refusal_stops_the_run_without_asking_again(tmp_path, monkeypatch):
+    first, second = md5(gif("red")).hexdigest(), md5(gif("green")).hexdigest()
+    export, _ = prepare_export(tmp_path, [sticker_xml(first, URL), sticker_xml(second, URL)])
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(403)
+
+    result, assets, pruned = run_fetch(tmp_path, export, [first, second], handler, monkeypatch)
+    assert len(calls) == 1
+    assert result["ready"] == 0
+    assert assets[first]["status"] == assets[second]["status"] == "missing"
+    assert "停止" in assets[first]["reason"]
+    assert "未再请求" in assets[second]["reason"]
+    assert pruned  # the disposable cache is bounded after every run
+
+
+def test_a_transient_failure_is_retried_once(tmp_path, monkeypatch):
+    data = gif("red")
+    digest = md5(data).hexdigest()
+    export, _ = prepare_export(tmp_path, [sticker_xml(digest, URL)])
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(503) if len(calls) == 1 else httpx.Response(200, content=data)
+
+    result, assets, _ = run_fetch(tmp_path, export, [digest], handler, monkeypatch)
+    assert len(calls) == 2
+    assert result["ready"] == 1 and assets[digest]["status"] == "ready"
+
+
+def test_a_second_transient_failure_gives_up_on_that_picture(tmp_path, monkeypatch):
+    digest = md5(gif("red")).hexdigest()
+    export, _ = prepare_export(tmp_path, [sticker_xml(digest, URL)])
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(503)
+
+    result, assets, _ = run_fetch(tmp_path, export, [digest], handler, monkeypatch)
+    assert len(calls) == 2
+    assert result["ready"] == 0 and "503" in assets[digest]["reason"]
 
 
 def test_only_the_vendor_download_endpoint_is_allowed():

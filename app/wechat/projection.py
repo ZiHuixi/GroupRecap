@@ -126,11 +126,15 @@ def _duration(metadata):
 
 
 def sticker_locators(record):
-    """Yield (digest, locator) for the stickers in one archived row.
+    """Yield (digest, locator, sealed) for the stickers in one archived row.
 
     The locator stays out of the analysis model on purpose. Only an explicit
     download reads it back from the archive, so a report never carries a
     vendor address.
+
+    `sealed` marks a sticker that only states an encrypted address. Its bytes
+    cannot be verified without the key that address implies, so the caller must
+    treat it as unavailable rather than as a missing record.
     """
     columns = record['columns']
     for key in ('message_content', 'compress_content'):
@@ -148,9 +152,13 @@ def sticker_locators(record):
         if node is None:
             continue
         digest = (node.get('md5') or '').lower()
+        if not re.fullmatch(r'[0-9a-f]{32}', digest):
+            continue
         url = node.get('cdnurl') or ''
-        if re.fullmatch(r'[0-9a-f]{32}', digest) and url:
-            yield digest, url
+        if url:
+            yield digest, url, False
+        elif node.get('encrypturl'):
+            yield digest, '', True
 
 
 def _media(kind, node, warnings):
@@ -172,6 +180,20 @@ def _media(kind, node, warnings):
         kind, size=size,
         width=integer(metadata.get('width')), height=integer(metadata.get('height')), md5=digest,
         duration=_duration(metadata))
+
+
+def _shared_title(base, root):
+    """The name a shared contact or a shared place is shown under.
+
+    Both carry it as an attribute, and both may nest the element one level down.
+    """
+    if root is None:
+        return ''
+    if base == 42:
+        node = root if root.tag == 'msg' else root.find('./msg')
+        return (node.get('nickname') or node.get('alias') or '') if node is not None else ''
+    node = root if root.tag == 'location' else root.find('./location')
+    return (node.get('poiname') or node.get('label') or '') if node is not None else ''
 
 
 def describe(record, group_id, *, lookup=None):
@@ -231,6 +253,11 @@ def describe(record, group_id, *, lookup=None):
             detail['forward'] = tree
             warnings['forwards'] = 1
             values.update(forward_count=1, forward_message_count=len(tree), forward_unknown_count=int(not tree))
+        elif base == 49 and subtype in (2000, 2001):
+            # A transfer or a red packet. It carries no readable body, and its
+            # title is a greeting rather than something the sender wrote.
+            kind = MessageKind.WALLET
+            values['has_wallet'] = True
         elif base in MEDIA or subtype == 6:
             media_kind = MEDIA[base] if base in MEDIA else 'file'
             kind = MEDIA_KIND[media_kind]
@@ -250,6 +277,17 @@ def describe(record, group_id, *, lookup=None):
         else:
             kind = MessageKind.CARD
             values['card_title'] = _find(app, './title')
+    elif base in (42, 48):
+        # A shared contact and a shared location are both "a thing someone sent".
+        # The model already carries that shape as a card, so they stop being unknown.
+        root = None
+        if msg:
+            try:
+                root = _xml(msg)
+            except (ValueError, ElementTree.ParseError):
+                warnings['parseFailures'] = 1
+        kind = MessageKind.CARD
+        values['card_title'] = _shared_title(base, root)
     else:
         warnings['unknownTypes'] = 1
 

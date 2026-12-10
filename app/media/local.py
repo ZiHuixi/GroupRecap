@@ -1,6 +1,7 @@
 """Bounded local picture reads shared by acquisition adapters."""
 from io import BytesIO
 from pathlib import Path
+import re
 
 from PIL import Image
 
@@ -25,6 +26,38 @@ def read_image(path):
     except Image.DecompressionBombError:
         raise ValueError('图片尺寸过大') from None
     return data
+
+
+def prune_cache(folder, max_bytes=512_000_000, max_files=1000):
+    """Best-effort eviction of an adapter's disposable flat source cache.
+
+    Only files named after a content digest are considered, and only inside the
+    folder given. Saved report assets, messages and the vendor's own cache are
+    never touched.
+    """
+    entries = []
+    try:
+        for path in Path(folder).glob('*.bin'):
+            if path.is_symlink() or not re.fullmatch('[0-9a-f]{32}', path.stem):
+                continue
+            try:
+                stat = path.stat()
+                entries.append((stat.st_mtime_ns, stat.st_size, path))
+            except OSError:
+                pass
+        total, count = sum(x[1] for x in entries), len(entries)
+        for _, size, path in sorted(entries):
+            if total <= max_bytes and count <= max_files:
+                break
+            try:
+                path.unlink()
+                total -= size
+                count -= 1
+                path.with_suffix('.json').unlink(missing_ok=True)
+            except OSError:
+                pass
+    except OSError:
+        pass
 
 
 def occurrence_indices(count, limit):

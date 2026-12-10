@@ -25,7 +25,7 @@ from ..corpus.store import Corpus
 from ..infra import asset_store
 from ..infra.log import get
 from ..media.images import MAX_PIXELS, MAX_SOURCE_BYTES, needs_animation_refresh, prepare
-from ..media.local import read_image
+from ..media.local import prune_cache, read_image
 from ..media.progress import MediaProgress
 from .projection import sticker_locators
 
@@ -37,6 +37,17 @@ PATH = re.compile(r'(?:/\d{1,8})+/stodownload')
 #: One request at a time, with a pause between them.
 REQUEST_PAUSE = 0.4
 MAX_REDIRECTS = 3
+#: Statuses that mean the vendor is refusing this client rather than failing a
+#: single request. Continuing would only turn a refusal into a burst.
+REFUSED_STATUS = {401, 403, 429}
+#: A transient failure gets one more attempt after a pause, never more.
+MAX_ATTEMPTS = 2
+BACKOFF = 2.0
+SEALED_REASON = '这张表情包只提供加密地址，当前版本无法解密'
+
+
+class Refused(Exception):
+    """The vendor stopped serving this client. No further request is worth making."""
 
 
 def allowed(url):
@@ -53,18 +64,23 @@ def allowed(url):
 def locators(path, dataset_id, keys, stopped=lambda: False):
     """Map each wanted sticker digest to one archived locator.
 
+    Returns the usable addresses and the digests that only state an encrypted
+    one, so the caller can tell "we cannot read this" apart from "this record
+    has no address at all".
+
     Only sticker rows are read, and the scan stops as soon as every wanted
-    digest has a locator, so a large report does not pay for rows it never uses.
+    digest is accounted for, so a large report does not pay for rows it never
+    uses.
     """
     wanted = {key for key in keys if re.fullmatch(r'[0-9a-f]{32}', key)}
-    found = {}
+    found, sealed = {}, set()
     if not wanted:
-        return found
+        return found, sealed
     with Corpus(path, readonly=True) as store:
         row = store.db.execute('SELECT snapshot_id FROM datasets WHERE dataset_id=?',
                                (dataset_id,)).fetchone()
         if row is None:
-            return found
+            return found, sealed
         cursor = store.db.execute('''SELECT r.row_key,r.data FROM wechat_rows r
             JOIN messages m ON m.id=r.message_id
             JOIN message_versions v ON v.mid=m.mid AND v.valid_to IS NULL
@@ -73,15 +89,20 @@ def locators(path, dataset_id, keys, stopped=lambda: False):
         for row_key, value in cursor:
             if stopped():
                 raise InterruptedError()
-            if len(found) == len(wanted):
+            if len(found) + len(sealed) >= len(wanted):
                 break
             data = zstandard.ZstdDecompressor().decompress(value)
             if sha256(data).hexdigest() != row_key.hex():
                 raise ValueError('微信归档记录校验失败')
-            for digest, url in sticker_locators(json.loads(data)):
-                if digest in wanted and digest not in found and allowed(url):
+            for digest, url, encrypted in sticker_locators(json.loads(data)):
+                if digest not in wanted:
+                    continue
+                if encrypted:
+                    sealed.add(digest)
+                elif digest not in found and allowed(url):
                     found[digest] = url
-    return found
+                    sealed.discard(digest)
+    return found, sealed
 
 
 class Client:
@@ -200,13 +221,36 @@ def fetch(paths, snapshot, selected, export, job):
         else:
             pending.append(key)
 
+    def acquire(key, url, cancel):
+        """Fetch one sticker, retrying a transient failure exactly once."""
+        failure = None
+        for attempt in range(MAX_ATTEMPTS):
+            try:
+                return client.acquire(key, url, cancel, deadline=time.monotonic() + 15)
+            except httpx.HTTPStatusError as error:
+                status = error.response.status_code
+                if status in REFUSED_STATUS:
+                    raise Refused(f'腾讯服务器拒绝继续提供图片（HTTP {status}），已停止本次下载') from None
+                if status < 500:
+                    raise
+                failure = f'腾讯服务器返回 HTTP {status}'
+            except httpx.TimeoutException:
+                failure = '这张表情包下载超时'
+            except httpx.HTTPError:
+                failure = '网络连接失败'
+            if attempt + 1 < MAX_ATTEMPTS and cancel.wait(BACKOFF):
+                raise InterruptedError()
+        raise ValueError(failure + '，可重试')
+
     progress.start('正在查找表情包下载地址')
-    addresses = locators(export.messages.path, dataset['datasetId'], pending, cancel.is_set) if pending else {}
+    addresses, sealed = (locators(export.messages.path, dataset['datasetId'], pending, cancel.is_set)
+                         if pending else ({}, set()))
 
     client = Client()
+    halted = None
     try:
         progress.start('正在下载表情包', len(pending))
-        for key in pending:
+        for position, key in enumerate(pending):
             if cancel.is_set():
                 raise InterruptedError()
             progress.advance()
@@ -215,18 +259,17 @@ def fetch(paths, snapshot, selected, export, job):
                 continue
             url = addresses.get(key)
             if not url:
-                persist(key, dict(status='missing', reason='归档记录里没有这张表情包的下载地址'))
+                persist(key, dict(status='missing', reason=SEALED_REASON if key in sealed
+                                  else '归档记录里没有这张表情包的下载地址'))
                 continue
             try:
-                data = client.acquire(key, url, cancel, deadline=time.monotonic() + 15)
+                data = acquire(key, url, cancel)
             except InterruptedError:
                 raise
-            except httpx.TimeoutException:
-                persist(key, dict(status='missing', reason='这张表情包下载超时，可重试'))
-            except httpx.HTTPStatusError as error:
-                persist(key, dict(status='missing', reason=f'腾讯服务器返回 HTTP {error.response.status_code}'))
-            except httpx.HTTPError:
-                persist(key, dict(status='missing', reason='网络连接失败，可重试'))
+            except Refused as error:
+                halted = (position, str(error))
+                persist(key, dict(status='missing', reason=str(error)))
+                break
             except (ValueError, OSError) as error:
                 persist(key, dict(status='missing', reason=str(error) if isinstance(error, ValueError)
                                   else '表情包读取失败，可重试'))
@@ -236,6 +279,13 @@ def fetch(paths, snapshot, selected, export, job):
             # Serial by design: a pause keeps this a page view, not a batch.
             if cancel.wait(REQUEST_PAUSE):
                 raise InterruptedError()
+        if halted:
+            # A refusal is a statement about this client, not about one picture.
+            # Asking again for the rest would only make the pattern worse.
+            position, reason = halted
+            for key in pending[position + 1:]:
+                persist(key, dict(status='missing', reason=reason + '，其余图片未再请求'))
     finally:
         client.close()
+        prune_cache(cache)
     return dict(ready=progress.ready, total=len(wanted), onlineSkipped=0)
