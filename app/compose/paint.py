@@ -123,6 +123,12 @@ def paint(manifest, analysis, node, *, scope="group", member=None, cache=None, b
             ref = source_ref(ref)
             if not accepts(module, ref):
                 raise LayoutError("模块不支持这个分析输出")
+            if scope == "group" and not available(analysis, ref, cache) and node.get("fallbackSources"):
+                for raw_fb in node["fallbackSources"]:
+                    candidate = source_ref(raw_fb)
+                    if accepts(module, candidate) and available(analysis, candidate, cache):
+                        ref = candidate
+                        break
         else:
             candidates = _compatible_refs(module, scope)
             ref = next((ref for ref in candidates if scope == "person" or available(analysis, ref, cache)), None)

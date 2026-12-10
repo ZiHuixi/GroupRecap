@@ -242,6 +242,7 @@ ITEMS = (
         computeRevision=2,
         sources=("messages", "event_facts"),
         params=(),
+        requires=("message.recall",),
         outputs={
             "main": OutputDecl(
                 subject="person",

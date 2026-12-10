@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Privacy } from '../types/analysis'
-const props=defineProps<{modelValue:Privacy;disabled?:boolean;context?:'analysis';wechat?:boolean}>()
+import type { ProviderPrivacyLabels } from '../api/providers'
+const props=defineProps<{modelValue:Privacy;disabled?:boolean;context?:'analysis';labels?:ProviderPrivacyLabels}>()
 const emit=defineEmits<{(e:'update:modelValue',value:Privacy):void}>()
 const fields=[
  ['group_name','群名称','标题、页脚和群资料中的名称'],['group_id','群号','可用于搜索群聊的号码'],
@@ -12,10 +13,8 @@ const fields=[
 function preset(mode:Privacy['mode']){emit('update:modelValue',{mode,hide:mode==='public'?fields.map(f=>f[0]!):[]})}
 function toggle(key:string,hidden:boolean){const hide=new Set(props.modelValue.hide||[]);hidden?hide.add(key):hide.delete(key);emit('update:modelValue',{mode:props.modelValue.mode,hide:[...hide]})}
 function fieldText(field:string[]) {
-  if (props.wechat && field[0] === 'uin') return ['成员标识', '将本机成员标识替换为分享代号，保留统计关系']
-  if (props.wechat && field[0] === 'group_id') return ['群标识', '用于在本机区分群聊']
-  if (props.wechat && field[0] === 'nickname') return ['成员昵称', '用群友代号代替，保留统计关系']
-  return field.slice(1)
+  const custom = props.labels?.[field[0]!]
+  return custom ? custom : field.slice(1)
 }
 </script>
 <template>

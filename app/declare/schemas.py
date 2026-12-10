@@ -773,6 +773,8 @@ _SCHEMAS["emote.count/main"] = OutputSchema(obj(
 from dataclasses import replace as _replace
 _old = _SCHEMAS["emote.overview/main"]
 _SCHEMAS["emote.overview/main"] = _replace(_old, detail=obj(**dict(_old.detail.fields), participants=INTEGER, penetration=NUMBER))
+_extend_schema("face.top/main", facts=dict(collection=TEXT, faceLabel=TEXT))
+_extend_schema("face.count/main", facts=dict(collection=TEXT, faceLabel=TEXT))
 _extend_schema("life.activePeople/personal", extra=dict(streakDays=INTEGER, streakStart=INTEGER, streakEnd=INTEGER))
 _extend_schema("life.revival/personal", extra=dict(personalReturnCount=INTEGER, returnDays=INTEGER))
 MONTH_CHANGE = obj(previous=TEXT, current=TEXT, before=INTEGER, after=INTEGER, percent=NUMBER,

@@ -59,12 +59,7 @@ class Lookup(Mapping):
 
 
 def parser_for(corpus, dependencies=None):
+    from .. import providers
+
     dependencies = set() if dependencies is None else dependencies
-    if corpus.meta.get('provider') == 'wechat':
-        from ..wechat.projection import Parser
-        return Parser(corpus, Lookup(corpus, 'ids', dependencies))
-    from ..ingest.napcat import NativeParser
-    parser = NativeParser(())
-    for mode in ('ids', 'seqs', 'clients', 'names'):
-        setattr(parser, mode, Lookup(corpus, mode, dependencies))
-    return parser
+    return providers.for_corpus(corpus).parser_factory(corpus, dependencies)

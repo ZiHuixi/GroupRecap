@@ -155,7 +155,8 @@ class AvatarCache:
 
 def prepare(analysis, layout, manifest, avatars, *, cache=None):
     """Select already-published ranked identities; privacy is checked before any request."""
-    if {'avatar', 'uin'}.intersection(analysis.get('privacy', {}).get('hide', [])):
+    hide = set(analysis.get('privacy', {}).get('hide', []))
+    if 'avatar' in hide:
         return {}
     roster = {r['pid']: r for r in analysis.get('roster', [])}
     selected = {}
@@ -167,7 +168,7 @@ def prepare(analysis, layout, manifest, avatars, *, cache=None):
         existing = avatars.get(pid, '')
         if existing.startswith('data:image/'):
             selected[pid] = existing
-        elif analysis.get('addressing') == 'uin':
+        elif 'uin' not in hide and analysis.get('addressing') == 'uin':
             url = roster[pid].get('avatarUrl', '')
             if isinstance(url, str) and REMOTE_AVATAR.fullmatch(url):
                 selected[pid] = url

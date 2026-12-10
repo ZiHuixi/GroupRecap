@@ -27,7 +27,10 @@ INPUT_SEMANTICS_REVISION = 4
 
 class AnalysisSession:
     def __init__(self, export, identity, input_fingerprint, *, resources=None, input_settings=None):
+        from .. import providers
         self.export = export
+        self.provider = providers.for_export(export)
+        self.capabilities = self.provider.capabilities_for(export)
         self.identity = identity
         self.input_fingerprint = input_fingerprint
         self.preprocessing = Preprocessing(export, identity, resources=resources, input_settings=input_settings)
@@ -116,6 +119,7 @@ class AnalysisSession:
         calculation_input = self._calculation_input()
         result = self.engine.run(input_fingerprint=calculation_input, roster=roster,
                                  previous=previous, changes=changes, item_ids=item_ids,
+                                 capabilities=self.capabilities,
                                  progress=progress, should_stop=should_stop)
         from .context import date_label
         coverage = self.preprocessing.coverage_days
@@ -145,7 +149,8 @@ class AnalysisSession:
             "results": result["results"], "measures": result["measures"]}
         if previous:
             snapshot["provenance"]["parentAnalysisId"] = previous["analysisId"]
-        if self.export.meta.raw.get('provider') == 'wechat':
-            snapshot["provenance"]["provider"] = "wechat"
+        snapshot["provenance"]["provider"] = self.provider.id
+        snapshot["provenance"]["providerName"] = self.provider.display_name
+        snapshot["provenance"]["capabilities"] = sorted(self.capabilities)
         validate_analysis(snapshot)
         return snapshot

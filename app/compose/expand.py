@@ -71,6 +71,27 @@ def plan_entries(manifest, plan, scope):
     return entries, issues
 
 
+def _analysis_capabilities(analysis):
+    provenance = analysis.get("provenance") or {}
+    declared = provenance.get("capabilities")
+    if isinstance(declared, list):
+        return frozenset(declared)
+    from .. import providers
+    return providers.get(provenance.get("provider")).static_capabilities
+
+
+def _matches_when(when, caps):
+    if not when:
+        return True
+    if "allCapabilities" in when and not set(when["allCapabilities"]) <= caps:
+        return False
+    if "anyCapabilities" in when and not set(when["anyCapabilities"]).intersection(caps):
+        return False
+    if "notCapabilities" in when and set(when["notCapabilities"]).intersection(caps):
+        return False
+    return True
+
+
 def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", member=None, view_cache=None):
     if scope not in ("group", "person"):
         raise LayoutError("报告 scope 必须是 group 或 person")
@@ -82,6 +103,7 @@ def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", mem
         plan = normalize_plan(plan.get("personal"), manifest["id"])
     entries, issues = plan_entries(manifest, plan, scope)
     overrides, used = plan["overrides"], set()
+    analysis_caps = _analysis_capabilities(analysis)
 
     def patch(node, qualified):
         if qualified not in overrides:
@@ -91,6 +113,8 @@ def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", mem
         for field in ("source", "hidden"):
             if field in override:
                 node[field] = deepcopy(override[field])
+        if "source" in override:
+            node.pop("fallbackSources", None)
         for field in ("options", "data"):
             if field in override:
                 node[field] = dict(node.get(field, {}), **deepcopy(override[field]))
@@ -100,7 +124,7 @@ def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", mem
     for entry in entries:
         base_node = entry["node"]
         node = patch(dict(base_node), entry["id"])
-        if node.get("hidden"):
+        if node.get("hidden") or not _matches_when(node.get("when"), analysis_caps):
             continue
         scene = {"id": entry["id"], "group": entry["section"], "_sectionToken": entry["token"],
                  "_motion": entry["motion"], "modules": []}
@@ -125,7 +149,7 @@ def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", mem
                         continue
                     base_child = child
                     child = patch(dict(base_child), entry["id"] + "." + str(index))
-                    if not child.get("hidden"):
+                    if not child.get("hidden") and _matches_when(child.get("when"), analysis_caps):
                         try:
                             instance = paint(manifest, analysis, child, scope=scope, member=member, cache=view_cache,
                                              base_node=base_child)

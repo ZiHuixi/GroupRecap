@@ -229,6 +229,7 @@ ITEMS = (
         layer="stats",
         sources=("relation_facts",),
         params=(),
+        requires=("message.interact",),
         outputs={
             "main": OutputDecl(
                 subject="person",
@@ -250,6 +251,7 @@ ITEMS = (
         layer="stats",
         sources=("relation_facts",),
         params=(),
+        requires=("message.interact",),
         outputs={
             "main": OutputDecl(
                 subject="person",
@@ -372,6 +374,7 @@ ITEMS = (
         layer="stats",
         sources=("relation_facts",),
         params=(),
+        requires=("message.interact",),
         outputs={
             "main": OutputDecl(
                 subject="group",

@@ -65,6 +65,15 @@ class DataPaths:
         """Authoritative analysis snapshots."""
         return self.root / "analyses"
 
+    @property
+    def corpora_root(self) -> Path:
+        """Root directory containing the shared `corpora/<id>/corpus.sqlite3` archives."""
+        return self.root / "napcat"
+
+    def provider_dir(self, provider_id: str) -> Path:
+        """Per-provider working directory for runtime state, keys, and scratch copies."""
+        return self.root / "providers" / provider_id
+
     def ensure(self) -> "DataPaths":
         for folder in (
             self.root,
