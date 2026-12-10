@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { deleteHistoryTask, deleteUnreferencedArchive, fetchHistory, fetchUnreferencedArchives, historyBusy, historyDate, historyReady, historyTaskPath, napcatAction, qqGroupAvatar, type HistoryTask, type UnreferencedArchive } from '../api/napcat'
+import { fetchAllArchives, fetchProviders, type ArchiveEntry, type ProviderMeta } from '../api/providers'
 import { deleteAnalysis } from '../api/analysis'
 import AnalysisPrivacy from '../components/AnalysisPrivacy.vue'
 import DeleteListAction from '../components/DeleteListAction.vue'
@@ -14,6 +15,8 @@ import type { Privacy } from '../types/analysis'
 const route = useRoute(), router = useRouter()
 const tasks = ref<HistoryTask[]>([])
 const archives = ref<UnreferencedArchive[]>([])
+const providerList = ref<ProviderMeta[]>([])
+const externalArchives = ref<ArchiveEntry[]>([])
 const activeId = ref(String(route.query.task || ''))
 const selected = computed(() => tasks.value.find(task => task.id === activeId.value) ?? tasks.value[0])
 const loaded = ref(false)
@@ -213,7 +216,14 @@ function privacyLabel(mode?: Privacy['mode']) {
   return mode === 'public' ? '公开' : mode === 'share' ? '群内分享' : '仅自己'
 }
 
-onMounted(() => { void refreshArchives(); void poll() })
+onMounted(() => {
+  void refreshArchives()
+  void poll()
+  void fetchProviders().then(meta => { providerList.value = meta.providers }).catch(() => {})
+  void fetchAllArchives().then(res => {
+    externalArchives.value = res.archives.filter(item => item.provider !== 'napcat')
+  }).catch(() => {})
+})
 onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
 </script>
 
@@ -222,15 +232,37 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
     <header class="desk-heading">
       <div class="desk-title"><span class="desk-glyph"><WorkspaceIcon name="history" :size="22" /></span><h1>聊天记录</h1></div>
       <div class="desk-actions">
-        <RouterLink class="btn" :to="{ name: 'wechat' }"><WorkspaceIcon name="new" :size="17" /> 从微信获取</RouterLink>
-        <RouterLink class="btn btn-primary" :to="{ name: 'new' }"><WorkspaceIcon name="new" :size="17" /> 从 QQ 获取</RouterLink>
+        <template v-if="providerList.length">
+          <RouterLink v-for="p in providerList" :key="p.id" class="btn" :class="{ 'btn-primary': p.id === 'napcat' }" :to="p.acquireRoute">
+            <WorkspaceIcon name="new" :size="17" /> {{ p.acquireLabel }}
+          </RouterLink>
+        </template>
+        <template v-else>
+          <RouterLink class="btn" :to="{ name: 'wechat' }"><WorkspaceIcon name="new" :size="17" /> 从微信获取</RouterLink>
+          <RouterLink class="btn btn-primary" :to="{ name: 'new' }"><WorkspaceIcon name="new" :size="17" /> 从 QQ 获取</RouterLink>
+        </template>
       </div>
     </header>
     <div v-if="loadError" class="desk-alert row" role="alert">{{ loadError }} <button class="btn btn-sm" @click="refresh">重试</button></div>
     <p v-if="!loaded && !loadError" class="desk-state" role="status">正在读取聊天记录…</p>
-    <div v-else-if="loaded && !selected" class="empty" role="status">
+    <div v-else-if="loaded && !selected && !externalArchives.length" class="empty" role="status">
       <span class="desk-glyph"><WorkspaceIcon name="history" /></span><strong>还没有聊天记录</strong>
     </div>
+    <section v-if="externalArchives.length" class="card" aria-label="其他来源归档" style="margin-bottom: 16px; padding: 16px;">
+      <header class="row" style="justify-content: space-between; margin-bottom: 10px;">
+        <h2 style="margin: 0; font-size: var(--text-body);">其他信息源归档</h2>
+        <span class="muted tiny">{{ externalArchives.length }} 份</span>
+      </header>
+      <div class="history-list" style="max-height: none;">
+        <div v-for="entry in externalArchives" :key="entry.provider + ':' + entry.dataset.datasetId" class="history-list-row">
+          <RouterLink class="history-entry" :to="providerList.find(p => p.id === entry.provider)?.acquireRoute || '/' + entry.provider">
+            <span class="pill">{{ entry.providerName }}</span>
+            <span><strong>{{ entry.groupName || entry.dataset.corpusId.slice(0, 8) }}</strong>
+              <small class="muted num">{{ historyDate(entry.dataset.startMs / 1000) }} — {{ historyDate(entry.dataset.endMs / 1000) }} · {{ entry.archived }} 条</small></span>
+          </RouterLink>
+        </div>
+      </div>
+    </section>
 
     <div v-if="selected" class="history-layout">
       <div class="history-list" role="group" aria-label="已获取的聊天记录">

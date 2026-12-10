@@ -5,6 +5,7 @@ from ..item import ItemDecl, OutputDecl
 ITEMS = (
     ItemDecl(id="life.newcomers", name="新面孔", desc="有入群事件证据的成员人数及入群后活跃情况",
         domain="life", grade="一档", cost="<10ms", layer="stats", sources=("event_facts",), params=(),
+        requires=("identity.join_events",),
         outputs={
             "main": OutputDecl(subject="group", prim="stat", schema="life.newcomers/main", schemaRevision=2,
                                format={"unit": "人"}, rule={"rank": "none", "filter": "all"}),

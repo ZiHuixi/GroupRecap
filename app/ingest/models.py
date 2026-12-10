@@ -135,6 +135,8 @@ class Face:
     face_type: int = 0
     #: 少数 face 属于某个表情包（66/800），没有就是 0。
     pack_id: int = 0
+    #: 内置表情所属素材集（如 "qq-faces" / "wechat-faces"）；空串按源默认集合解释。
+    collection: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +162,7 @@ class ReplyRef:
     sender_uin: Optional[str] = None
     sender_name: str = ""
     preview: str = ""
+    sender_uid: str = ""
 
 
 @dataclass(frozen=True, slots=True)

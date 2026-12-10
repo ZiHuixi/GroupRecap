@@ -10,6 +10,7 @@ import AnalysisPrivacy from '../components/AnalysisPrivacy.vue'
 import WechatRangeFields from '../components/WechatRangeFields.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { historyDate } from '../api/napcat'
+import { fetchProviders, type ProviderPrivacyLabels } from '../api/providers'
 import { progressRoute } from '../lib/report-workflow'
 import type { Privacy } from '../types/analysis'
 
@@ -35,6 +36,7 @@ const jobId = ref('')
 const busy = ref('')
 const error = ref('')
 const privacy = ref<Privacy>({ mode: 'private', hide: [] })
+const privacyLabels = ref<ProviderPrivacyLabels>()
 const active = computed(() => !!jobId.value && !job.value?.done)
 const connecting = computed(() => !!connectJobId.value && !connectJob.value?.done)
 const pendingKey = 'grouprecap.pending-wechat-archive'
@@ -201,6 +203,10 @@ const analyze = () => run('analyze', async () => {
 watch([group, start, end], () => { coverage.value = undefined })
 onMounted(() => {
   void run('load', async () => {
+    try {
+      const meta = await fetchProviders()
+      privacyLabels.value = meta.providers.find(item => item.id === 'wechat')?.privacyLabels
+    } catch { /* fallback to defaults */ }
     const found = await wechatAccounts()
     accounts.value = found.accounts
     clientVersion.value = found.version
@@ -335,7 +341,7 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
             <div v-for="(count, key) in selected.avatars" :key="key"><dt>授权头像 · {{ mediaStates[key] }}</dt><dd>{{ count }}</dd></div>
           </dl>
           <p class="muted">范围内归档数包含此前保存的记录。冲突原文保存在本机，分析沿用首次归档版本。</p>
-          <AnalysisPrivacy v-model="privacy" :disabled="!!busy" wechat />
+          <AnalysisPrivacy v-model="privacy" :disabled="!!busy" :labels="privacyLabels" />
           <button class="btn btn-primary" :disabled="!!busy || !selected.archived" @click="analyze">生成分析</button>
         </section>
       </section>

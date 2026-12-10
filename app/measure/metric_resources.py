@@ -178,12 +178,16 @@ def media(dataset):
                 person_hosts[pid][host] += 1
     for pid, ts, resource in dataset.resource_events:
         if resource.kind == "audio":
-            seconds = max(0, int(getattr(resource, "duration", 0) or 0))
+            raw_duration = getattr(resource, "duration", 0) or 0
+            if not raw_duration and str(resource.subtype or "").isdigit():
+                raw_duration = int(resource.subtype)
+            seconds = max(0, int(raw_duration))
             voice_total += 1
             voice_seconds += seconds
             if pid:
                 person_voice_count[pid] += 1
-                person_voice_seconds[pid] += seconds
+                if seconds > 0:
+                    person_voice_seconds[pid] += seconds
             if seconds > voice_longest[0]:
                 voice_longest = (seconds, pid, ts)
         if resource.kind == "image":

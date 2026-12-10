@@ -36,7 +36,7 @@
     lengths: ['msg.avgChars::main', '平均消息字数'],
     shared: ['pack.spread::personal', '先用后被跟用的图'],
     links: ['social.linkCount::main', '带链接的消息'],
-    faces: ['face.top::personal', '常用 QQ 表情', '使用次数'],
+    faces: ['face.top::personal', '常用自带表情', '使用次数'],
     longreads: ['rec.longest::personal', '单条最长消息'],
     oldreplies: ['hist.necro::personal', '最久引用间隔', '相隔时长'],
     forward: ['social.forward::main', '合并转发次数']
@@ -479,9 +479,10 @@
       show(0);
     }
 
-    function expressionFeature(target, choices, type, total) {
-      const qq = type === 'QQ 表情';
-      const { stage, mount, label, reading, meta } = galleryStage(qq ? 'shush' : 'laugh');
+    function expressionFeature(target, choices, type, total, collection = '') {
+      const builtin = Boolean(collection) || type !== 'Unicode Emoji';
+      const assetCollection = collection || (builtin ? 'qq-faces' : '');
+      const { stage, mount, label, reading, meta } = galleryStage(builtin ? 'shush' : 'laugh');
       const track = el('span', 'personal-glyph-usage-track');
       const fill = el('i');
       track.setAttribute('aria-hidden', 'true');
@@ -494,14 +495,14 @@
       const glyphView = item => {
         const art = el('div', 'story-image personal-glyph-mat');
         const key = String(item.label).replace(/^\//, '');
-        const url = qq && window.REPORT_SHARED_ASSETS.image('qq-faces', item.faceId || key);
+        const url = assetCollection && window.REPORT_SHARED_ASSETS.image(assetCollection, item.faceId || key);
         if (url) {
           const symbol = el('img', 'personal-expression-symbol');
           symbol.src = url;
           symbol.alt = key;
           add(art, symbol);
         } else {
-          add(art, el('span', 'personal-expression-symbol' + (qq ? ' personal-glyph-label' : ''), key));
+          add(art, el('span', 'personal-expression-symbol' + (builtin ? ' personal-glyph-label' : ''), key));
         }
         return art;
       };

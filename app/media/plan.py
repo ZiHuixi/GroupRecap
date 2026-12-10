@@ -8,19 +8,21 @@ DEFAULTS = dict(personalTop=10, edge=256, memberScope="all", memberValue=1, grou
 LEGACY_OPTIONS = {"limit", "mediaBytes"}
 IMAGE_SOURCES = {"pack.top::main", "pack.favorite::main", "media.hotImage::main"}
 
-#: Providers whose report pictures are only reachable by downloading them from the
-#: vendor's servers. Every extra picture is another request the vendor can log.
-NETWORK_PROVIDERS = {"wechat"}
-
-#: Shown on every tier above the group-page one for those providers. The vendor's
-#: reaction to a third-party client fetching its CDN is not documented anywhere,
-#: so the warning states what is known and leaves the rest open.
+#: Shown on every tier above the group-page one when vendor CDN requests are required.
 NETWORK_RISK_NOTE = "需从腾讯服务器下载图片；第三方客户端批量取图对账号的影响未知"
 
 #: The group page alone needs about a handful of pictures, which is a page view
 #: rather than a batch. It still leaves a request, so it says so without the
 #: unknown-risk clause that the larger tiers carry.
 NETWORK_LIGHT_NOTE = "需从腾讯服务器下载 {count} 张图片"
+
+
+def _is_cdn_channel(key, channels, network):
+    if channels is not None:
+        channel = channels.get(key)
+        value = channel.value if hasattr(channel, "value") else channel
+        return value == "vendor_cdn"
+    return bool(network)
 
 
 def settings(value=None):
@@ -100,7 +102,7 @@ def _group_placements(module):
 
 
 def demand(analysis, group_layout, personal_layout, options=None, *, budget=None, sizes=None,
-           unavailable=(), available_only=False, with_presets=True, network=False):
+           unavailable=(), available_only=False, with_presets=True, network=False, channels=None):
     options = settings(options)
     unavailable, sizes = set(unavailable), sizes or {}
 
@@ -184,7 +186,9 @@ def demand(analysis, group_layout, personal_layout, options=None, *, budget=None
                 placements += len(included)
                 score += len(included) / (top * top)
             scores.append(score)
+            cdn_count = sum(1 for key in selected if _is_cdn_channel(key, channels, network))
             choices.append(dict(personalTop=top, distinct=len(considered), selectedCount=len(selected),
+                                cdnCount=cdn_count,
                                 knownBytes=known_bytes, estimatedBytes=known_bytes + unknown * estimated_size,
                                 unknown=unknown, coveredMembers=len(covered), placements=placements,
                                 fits=len(considered) == len(selected)))
@@ -221,7 +225,8 @@ def demand(analysis, group_layout, personal_layout, options=None, *, budget=None
             if highest > 1:
                 presets.append({**all_choices[highest], "tier": 4, "groupImages": True,
                                 "memberScope": "all", "memberValue": 1})
-            if not network:
+            has_cdn = any(preset.get("cdnCount", 0) > 0 for preset in presets[1:])
+            if not has_cdn:
                 # Tier 0 also has personalTop 0, so it must never win this lookup.
                 preferred = next(choice for choice in presets[1:] if choice["personalTop"] == suitable)
         elif eligible and limit and all_choices[0]["fits"]:
@@ -246,22 +251,20 @@ def demand(analysis, group_layout, personal_layout, options=None, *, budget=None
                 choice = evaluate(scoped("top", cutoff), 1, group_keys=group_keys)[0][1]
                 presets.append({**choice, "tier": 2, "groupImages": True,
                                 "memberScope": "top", "memberValue": cutoff})
-                if not network:
+                if not any(preset.get("cdnCount", 0) > 0 for preset in presets[1:]):
                     preferred = presets[-1]
-        if network:
-            # A tier that selects nothing sends no request, so it needs no note.
-            # The group page alone is a page view rather than a batch, so it
-            # states the count; anything beyond it carries the full warning.
-            for preset in presets[1:]:
-                if not preset["selectedCount"]:
-                    continue
-                if preset["tier"] == 1:
-                    preset["risk"] = NETWORK_LIGHT_NOTE.format(count=preset["selectedCount"])
-                    preset["riskLevel"] = "light"
-                else:
-                    preset["risk"] = NETWORK_RISK_NOTE
-                    preset["riskLevel"] = "strong"
-    recommended = preferred or choices[0 if network else recommended_depth(choices, scores, limit)]
+        for preset in presets[1:]:
+            cdn_count = preset.get("cdnCount", 0)
+            if not cdn_count:
+                continue
+            if preset["tier"] == 1:
+                preset["risk"] = NETWORK_LIGHT_NOTE.format(count=cdn_count)
+                preset["riskLevel"] = "light"
+            else:
+                preset["risk"] = NETWORK_RISK_NOTE
+                preset["riskLevel"] = "strong"
+    has_any_cdn = any(choice.get("cdnCount", 0) > 0 for choice in choices)
+    recommended = preferred or choices[0 if has_any_cdn else recommended_depth(choices, scores, limit)]
     return dict(
         options=options,
         personalImageLimit=limit,

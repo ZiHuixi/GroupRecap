@@ -220,11 +220,12 @@ class MessageSequence(Sequence):
         table = 'scoped_messages' if self.scope_column == 'scope_id' else 'dataset_messages'
         source = f' FROM {table} d JOIN message_versions v ON v.mvid=d.mvid '
         where = f' WHERE d.{self.scope_column}=? '
-        query = ("SELECT s.value,o.joined,o.interact,o.source_uid,o.target_uid,o.mentions,o.reply FROM ("
+        query = ("SELECT s.value,o.joined,o.interact,o.source_uid,o.target_uid,o.mentions,o.reply_uin,o.reply_uid FROM ("
                  "SELECT DISTINCT v.sender_id,json_extract(v.detail,'$.joined_members') joined,"
                  "json_type(v.detail,'$.interact') interact,json_extract(v.detail,'$.interact.from_uid') source_uid,"
                  "json_extract(v.detail,'$.interact.to_uid') target_uid,json_extract(v.detail,'$.mentions') mentions,"
-                 "json_extract(v.detail,'$.reply_to.sender_uin') reply" + source + where
+                 "json_extract(v.detail,'$.reply_to.sender_uin') reply_uin,"
+                 "json_extract(v.detail,'$.reply_to.sender_uid') reply_uid" + source + where
                  + ') o JOIN senders s ON s.sender_id=o.sender_id')
         participants = set()
         self._check_selection()
@@ -234,7 +235,7 @@ class MessageSequence(Sequence):
                 for index, row in enumerate(store.db.execute(query, (self.scope_id,))):
                     if index % 256 == 0:
                         self._check_selection()
-                    sender, joined, interact, source_uid, target_uid, mentions, reply = row
+                    sender, joined, interact, source_uid, target_uid, mentions, reply_uin, reply_uid = row
                     participants.update(identity.participant_key(SenderRef(**target))
                                         for target in json.loads(joined or '[]'))
                     if interact == 'object':
@@ -245,8 +246,10 @@ class MessageSequence(Sequence):
                         mention = Mention(**value)
                         if mention.at_type != 1:
                             participants.add(identity.key_of_mention(mention))
-                    if reply:
-                        participants.add(identity.key_of_uin(reply))
+                    if reply_uin:
+                        participants.add(identity.key_of_uin(reply_uin))
+                    elif reply_uid:
+                        participants.add(identity.uid_to_key.get(reply_uid))
             except sqlite3.OperationalError as error:
                 if self._selection_stopped():
                     raise InterruptedError() from error
@@ -746,10 +749,12 @@ def open_export(root, reference):
         if dataset.as_dict() != reference:
             raise ValueError('数据集引用不匹配')
         row = store.db.execute('SELECT name,diagnostics FROM datasets WHERE dataset_id=?', (dataset.dataset_id,)).fetchone()
-        provider = store.meta.get('provider')
+        from .. import providers
+        provider_id = store.meta.get('provider')
+        spec = providers.get(provider_id)
         meta = dict(source='corpus', account=store.meta['account'], dataset=reference,diagnostics=json.loads(row['diagnostics']))
-        if provider:
-            meta['provider'] = provider
+        if provider_id:
+            meta['provider'] = provider_id
         return CorpusExport(ChatInfo(name=row['name'], group_id=store.meta['group']),
-                            ExportMeta(exporter='GroupRecap / 微信' if provider == 'wechat' else 'GroupRecap / NapCat', raw=meta),
+                            ExportMeta(exporter=spec.exporter_name, raw=meta),
                             {}, MessageSequence(path, dataset), str(path), path.stat().st_size)

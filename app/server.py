@@ -39,6 +39,7 @@ from .api.ai_manual import router as ai_manual_router
 from .deliver.ai_jobs import Jobs as AiCopyJobs
 from .api.media import router as media_router
 from .api.napcat import router as napcat_router
+from .api.providers import router as providers_router
 from .api.wechat import Workspace as WeChatWorkspace, router as wechat_router
 from .napcat.runtime import AUTO_PREPARE_SETTING, Runtime, error_message as napcat_error_message
 from .napcat.history import Tasks
@@ -58,7 +59,7 @@ from .view.text_review_context import ReviewSourceCache
 
 def _clear_wechat_plaintext(paths):
     """Remove decrypted WeChat copies. Archived messages live elsewhere and stay."""
-    root = Path(paths.root) / 'napcat' / 'wechat-live'
+    root = paths.provider_dir('wechat') / 'live'
     if root.is_dir():
         shutil.rmtree(root, ignore_errors=True)
 
@@ -194,6 +195,7 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
     app.include_router(ai_manual_router)
     app.include_router(media_router)
     app.include_router(napcat_router)
+    app.include_router(providers_router)
     app.include_router(wechat_router)
 
     dist = _web_dist()

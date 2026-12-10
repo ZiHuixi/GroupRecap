@@ -283,7 +283,9 @@ class Preprocessing:
             from ..corpus import Corpus
             from ..corpus.snapshot import ScopedMessageSequence
             from ..ingest.filters import FilterStats,BotCandidate
-            revision = 'filtered-wechat-v1' if self.identity.separate_unknown_senders else 'filtered-v4'
+            from .. import providers
+            provider = providers.for_export(self.export)
+            revision = provider.identity.filter_cache_tag
             signature = fingerprint([revision,self.export.meta.raw['dataset'],self.input_settings['startMs'],self.input_settings['endMs'],self.input_settings['filters']])
             with Corpus(self.scoped.path,readonly=True) as store:
                 cached = store.db.execute('SELECT scope_id,metadata FROM message_scopes WHERE signature=?',(signature,)).fetchone()
@@ -714,8 +716,10 @@ class Preprocessing:
                 for mention in message.mentions
                 if mention.at_type != 1
             )
-            if message.reply_to and message.reply_to.sender_uin:
-                participants.add(self.identity.key_of_uin(message.reply_to.sender_uin))
+            if message.reply_to:
+                reply_key = self.identity.key_of_reply(message.reply_to)
+                if reply_key:
+                    participants.add(reply_key)
         participants.intersection_update(self.identity.senders)
         participants.discard(UNKNOWN_KEY)
         participants.difference_update(excluded)
@@ -814,6 +818,9 @@ class Preprocessing:
         ctx.bot_population = sources.get("bot_population")
         ctx.coverage_days = self.coverage_days
         ctx.metrics = self.metrics
+        from .. import providers
+        ctx.provider = providers.for_export(self.export)
+        ctx.capabilities = ctx.provider.capabilities_for(self.export)
         ctx.source_signatures = dict(getattr(context,'signatures',None) or {})
         for name, value in optional.items():
             setattr(ctx, name, value)

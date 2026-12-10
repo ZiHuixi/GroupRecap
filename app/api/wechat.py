@@ -57,7 +57,7 @@ class Workspace:
 
 
 def _root(request):
-    return request.app.state.paths.root / 'napcat'
+    return request.app.state.paths.corpora_root
 
 
 def _snapshot_error(error):
@@ -67,11 +67,11 @@ def _snapshot_error(error):
 
 
 def _live_root(request):
-    return request.app.state.paths.root / 'napcat' / 'wechat-live'
+    return request.app.state.paths.provider_dir('wechat') / 'live'
 
 
 def _keystore(request):
-    return Keystore(request.app.state.paths.root / 'napcat' / 'wechat-keys.bin')
+    return Keystore(request.app.state.paths.provider_dir('wechat') / 'keys.bin')
 
 
 @router.get('/accounts')

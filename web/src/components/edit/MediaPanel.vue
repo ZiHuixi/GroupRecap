@@ -13,11 +13,11 @@ type Choice = {personalTop:number; distinct:number; selectedCount:number; estima
   unknown:number; coveredMembers:number; fits:boolean}
 type Preset = Choice & {tier:number; memberScope:MemberScope; memberValue:number; groupImages:boolean;
   risk?:string; riskLevel?:'light'|'strong'}
-type MediaConnection = {state:'unprepared'|'stopped'|'starting'|'login'|'wrongAccount'|'busy'|'ready'|'localSnapshot'; message:string}
+type MediaConnection = {required?:boolean; state:'unprepared'|'stopped'|'starting'|'login'|'wrongAccount'|'busy'|'ready'|'localSnapshot'; message:string; setupRoute?:string; setupLabel?:string}
 type MediaProgress = {total:number; processed:number; ready:number; failed:number;
   phaseTotal:number; phaseCompleted:number; phaseRemainingSeconds:number|null}
 type MediaJob = {message:string; done:boolean; error?:string; cancelling?:boolean; elapsedSeconds?:number; mediaProgress?:MediaProgress}
-type Manifest = {activeJob:string|null; provider:'wechat'|'napcat'; options:Options; recommendedOptions:Omit<Options,'edge'>; personalImageLimit:number; requestedDistinct:number; selected:string[];
+type Manifest = {activeJob:string|null; provider:string; providerName?:string; connectionRequired?:boolean; options:Options; recommendedOptions:Omit<Options,'edge'>; personalImageLimit:number; requestedDistinct:number; selected:string[];
   groupDistinct:number; personalMembers:number; omitted:number; ready:number; bytes:number; capacityExcluded:number;
   capacity:{bytes:number; files:number; fileBytes:number; baseline:{deployedBytes:number; zipBytes:number; fileCount:number}};
   choices:Choice[]; presets:Preset[];
@@ -64,8 +64,8 @@ let connectionTimer: ReturnType<typeof setTimeout>|undefined
 let calculationTimer: ReturnType<typeof setTimeout>|undefined
 let connectionCheck = 0
 const mediaPath = () => '/analysis/'+props.reportId+'/media'
-// WeChat reaches its pictures without any bridge, so it never shows a connection step.
-const usesNapCat = computed(() => !!manifest.value?.resources.length && manifest.value?.provider !== 'wechat')
+// Providers that do not require an external bridge set connectionRequired = false.
+const usesNapCat = computed(() => !!manifest.value?.resources.length && (manifest.value?.connectionRequired ?? manifest.value?.provider === 'napcat'))
 const localOnly = computed(() => qq.value && !['ready', 'busy', 'localSnapshot'].includes(qq.value.state))
 const progress = computed(() => active.value?.mediaProgress)
 const failures = computed(() => {
@@ -213,7 +213,10 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
                   <small v-if="samePlan(preset, manifest.recommendedOptions)" class="scheme-recommended">推荐</small>
                 </span>
                 <span :id="'media-scheme-'+preset.tier" class="scheme-details">
+                  <span v-if="preset.memberScope === 'top'">发言前 {{ preset.memberValue }} 名，每人 1 张</span>
+                  <span v-else-if="preset.personalTop">每人最多 {{ preset.personalTop }} 张</span>
                   <strong>{{ preset.selectedCount }} 张 · <span class="scheme-amount">{{ preset.unknown ? '约 ' : '' }}{{ mb(preset.estimatedBytes) }}</span></strong>
+                  <span v-if="preset.personalTop">覆盖 {{ preset.coveredMembers }}<template v-if="preset.coveredMembers < manifest.personalMembers"> / {{ manifest.personalMembers }}</template> 人</span>
                   <span v-if="preset.risk" :class="preset.riskLevel === 'strong' ? 'scheme-risk' : 'scheme-note'">{{ preset.risk }}</span>
                 </span>
               </label>

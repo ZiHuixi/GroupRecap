@@ -271,6 +271,7 @@ ITEMS = (
         layer="stats",
         sources=("messages", "resource_facts"),
         params=(),
+        requires=("media.voice_duration",),
         outputs={
             "main": OutputDecl(
                 subject="person",
