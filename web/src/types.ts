@@ -108,6 +108,7 @@ export interface ThemeModule {
   renderer: string;
   /** 固定输入别名到分析项 ID 的映射，只供模板模块使用。 */
   inputs: Record<string, string>;
+  optionalInputs?: string[];
   /** 具体分析项 ID 或 prim:<原语>，只供兼容模块使用。 */
   accepts: string[];
   /** 自定义选项的声明（七种类型，由主题声明 default + label） */

@@ -705,7 +705,8 @@ def editor_data(request: Request, analysis_id: str):
     if not text_review_status(request, analysis_id)["confirmed"]:
         raise HTTPException(409, "请先完成文字审计，再进入报告编辑器")
     return {"group": snapshot["group"], "roster": snapshot["roster"],
-            "availableItems": [key for key, state in snapshot["results"].items() if state.get("status") == "ok"]}
+            "availableItems": [key for key, state in snapshot["results"].items() if state.get("status") == "ok"],
+            "skippedItems": [key for key, state in snapshot["results"].items() if state.get("status") == "skipped"]}
 
 
 @router.get("/{analysis_id}/preview-reader/{member}")
