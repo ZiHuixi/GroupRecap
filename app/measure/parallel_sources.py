@@ -300,6 +300,7 @@ def prebuild(preprocessing, catalog, wanted, parameters, calculation_input, rost
     metric_keys = set()
     item_keys = set()
     recorder = CURRENT.get()
+    capabilities = preprocessing.provider.capabilities_for(preprocessing.export)
     def resolve_ready_metrics():
         # Resolve actual arguments before deduplication, so two recipes sharing
         # a metric write one and only one immutable namespace.
@@ -328,8 +329,9 @@ def prebuild(preprocessing, catalog, wanted, parameters, calculation_input, rost
                     done.add(key)
                 else:
                     pending.add(key)
-            item_key = Engine.item_key(Engine._signature(item_id, catalog[item_id], params,
-                                                       signatures, calculation_input, roster))
+            item_key = Engine.item_key(Engine._signature(
+                item_id, catalog[item_id], params, signatures, calculation_input, roster,
+                capabilities))
             progress_weights[item_key] = progress_weights.get(item_key, 0) + item_cost
             if item_key not in item_keys:
                 item_keys.add(item_key)

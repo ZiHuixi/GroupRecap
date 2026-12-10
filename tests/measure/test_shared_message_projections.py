@@ -44,6 +44,7 @@ def test_clean_corpus_one_pass_alignment_and_restart(tmp_path, projected, disk):
                             has_link=n % 7 == 0, timestamp_ms=n * 13) for n in range(1200)]
     messages = Projected(rows) if projected else Once(rows)
     owner = object.__new__(Preprocessing)
+    owner._text_cleaner = strip_urls
     owner.identity = SimpleNamespace(key_of=lambda sender: sender.uin)
     owner.artifacts = ArtifactStore(tmp_path) if disk else None
     owner.graph = SimpleNamespace(building_signature='clean-one-pass')

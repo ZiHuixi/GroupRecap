@@ -13,7 +13,7 @@ from app.measure import runtime
 from app.measure.analysis import AnalysisSession
 from app.measure.context import InsightContext
 from app.view.blocks import blocks
-from tests._helpers import msg, user, text_element, image_element, file_element, face_element, market_face_element, reply_element, write_export
+from tests._helpers import assert_supported_results, msg, user, text_element, image_element, file_element, face_element, market_face_element, reply_element, write_export
 from tests.measure.test_lifecycle_facts import stamp
 
 def test_media_and_records_retain_observations_and_derive_private_labels(tmp_path):
@@ -25,7 +25,7 @@ def test_media_and_records_retain_observations_and_derive_private_labels(tmp_pat
     session = AnalysisSession(export, build_identity_index(export.messages), 'media-record-fixture')
     items = [item.id for item in ITEMS_BY_ID.values() if item.domain in ('media', 'rec', 'hist', 'face', 'market')]
     snapshot = session.run('records', item_ids=items)
-    assert all((row['status'] == 'ok' for row in snapshot['results'].values())), session.engine.errors
+    assert_supported_results(snapshot)
     measures = snapshot['measures']
     assert set(measures['media.spaceTrend']['main']['rows']) == {'2025-01', '2026-01'}
     assert set(measures['hist.types']['main']['rows']) == {'2025-01', '2026-01'}
@@ -112,4 +112,4 @@ def test_migrated_media_record_and_face_domains_do_not_construct_payloads(monkey
     session = AnalysisSession(export, build_identity_index(export.messages), 'independent-domains')
     items = [item.id for item in ITEMS_BY_ID.values() if item.domain in domains]
     snapshot = session.run('independent', item_ids=items)
-    assert all((row['status'] == 'ok' for row in snapshot['results'].values())), session.engine.errors
+    assert_supported_results(snapshot)

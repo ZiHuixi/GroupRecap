@@ -371,6 +371,7 @@ def test_report_list_only_reads_the_index_and_skips_unpublished_or_unindexed_fil
             "group": {"name": "合成群", "analyzedMessages": 12},
             "privacy": {"mode": "private"}, "addressing": "uin",
             "bytes": 44_000_000, "exists": True,
+            "provider": "napcat", "providerName": "QQ",
             "compatibility": "compatible",
             "versions": {"appVersion": __version__, "analysisFormat": 1},
         }]}

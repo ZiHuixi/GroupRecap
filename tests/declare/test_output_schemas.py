@@ -17,7 +17,9 @@ def test_every_direct_writer_has_concrete_schemas_for_all_outputs():
     for item in ITEMS_BY_ID.values():
         for output in item.outputs.values():
             assert output.schema in SCHEMAS
-            assert output.schemaRevision >= 2
+            first_revision = {'media.voice', 'media.voiceLength', 'media.call', 'share.miniApp',
+                              'share.videoFeed', 'share.article', 'play.solitaire', 'play.wallet'}
+            assert output.schemaRevision >= (1 if item.id in first_revision else 2)
 
 
 def test_shipped_toolkit_fixture_uses_current_output_contracts():

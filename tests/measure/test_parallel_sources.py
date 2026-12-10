@@ -85,7 +85,11 @@ def test_complete_parallel_item_heads_match_all_serial_outputs(tmp_path, monkeyp
         raise AssertionError('Sealed recipe output was recomputed')
     actual_session.engine.computations = {key: forbidden for key in actual_session.engine.catalog}
     actual = actual_session.run('after', changes=changes)
-    assert all(row['status'] == 'ok' for row in actual['results'].values()), actual_session.engine.errors
+    assert not actual_session.engine.errors
+    def output_contracts(report):
+        return {key: {name: value for name, value in row.items() if name != 'signature'}
+                for key, row in report['results'].items()}
+    assert output_contracts(actual) == output_contracts(expected)
     assert actual['params'] == expected['params']
     assert actual['measures'] == expected['measures']
     close_readers()

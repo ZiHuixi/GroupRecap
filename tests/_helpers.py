@@ -22,6 +22,17 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+
+def assert_supported_results(snapshot):
+    from app.declare.registry import ITEMS_BY_ID
+
+    capabilities = set(snapshot['provenance']['capabilities'])
+    for key, row in snapshot['results'].items():
+        if set(ITEMS_BY_ID[key].requires) <= capabilities:
+            assert row['status'] == 'ok', (key, row)
+        else:
+            assert (row['status'], row.get('reasonCode')) == ('skipped', 'unsupported_capability'), (key, row)
+
 #: 2026-10-27T06:00:00Z == 14:00 Asia/Shanghai
 TS_2026_10_27_0600Z = 1793080800000
 
