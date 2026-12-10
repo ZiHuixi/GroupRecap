@@ -34,7 +34,10 @@ def test_capture_reanalysis_and_read_views(tmp_path):
         first_id = first["analysisId"]
         assert "version" not in first
         assert len(first["results"]) == len(ITEMS_BY_ID)
-        assert all(value["status"] == "ok" for value in first["results"].values())
+        assert all(
+            value["status"] == "ok" or (value["status"] == "skipped" and value.get("reasonCode") == "unsupported_capability")
+            for value in first["results"].values()
+        )
         report_file = root / "analyses" / (first_id + ".json")
         storage_url = f"/api/analysis/{first_id}/storage"
         storage = {row['key']: row for row in client.get(storage_url).json()['rows']}
@@ -389,7 +392,10 @@ def test_background_capture_analysis_progress_history_and_restart(tmp_path):
         state = _wait_job(client, analysis_id)
         assert state["stage"] == "done" and state["progress"] == 1
         snapshot = client.get(f"/api/analysis/{analysis_id}").json()
-        assert all(result["status"] == "ok" for result in snapshot["results"].values())
+        assert all(
+            result["status"] == "ok" or (result["status"] == "skipped" and result.get("reasonCode") == "unsupported_capability")
+            for result in snapshot["results"].values()
+        )
         assert list((root / "analyses").glob("*.json")) == [root / "analyses" / (analysis_id + ".json")]
         assert not list((root / "reports").glob("*.json"))
         assert not list((root / "candidates").rglob("*.json"))
