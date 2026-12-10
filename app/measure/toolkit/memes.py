@@ -444,6 +444,7 @@ def build_stage1(
     options: Optional[MemeOptions] = None,
     pair_factory=None,
     strip_input_urls=False,
+    clean_input=None,
     narrow=False,
 ) -> MemeStage1:
     """Normalize and tokenize documents; seal only the requested range for a single run."""
@@ -454,10 +455,10 @@ def build_stage1(
         raise ValueError(f'MemeStage1 requires min_len >= {STAGE1_MIN_LEN}')
     min_len, max_len = (opt.min_len, opt.doc_cap) if narrow else (STAGE1_MIN_LEN, None)
 
+    clean_fn = clean_input or (strip_urls if strip_input_urls else None)
+
     def analyze(text):
-        # The report previously consumed clean_corpus, which strips URLs once
-        # before the miner applies its own cleaning rules.
-        norm = normalize_text(clean_text(strip_urls(text) if strip_input_urls else text))
+        norm = normalize_text(clean_text(clean_fn(text) if clean_fn else text))
         if len(norm) < min_len or (max_len is not None and len(norm) > max_len):
             return None
         return norm, tuple(cut(norm))

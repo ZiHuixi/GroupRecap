@@ -935,8 +935,12 @@ def _report_head(document, data, assets, *, preview):
                               lambda match: match[1] + title, document, count=1)
         icon = assets.get('assets/emoji/trophy.png')
         if not preview and not hidden.intersection({'group_name', 'group_id', 'avatar'}):
-            from .raster_avatars import group_avatar
-            icon = group_avatar(str(group.get('id') or '')) or icon
+            local_icon = group.get('avatarUrl') if isinstance(group.get('avatarUrl'), str) and group['avatarUrl'].startswith('data:image/') else None
+            if local_icon:
+                icon = local_icon
+            else:
+                from .raster_avatars import group_avatar
+                icon = group_avatar(str(group.get('id') or '')) or icon
         document = document.replace(marker, f'<link rel="icon" href="{escape(icon)}">' if icon else '', 1)
 
     def license_link(match):

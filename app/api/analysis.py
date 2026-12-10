@@ -377,6 +377,13 @@ def list_analyses(request: Request, limit: int = Query(50, ge=1, le=500), offset
             if report_versions.newer_plan(versions):
                 compatibility = 'newer'
             versions.pop('outputs', None)
+            if 'provider' not in summary:
+                from .. import providers
+                gid = str((summary.get('group') or {}).get('id') or '')
+                inferred = 'wechat' if gid.endswith('@chatroom') or summary.get('addressing') == 'uid' else 'napcat'
+                spec = providers.get(inferred)
+                summary['provider'] = spec.id
+                summary['providerName'] = spec.display_name
             rows.append(dict(summary, analysisId=entry['analysis_id'], createdAt=entry['created_at'],
                              versions=versions, compatibility=compatibility,
                              bytes=info.st_size if info is not None else 0, exists=info is not None))
@@ -691,6 +698,9 @@ def preview_html(request: Request, analysis_id: str, body: dict = Body(...)):
         try:
             avatars = {row["pid"]: row.get("avatarUrl") or f"/api/analysis/{analysis_id}/assets/{row['avatarRef']}"
                        for row in snapshot["roster"] if row.get("avatarUrl") or row.get("avatarRef")}
+            group_ref = (snapshot.get("group") or {}).get("avatarRef")
+            if group_ref and "avatar" not in snapshot.get("privacy", {}).get("hide", []):
+                avatars["__group__"] = f"/api/analysis/{analysis_id}/assets/{group_ref}"
             return HTMLResponse(render_analysis(snapshot, layout, avatars=avatars, preview=True, media=media,
                                                 review_expressions=_report_expressions(request, snapshot, manifest, layout),
                                                 deferred_scenes=True))
@@ -726,7 +736,8 @@ def preview_reader(request: Request, analysis_id: str, member: str, theme: str |
 
 
 def _avatar_bytes(request, snapshot, resource_id):
-    if not any(row.get("avatarRef") == resource_id for row in snapshot["roster"]):
+    group_ref = (snapshot.get("group") or {}).get("avatarRef")
+    if group_ref != resource_id and not any(row.get("avatarRef") == resource_id for row in snapshot["roster"]):
         raise HTTPException(404, "没有这张头像")
     try:
         return asset_store.read(request.app.state.paths.assets,
@@ -737,6 +748,13 @@ def _avatar_bytes(request, snapshot, resource_id):
 
 def inline_avatars(request, snapshot):
     result = {}
+    group_ref = (snapshot.get("group") or {}).get("avatarRef")
+    if group_ref and "avatar" not in snapshot.get("privacy", {}).get("hide", []):
+        try:
+            data = _avatar_bytes(request, snapshot, group_ref)
+            result["__group__"] = "data:image/webp;base64," + base64.b64encode(data).decode("ascii")
+        except HTTPException:
+            pass
     for row in snapshot["roster"]:
         if row.get("avatarUrl"):
             result[row["pid"]] = row["avatarUrl"]
@@ -776,6 +794,26 @@ def _html_with_assets(request, snapshot, manifest, layout, *, full_plan=_UNSET_P
         })
     except (template_files.TemplateError, LayoutError) as error:
         raise HTTPException(400, str(error)) from None
+
+
+@router.get("/{analysis_id}/group-avatar")
+def get_group_avatar(request: Request, analysis_id: str):
+    snapshot = _load(request, analysis_id)
+    if "avatar" in snapshot.get("privacy", {}).get("hide", []):
+        raise HTTPException(404, "群头像已隐藏")
+    group_ref = (snapshot.get("group") or {}).get("avatarRef")
+    if group_ref:
+        return Response(_avatar_bytes(request, snapshot, group_ref), media_type="image/webp",
+                        headers={"Cache-Control": "private, max-age=3600"})
+    reference = _dataset_reference(request, snapshot)
+    if reference and (snapshot.get("provenance") or {}).get("provider") == "wechat":
+        from ..corpus.store import corpus_path
+        from ..wechat.archive import archive_group_avatar
+        data = archive_group_avatar(corpus_path(request.app.state.paths.corpora_root, reference["corpusId"]),
+                                    reference.get("datasetId"))
+        if data:
+            return Response(data, media_type="image/webp", headers={"Cache-Control": "private, max-age=3600"})
+    raise HTTPException(404, "此报告没有可用的群头像")
 
 
 @router.get("/{analysis_id}/assets/{resource_id}")

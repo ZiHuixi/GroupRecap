@@ -4,7 +4,7 @@ from collections import Counter
 
 from .budget import Allocation
 
-DEFAULTS = dict(personalTop=10, edge=256, memberScope="all", memberValue=1, groupImages=True)
+DEFAULTS = dict(personalTop=10, edge=256, memberScope="all", memberValue=1, groupImages=True, maxTotal=0)
 LEGACY_OPTIONS = {"limit", "mediaBytes"}
 IMAGE_SOURCES = {"pack.top::main", "pack.favorite::main", "media.hotImage::main"}
 
@@ -37,6 +37,7 @@ def settings(value=None):
         ("personalTop", 0, 2**53 - 1),
         ("edge", 128, 512),
         ("memberValue", 1, 2**53 - 1),
+        ("maxTotal", 0, 2**53 - 1),
     ):
         if type(result[key]) is not int or not low <= result[key] <= high:
             raise ValueError("素材选项超出范围：" + key)
@@ -145,7 +146,7 @@ def demand(analysis, group_layout, personal_layout, options=None, *, budget=None
             return {pid: rows for pid, rows in eligible.items() if members.get(pid, 0) >= value}
         return eligible
 
-    def evaluate(people, max_top, capture=None, group_keys=()):
+    def evaluate(people, max_top, capture=None, group_keys=(), max_total=0):
         selected, considered = {}, set()
         choices, scores = [], []
         requested_keys, requested_visible = [], {}
@@ -165,6 +166,8 @@ def demand(analysis, group_layout, personal_layout, options=None, *, budget=None
                 if key in considered:
                     continue
                 considered.add(key)
+                if max_total > 0 and len(selected) >= max_total:
+                    continue
                 size = sizes.get(key, estimated_size)
                 if not allocation.add(size):
                     continue
@@ -200,31 +203,33 @@ def demand(analysis, group_layout, personal_layout, options=None, *, budget=None
 
     selected_people = scoped(options["memberScope"], options["memberValue"])
     current_group = group_keys if options["groupImages"] else []
-    choices, scores, requested_keys, requested_visible = evaluate(selected_people, limit, requested, current_group)
+    choices, scores, requested_keys, requested_visible = evaluate(
+        selected_people, limit, requested, current_group, max_total=options["maxTotal"],
+    )
     current = choices[requested]
     presets = []
     preferred = None
     if with_presets:
         # Tier 0 fetches nothing, so it needs no capacity, no request and no warning.
         presets.append({**evaluate(eligible, 0)[0][0], "tier": 0, "groupImages": False,
-                        "memberScope": "all", "memberValue": 1})
+                        "memberScope": "all", "memberValue": 1, "maxTotal": 0})
         all_choices, all_scores = choices, scores
-        if selected_people is not eligible or not options["groupImages"]:
+        if selected_people is not eligible or not options["groupImages"] or options["maxTotal"] > 0:
             all_choices, all_scores, _, _ = evaluate(eligible, limit, group_keys=group_keys)
         presets.append({**all_choices[0], "tier": 1, "groupImages": True,
-                        "memberScope": "all", "memberValue": 1})
+                        "memberScope": "all", "memberValue": 1, "maxTotal": 0})
         preferred = presets[1]
         if eligible and limit and all_choices[1]["fits"]:
             highest = max(choice["personalTop"] for choice in all_choices if choice["fits"])
             suitable = recommended_depth(all_choices, all_scores, highest)
             presets.append({**all_choices[1], "tier": 2, "groupImages": True,
-                            "memberScope": "all", "memberValue": 1})
+                            "memberScope": "all", "memberValue": 1, "maxTotal": 0})
             if 1 < suitable < highest:
                 presets.append({**all_choices[suitable], "tier": 3, "groupImages": True,
-                                "memberScope": "all", "memberValue": 1})
+                                "memberScope": "all", "memberValue": 1, "maxTotal": 0})
             if highest > 1:
                 presets.append({**all_choices[highest], "tier": 4, "groupImages": True,
-                                "memberScope": "all", "memberValue": 1})
+                                "memberScope": "all", "memberValue": 1, "maxTotal": 0})
             has_cdn = any(preset.get("cdnCount", 0) > 0 for preset in presets[1:])
             if not has_cdn:
                 # Tier 0 also has personalTop 0, so it must never win this lookup.
@@ -250,7 +255,7 @@ def demand(analysis, group_layout, personal_layout, options=None, *, budget=None
             if cutoff:
                 choice = evaluate(scoped("top", cutoff), 1, group_keys=group_keys)[0][1]
                 presets.append({**choice, "tier": 2, "groupImages": True,
-                                "memberScope": "top", "memberValue": cutoff})
+                                "memberScope": "top", "memberValue": cutoff, "maxTotal": 0})
                 if not any(preset.get("cdnCount", 0) > 0 for preset in presets[1:]):
                     preferred = presets[-1]
         for preset in presets[1:]:

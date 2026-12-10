@@ -3,9 +3,12 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { deleteHistoryTask, deleteUnreferencedArchive, fetchHistory, fetchUnreferencedArchives, historyBusy, historyDate, historyReady, historyTaskPath, napcatAction, qqGroupAvatar, type HistoryTask, type UnreferencedArchive } from '../api/napcat'
 import { fetchAllArchives, fetchProviders, type ArchiveEntry, type ProviderMeta } from '../api/providers'
+import { analyzeWechat } from '../api/wechat'
 import { deleteAnalysis } from '../api/analysis'
 import AnalysisPrivacy from '../components/AnalysisPrivacy.vue'
+import ChatSource from '../components/ChatSource.vue'
 import DeleteListAction from '../components/DeleteListAction.vue'
+import GroupAvatar from '../components/GroupAvatar.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { bytes, duration } from '../lib/format'
 import { analysisDateRange, analysisProgressLocation, forgetAnalysis, progressRoute } from '../lib/report-workflow'
@@ -17,8 +20,42 @@ const tasks = ref<HistoryTask[]>([])
 const archives = ref<UnreferencedArchive[]>([])
 const providerList = ref<ProviderMeta[]>([])
 const externalArchives = ref<ArchiveEntry[]>([])
+const sourceFilter = ref<'all' | string>('all')
 const activeId = ref(String(route.query.task || ''))
-const selected = computed(() => tasks.value.find(task => task.id === activeId.value) ?? tasks.value[0])
+const activeArchiveKey = ref(String(route.query.archive || ''))
+const filteredTasks = computed(() =>
+  sourceFilter.value === 'all' || sourceFilter.value === 'napcat' ? tasks.value : [],
+)
+const filteredExternal = computed(() =>
+  externalArchives.value.filter(item => sourceFilter.value === 'all' || item.provider === sourceFilter.value),
+)
+const totalRecordCount = computed(() => tasks.value.length + externalArchives.value.length)
+const historySources = computed(() => {
+  const rows: { id: string; label: string; count: number }[] = []
+  if (tasks.value.length) rows.push({ id: 'napcat', label: 'QQ', count: tasks.value.length })
+  const extCounts = new Map<string, { id: string; label: string; count: number }>()
+  for (const item of externalArchives.value) {
+    const existing = extCounts.get(item.provider)
+    if (existing) existing.count += 1
+    else extCounts.set(item.provider, { id: item.provider, label: item.providerName || item.provider, count: 1 })
+  }
+  return [...rows, ...extCounts.values()]
+})
+const selectedArchive = computed(() => {
+  if (activeArchiveKey.value) {
+    return filteredExternal.value.find(item => `${item.provider}:${item.dataset.datasetId}` === activeArchiveKey.value)
+  }
+  if (!filteredTasks.value.length && filteredExternal.value.length) return filteredExternal.value[0]
+  return undefined
+})
+const selected = computed(() => {
+  if (selectedArchive.value) return undefined
+  return filteredTasks.value.find(task => task.id === activeId.value) ?? filteredTasks.value[0]
+})
+const selectedProviderPrivacyLabels = computed(() => {
+  const providerId = selectedArchive.value?.provider || 'napcat'
+  return providerList.value.find(item => item.id === providerId)?.privacyLabels
+})
 const loaded = ref(false)
 const loadError = ref('')
 const actionError = ref('')
@@ -111,12 +148,47 @@ async function poll() {
   if (!closed) timer = setTimeout(poll, 3000)
 }
 
-watch(() => route.query.task, task => { activeId.value = String(task || '') })
-watch(() => selected.value?.id, () => { panel.value = ''; actionError.value = '' })
+watch(() => route.query.task, task => {
+  activeId.value = String(task || '')
+  if (activeId.value) activeArchiveKey.value = ''
+})
+watch(() => route.query.archive, archive => {
+  activeArchiveKey.value = String(archive || '')
+  if (activeArchiveKey.value) activeId.value = ''
+})
+watch(() => selected.value?.id ?? selectedArchive.value?.dataset.datasetId, () => { panel.value = ''; actionError.value = '' })
 
 function select(task: HistoryTask) {
+  activeArchiveKey.value = ''
   activeId.value = task.id
   void router.replace({ name: 'history', query: { task: task.id } })
+}
+
+function selectArchive(entry: ArchiveEntry) {
+  const key = `${entry.provider}:${entry.dataset.datasetId}`
+  activeId.value = ''
+  activeArchiveKey.value = key
+  void router.replace({ name: 'history', query: { archive: key } })
+}
+
+function archiveGroupAvatar(entry: ArchiveEntry) {
+  if (entry.provider === 'wechat') {
+    return `/api/wechat/archives/${encodeURIComponent(entry.dataset.corpusId)}/${encodeURIComponent(entry.dataset.datasetId)}/group-avatar`
+  }
+  return undefined
+}
+
+async function analyzeExternalArchive(entry: ArchiveEntry) {
+  busy.value = true
+  actionError.value = ''
+  try {
+    const result = await analyzeWechat(entry.dataset, privacy.value)
+    if (!closed) await router.push(progressRoute(result.analysisId, 'wechat'))
+  } catch (error) {
+    actionError.value = (error as Error).message
+  } finally {
+    busy.value = false
+  }
 }
 
 async function removeTask(task: HistoryTask) {
@@ -245,43 +317,93 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
     </header>
     <div v-if="loadError" class="desk-alert row" role="alert">{{ loadError }} <button class="btn btn-sm" @click="refresh">重试</button></div>
     <p v-if="!loaded && !loadError" class="desk-state" role="status">正在读取聊天记录…</p>
-    <div v-else-if="loaded && !selected && !externalArchives.length" class="empty" role="status">
+    <div v-else-if="loaded && !tasks.length && !externalArchives.length" class="empty" role="status">
       <span class="desk-glyph"><WorkspaceIcon name="history" /></span><strong>还没有聊天记录</strong>
     </div>
-    <section v-if="externalArchives.length" class="card" aria-label="其他来源归档" style="margin-bottom: 16px; padding: 16px;">
-      <header class="row" style="justify-content: space-between; margin-bottom: 10px;">
-        <h2 style="margin: 0; font-size: var(--text-body);">其他信息源归档</h2>
-        <span class="muted tiny">{{ externalArchives.length }} 份</span>
-      </header>
-      <div class="history-list" style="max-height: none;">
-        <div v-for="entry in externalArchives" :key="entry.provider + ':' + entry.dataset.datasetId" class="history-list-row">
-          <RouterLink class="history-entry" :to="providerList.find(p => p.id === entry.provider)?.acquireRoute || '/' + entry.provider">
-            <span class="pill">{{ entry.providerName }}</span>
-            <span><strong>{{ entry.groupName || entry.dataset.corpusId.slice(0, 8) }}</strong>
-              <small class="muted num">{{ historyDate(entry.dataset.startMs / 1000) }} — {{ historyDate(entry.dataset.endMs / 1000) }} · {{ entry.archived }} 条</small></span>
-          </RouterLink>
-        </div>
-      </div>
-    </section>
 
-    <div v-if="selected" class="history-layout">
+    <div v-if="historySources.length > 1" class="source-tabs" role="group" aria-label="按来源筛选聊天记录">
+      <button type="button" class="source-tab" :aria-pressed="sourceFilter === 'all'" @click="sourceFilter = 'all'">
+        全部来源 <span class="num">{{ totalRecordCount }}</span>
+      </button>
+      <button v-for="opt in historySources" :key="opt.id" type="button" class="source-tab" :data-provider="opt.id"
+        :aria-pressed="sourceFilter === opt.id" @click="sourceFilter = opt.id">
+        {{ opt.label }} <span class="num">{{ opt.count }}</span>
+      </button>
+    </div>
+
+    <div v-if="selected || selectedArchive" class="history-layout">
       <div class="history-list" role="group" aria-label="已获取的聊天记录">
-        <div v-for="task in tasks" :key="task.id" class="history-list-row" :class="{ selected: task.id === selected.id }">
-          <button class="history-entry" :aria-pressed="task.id === selected.id" :disabled="busy" @click="select(task)">
-            <span class="history-avatar" aria-hidden="true">{{ (task.spec.name || task.spec.group).slice(0, 1) }}<img :src="qqGroupAvatar(task.spec.group)" :key="task.spec.group" alt="" loading="lazy" referrerpolicy="no-referrer" @error="($event.target as HTMLImageElement).hidden = true" /></span>
-            <span><strong>{{ task.spec.name || task.spec.group }}</strong><small class="muted num">{{ historyDate(task.spec.start) }} — {{ historyDate(task.spec.end) }}</small></span>
+        <div v-for="task in filteredTasks" :key="'napcat:' + task.id" class="history-list-row"
+          data-provider="napcat" :class="{ selected: selected?.id === task.id }">
+          <button class="history-entry" :aria-pressed="selected?.id === task.id" :disabled="busy" @click="select(task)">
+            <GroupAvatar :name="task.spec.name || task.spec.group" :src="qqGroupAvatar(task.spec.group)" provider="napcat" />
+            <span>
+              <span class="entry-title-row"><strong>{{ task.spec.name || task.spec.group }}</strong><ChatSource provider="napcat" /></span>
+              <small class="muted num">{{ historyDate(task.spec.start) }} — {{ historyDate(task.spec.end) }}</small>
+            </span>
           </button>
           <DeleteListAction :item="`${task.spec.name || task.spec.group} · ${historyDate(task.spec.start)} 至 ${historyDate(task.spec.end)}`"
             label="删除聊天记录" description="将删除这条记录和续传断点。最后一条引用删除后，消息归档也会清理。"
             :remove="() => removeTask(task)" :disabled="busy || hasActiveFetch" disabled-reason="请先暂停聊天获取" />
         </div>
+        <div v-for="entry in filteredExternal" :key="entry.provider + ':' + entry.dataset.datasetId" class="history-list-row"
+          :data-provider="entry.provider" :class="{ selected: selectedArchive?.dataset.datasetId === entry.dataset.datasetId }">
+          <button class="history-entry" :aria-pressed="selectedArchive?.dataset.datasetId === entry.dataset.datasetId" :disabled="busy" @click="selectArchive(entry)">
+            <GroupAvatar :name="entry.groupName || entry.dataset.corpusId.slice(0, 8)" :src="archiveGroupAvatar(entry)" :provider="entry.provider" />
+            <span>
+              <span class="entry-title-row"><strong>{{ entry.groupName || entry.dataset.corpusId.slice(0, 8) }}</strong><ChatSource :provider="entry.provider" :label="entry.providerName" /></span>
+              <small class="muted num">{{ historyDate(entry.dataset.startMs / 1000) }} — {{ historyDate(entry.dataset.endMs / 1000) }} · {{ entry.archived.toLocaleString('zh-CN') }} 条</small>
+            </span>
+          </button>
+        </div>
       </div>
-      <section class="card history-detail">
+      <section v-if="selectedArchive" class="card history-detail">
         <div class="history-content">
           <header class="history-head">
             <div class="history-identity">
-              <span class="history-avatar" aria-hidden="true">{{ (selected.spec.name || selected.spec.group).slice(0, 1) }}<img :src="qqGroupAvatar(selected.spec.group)" :key="selected.spec.group" alt="" referrerpolicy="no-referrer" @error="($event.target as HTMLImageElement).hidden = true" /></span>
-              <div><h2>{{ selected.spec.name || selected.spec.group }}</h2><p class="muted num">群 {{ selected.spec.group }} · {{ historyDate(selected.spec.start) }} — {{ historyDate(selected.spec.end) }}</p></div>
+              <GroupAvatar :name="selectedArchive.groupName || '微信群聊'" :src="archiveGroupAvatar(selectedArchive)" :provider="selectedArchive.provider" eager />
+              <div>
+                <div class="entry-title-row">
+                  <h2>{{ selectedArchive.groupName || selectedArchive.dataset.corpusId.slice(0, 8) }}</h2>
+                  <ChatSource :provider="selectedArchive.provider" :label="selectedArchive.providerName" />
+                </div>
+                <p class="muted num">{{ historyDate(selectedArchive.dataset.startMs / 1000) }} — {{ historyDate(selectedArchive.dataset.endMs / 1000) }}<template v-if="selectedArchive.wechatVersion"> · 微信 {{ selectedArchive.wechatVersion }}</template></p>
+              </div>
+            </div>
+            <span class="pill pill-accent">已归档</span>
+          </header>
+          <dl class="desk-overview">
+            <div><dt>已归档消息</dt><dd>{{ (selectedArchive.archived ?? 0).toLocaleString('zh-CN') }} <small>条</small></dd></div>
+            <div><dt>参与分析消息</dt><dd>{{ (selectedArchive.analyzed ?? 0).toLocaleString('zh-CN') }} <small>条</small></dd></div>
+          </dl>
+          <form v-if="panel === 'analysis'" id="external-analysis" class="analysis-config" @submit.prevent="analyzeExternalArchive(selectedArchive)">
+            <h3>分析隐私设置</h3>
+            <AnalysisPrivacy v-model="privacy" :disabled="busy" :labels="selectedProviderPrivacyLabels" />
+          </form>
+          <p v-if="actionError" class="desk-alert" role="alert">{{ actionError }}</p>
+        </div>
+        <footer class="panel-actions history-actions">
+          <template v-if="panel === 'analysis'">
+            <button class="btn" :disabled="busy" @click="panel = ''">取消</button>
+            <button class="btn btn-primary" form="external-analysis" type="submit" :disabled="busy || !selectedArchive.archived">{{ busy ? '正在提交…' : '开始分析此归档' }}</button>
+          </template>
+          <template v-else>
+            <RouterLink class="btn" :to="providerList.find(p => p.id === selectedArchive?.provider)?.acquireRoute || '/wechat'">补充或重新获取</RouterLink>
+            <div class="desk-actions">
+              <button class="btn btn-primary" :disabled="busy || !selectedArchive.archived" @click="panel = 'analysis'; privacy = { mode: 'share', hide: [] }">开始分析</button>
+            </div>
+          </template>
+        </footer>
+      </section>
+      <section v-else-if="selected" class="card history-detail">
+        <div class="history-content">
+          <header class="history-head">
+            <div class="history-identity">
+              <GroupAvatar :name="selected.spec.name || selected.spec.group" :src="qqGroupAvatar(selected.spec.group)" provider="napcat" eager />
+              <div>
+                <div class="entry-title-row"><h2>{{ selected.spec.name || selected.spec.group }}</h2><ChatSource provider="napcat" /></div>
+                <p class="muted num">群 {{ selected.spec.group }} · {{ historyDate(selected.spec.start) }} — {{ historyDate(selected.spec.end) }}</p>
+              </div>
             </div>
             <span class="pill" :class="{ 'pill-accent': historyReady(selected.status) }">{{ statusText(selected) }}</span>
           </header>
@@ -407,16 +529,21 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
 </template>
 
 <style scoped>
-.history-layout { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2.6fr); gap: 18px; align-items: start; }
+.source-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+.source-tab { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); color: var(--muted); font-size: var(--text-sm); font-weight: 550; }
+.source-tab:hover { border-color: var(--accent); color: var(--fg); }
+.source-tab[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.source-tab[data-provider='wechat'][aria-pressed='true'] { border-color: var(--wechat-color); background: color-mix(in srgb, var(--wechat-color) 11%, var(--panel)); color: var(--wechat-color); }
+.history-layout { display: grid; grid-template-columns: minmax(250px, 1fr) minmax(0, 2.5fr); gap: 18px; align-items: start; }
 .history-list { display: grid; gap: 7px; max-height: 68vh; overflow: auto; padding: 3px; }
-.history-list-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-right: 5px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); }
+.history-list-row { --row-tint: var(--accent); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-right: 5px; border: 1px solid var(--border); border-inline-start: 4px solid var(--row-tint); border-radius: var(--radius-sm); background: var(--panel); }
+.history-list-row[data-provider='wechat'] { --row-tint: var(--wechat-color); }
 .history-list-row:hover { background: var(--panel-2); }
-.history-list-row.selected { border-color: var(--accent); background: var(--accent-soft); }
-.history-entry { display: flex; gap: 10px; align-items: center; min-width: 0; padding: 9px 8px 9px 11px; text-align: left; border: 0; border-radius: var(--radius-sm); background: transparent; }
-.history-avatar { width: 38px; height: 38px; flex: none; position: relative; display: grid; place-items: center; border-radius: 12px; overflow: hidden; font-weight: 700; background: var(--accent-soft); color: var(--accent); }
-.history-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.history-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.history-identity .history-avatar { width: 50px; height: 50px; }
+.history-list-row.selected { border-color: var(--row-tint); background: color-mix(in srgb, var(--row-tint) 8%, var(--panel)); }
+.history-entry { display: flex; gap: 10px; align-items: center; min-width: 0; padding: 9px 8px 9px 11px; text-align: left; border: 0; border-radius: var(--radius-sm); background: transparent; --group-avatar-size: 38px; }
+.entry-title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.entry-title-row strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-identity { --group-avatar-size: 50px; display: flex; align-items: center; gap: 12px; min-width: 0; }
 .history-identity p { margin-top: 3px; }
 .desk-heading .desk-actions { flex-wrap: wrap; }
 .history-entry > span { min-width: 0; }

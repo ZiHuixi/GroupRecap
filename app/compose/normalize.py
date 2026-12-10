@@ -65,7 +65,7 @@ def normalize_plan(raw, template_id, *, personal=False):
             count += 1
             if count > 480:
                 raise LayoutError("版面模块数超过上限")
-            fields(node, {"id", "group", "items", "motion", "tier", "module", "source", "fallbackSources", "when", "background", "modules", "options", "data", "hidden"})
+            fields(node, {"id", "group", "items", "motion", "tier", "module", "source", "fallbackSources", "when", "optionOverrides", "background", "modules", "options", "data", "hidden"})
             if "items" in node:
                 nodes(node["items"], depth + 1)
             if "modules" in node:
@@ -73,7 +73,7 @@ def normalize_plan(raw, template_id, *, personal=False):
                 if not isinstance(slots, list) or len(slots) > 4:
                     raise LayoutError("每屏最多四个槽位")
                 for slot in slots:
-                    fields(slot, {"module", "source", "fallbackSources", "when", "options", "data", "hidden"})
+                    fields(slot, {"module", "source", "fallbackSources", "when", "optionOverrides", "options", "data", "hidden"})
     nodes(plan["items"])
     for key, node in plan["overrides"].items():
         if not isinstance(key, str) or not key or len(key) > 512:

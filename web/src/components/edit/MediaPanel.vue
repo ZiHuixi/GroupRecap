@@ -8,10 +8,10 @@ import type { Plan } from '../../types'
 const props = defineProps<{reportId:string; template:string; plan:Plan}>()
 const emit = defineEmits<{(e:'close'):void; (e:'updated'):void}>()
 type MemberScope = 'all' | 'top' | 'minMessages'
-type Options = {personalTop:number; edge:number; memberScope:MemberScope; memberValue:number; groupImages:boolean}
+type Options = {personalTop:number; edge:number; memberScope:MemberScope; memberValue:number; groupImages:boolean; maxTotal:number}
 type Choice = {personalTop:number; distinct:number; selectedCount:number; estimatedBytes:number;
   unknown:number; coveredMembers:number; fits:boolean}
-type Preset = Choice & {tier:number; memberScope:MemberScope; memberValue:number; groupImages:boolean;
+type Preset = Choice & {tier:number; memberScope:MemberScope; memberValue:number; groupImages:boolean; maxTotal?:number;
   risk?:string; riskLevel?:'light'|'strong'}
 type MediaConnection = {required?:boolean; state:'unprepared'|'stopped'|'starting'|'login'|'wrongAccount'|'busy'|'ready'|'localSnapshot'; message:string; setupRoute?:string; setupLabel?:string}
 type MediaProgress = {total:number; processed:number; ready:number; failed:number;
@@ -22,7 +22,7 @@ type Manifest = {activeJob:string|null; provider:string; providerName?:string; c
   capacity:{bytes:number; files:number; fileBytes:number; baseline:{deployedBytes:number; zipBytes:number; fileCount:number}};
   choices:Choice[]; presets:Preset[];
   resources:{key:string;status:string;bytes?:number;animated?:boolean;evidence?:string;reason?:string;failed?:boolean}[]}
-const manifest = ref<Manifest|null>(null), options = ref<Options>({personalTop:0, edge:256, memberScope:'all', memberValue:1, groupImages:true})
+const manifest = ref<Manifest|null>(null), options = ref<Options>({personalTop:0, edge:256, memberScope:'all', memberValue:1, groupImages:true, maxTotal:0})
 const scheme = ref<number | 'custom'>()
 const edgeSizes = [128, 192, 256, 384, 512]
 const tierNames = ['不获取', '仅群聊', '基础', '均衡', '丰富']
@@ -38,8 +38,9 @@ function sameScope(a: Pick<Options,'memberScope'|'memberValue'>, b: Pick<Options
   return a.memberScope === b.memberScope && (a.memberScope === 'all' || a.memberValue === b.memberValue)
 }
 
-function samePlan(a: Omit<Options,'edge'>, b: Omit<Options,'edge'>) {
-  return a.personalTop === b.personalTop && a.groupImages === b.groupImages && sameScope(a, b)
+type PlanLike = Omit<Options,'edge'|'maxTotal'> & {maxTotal?:number}
+function samePlan(a: PlanLike, b: PlanLike) {
+  return a.personalTop === b.personalTop && a.groupImages === b.groupImages && (a.maxTotal ?? 0) === (b.maxTotal ?? 0) && sameScope(a, b)
 }
 
 const personalLimit = computed(() => manifest.value?.personalImageLimit ?? 0)
@@ -47,11 +48,13 @@ const dirty = computed(() => !!manifest.value && (!samePlan(options.value, manif
   options.value.edge !== manifest.value.options.edge))
 const validOptions = computed(() => Number.isInteger(options.value.personalTop) &&
   options.value.personalTop >= 0 && options.value.personalTop <= personalLimit.value && edgeSizes.includes(options.value.edge) &&
+  Number.isSafeInteger(options.value.maxTotal) && options.value.maxTotal >= 0 &&
   (options.value.memberScope === 'all' || (Number.isSafeInteger(options.value.memberValue) && options.value.memberValue > 0)))
 const customEstimate = computed(() => {
   const current = manifest.value
   if (!current || options.value.edge !== current.options.edge ||
       options.value.groupImages !== current.options.groupImages ||
+      (options.value.maxTotal ?? 0) !== (current.options.maxTotal ?? 0) ||
       (options.value.personalTop > 0 && !sameScope(options.value, current.options))) return
   return current.choices.find(choice => choice.personalTop === options.value.personalTop)
 })
@@ -85,7 +88,8 @@ function choosePreset(preset:Preset) {
   if (!manifest.value) return
   scheme.value = preset.tier
   options.value = {edge:manifest.value.options.edge, personalTop:preset.personalTop,
-    memberScope:preset.memberScope, memberValue:preset.memberValue, groupImages:preset.groupImages}
+    memberScope:preset.memberScope, memberValue:preset.memberValue, groupImages:preset.groupImages,
+    maxTotal:preset.maxTotal ?? 0}
 }
 
 async function refresh(remeasure = false) {
@@ -226,11 +230,12 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
                          aria-describedby="media-scheme-custom" @change="scheme = 'custom'" />
                   <strong>自定义</strong>
                 </span>
-                <span id="media-scheme-custom" class="scheme-details">调整每人张数和压缩尺寸</span>
+                <span id="media-scheme-custom" class="scheme-details">自定义总上限、每人张数和压缩尺寸</span>
               </label>
             </div>
             <div v-if="scheme === 'custom'" class="media-options">
               <label class="media-check"><input v-model="options.groupImages" type="checkbox" />群聊页配图</label>
+              <label>总张数上限（0 不限）<input v-model.number="options.maxTotal" class="input" type="number" min="0" step="1" /></label>
               <label v-if="personalLimit">每人最多几张<input v-model.number="options.personalTop" class="input" type="number" min="0" :max="personalLimit" step="1" /></label>
               <label v-if="personalLimit && options.personalTop > 0">个人页配图范围<select v-model="options.memberScope" class="select">
                 <option value="all">所有成员</option><option value="top">按发言量取前几名</option><option value="minMessages">达到发言条数</option>
@@ -240,7 +245,8 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
               <p v-if="customEstimate" class="muted">
                 {{ customEstimate.selectedCount }} 张 · {{ customEstimate.unknown ? '约 ' : '' }}{{ mb(customEstimate.estimatedBytes) }}
                 <template v-if="customEstimate.personalTop"> · 个人页覆盖 {{ customEstimate.coveredMembers }} / {{ manifest.personalMembers }} 人</template>
-                <template v-if="!customEstimate.fits"> · 容量不足，少放 {{ customEstimate.distinct - customEstimate.selectedCount }} 张</template>
+                <template v-if="options.maxTotal > 0"> · 已按总上限 {{ options.maxTotal }} 张截断</template>
+                <template v-else-if="!customEstimate.fits"> · 容量不足，少放 {{ customEstimate.distinct - customEstimate.selectedCount }} 张</template>
               </p>
               <p v-else class="muted">{{ validOptions ? '应用后计算张数和体积' : '请输入有效张数和成员范围' }}</p>
             </div>
@@ -255,7 +261,7 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
             <p class="muted">已获取 {{ manifest.ready }} 张 · {{ mb(manifest.bytes) }}</p>
           </div>
           <p v-if="!dirty && manifest.capacityExcluded" class="warn">已有 {{ manifest.capacityExcluded }} 张图片因实际体积超出容量，无法纳入报告。</p>
-          <p v-else-if="!dirty && manifest.omitted" class="warn">受容量限制，当前方案预计少放 {{ manifest.omitted }} 张图。</p>
+          <p v-else-if="!dirty && manifest.omitted && !manifest.options.maxTotal" class="warn">受容量限制，当前方案预计少放 {{ manifest.omitted }} 张图。</p>
           <div v-if="usesNapCat" class="desk-note media-connection">
             <WorkspaceIcon name="connection" :size="17" />
             <div role="status">

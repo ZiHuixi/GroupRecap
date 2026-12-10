@@ -59,6 +59,7 @@ class IdentityPolicy:
     separate_unknown_senders: bool = False
     identity_cache_tag: str = "identity-v1"
     filter_cache_tag: str = "filtered-v4"
+    inline_text_syntax: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -134,6 +134,7 @@ def detect_repeats(
     key_of=None,
     name_of=None,
     retain_all: bool = False,
+    excluded=None,
 ) -> RepeatResult:
     """一次扫描产出复读事件 + 复读者 + 首发者。
 
@@ -191,7 +192,7 @@ def detect_repeats(
                     finish(expired)
         raw = msg.text or ""
         text = raw.strip()
-        if len(text) < min_chars or len(text) > max_chars:
+        if len(text) < min_chars or len(text) > max_chars or (excluded and excluded(text)):
             #: 短消息不参与判定，但它照样占一个位置，会被算进 max_skipped
             continue
         norm = norm_fn(text)

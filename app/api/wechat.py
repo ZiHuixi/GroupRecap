@@ -13,13 +13,14 @@ from time import monotonic
 from uuid import uuid4
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi.responses import Response
 
 from .analysis import _identity, _policy
 from .system import require_local_api
 from ..corpus.store import Corpus, corpus_path
 from ..declare.input_settings import input_settings
 from ..infra.jobs import JobRegistry, TaskFailure, start_task
-from ..wechat.archive import PROVIDER, acquire, preview
+from ..wechat.archive import PROVIDER, acquire, archive_group_avatar, preview
 from ..wechat import discovery, native
 from ..wechat.keys import KeyRecoveryError
 from ..wechat.keystore import Keystore
@@ -324,6 +325,22 @@ def list_archives(request: Request):
         except (OSError, ValueError, sqlite3.Error):
             continue
     return {'archives': result}
+
+
+@router.get('/archives/{corpus_id}/{dataset_id}/group-avatar')
+def wechat_archive_group_avatar(request: Request, corpus_id: str, dataset_id: str):
+    if not (IDENT.fullmatch(corpus_id) and IDENT.fullmatch(dataset_id)):
+        raise HTTPException(400, '归档标识无效')
+    path = corpus_path(_root(request), corpus_id)
+    if not path.is_file():
+        raise HTTPException(404, '找不到归档群头像')
+    try:
+        data = archive_group_avatar(path, dataset_id)
+    except (OSError, ValueError, sqlite3.Error):
+        data = None
+    if not data:
+        raise HTTPException(404, '该归档暂无群头像')
+    return Response(data, media_type='image/webp', headers={'Cache-Control': 'private, max-age=3600'})
 
 
 @router.post('/archives/{corpus_id}/{dataset_id}/analyze', status_code=202)

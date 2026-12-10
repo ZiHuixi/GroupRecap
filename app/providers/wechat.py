@@ -25,13 +25,16 @@ def _publish_wechat_avatars(request: Any, export: Any, snapshot: dict, policy: A
     if policy.hides("avatar"):
         return
     from ..infra import asset_store
-    from ..wechat.archive import report_avatars
+    from ..wechat.archive import report_avatars, report_group_avatar
 
     rows = {row["pid"]: row for row in snapshot["roster"]}
     upload_id = snapshot["provenance"]["uploadId"]
     for pid, data in report_avatars(export, rows):
         resource = asset_store.publish(request.app.state.paths.assets, upload_id, data)
         rows[pid]["avatarRef"] = resource
+    group_data = report_group_avatar(export)
+    if group_data:
+        snapshot["group"]["avatarRef"] = asset_store.publish(request.app.state.paths.assets, upload_id, group_data)
 
 
 def _list_wechat_archives(request: Any) -> list[dict[str, Any]]:
@@ -84,7 +87,8 @@ WECHAT_PROVIDER = ProviderSpec(
         has_name_history=False,
         separate_unknown_senders=True,
         identity_cache_tag="identity-wechat-v2",
-        filter_cache_tag="filtered-wechat-v1",
+        filter_cache_tag="filtered-wechat-v2",
+        inline_text_syntax=True,
     ),
     privacy_labels=PrivacyLabels(
         account_label="成员标识",

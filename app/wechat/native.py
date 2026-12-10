@@ -10,6 +10,7 @@ output directory is rebuilt from scratch on each connection.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from hashlib import md5, sha256
 import json
@@ -18,11 +19,15 @@ import re
 import shutil
 import sqlite3
 from contextlib import closing
+from urllib.parse import urlparse
+
+import httpx
 
 from . import cipher, discovery, keystore as keystore_module
 from .cipher import DecryptError, decrypt_database, is_encrypted, readable
 from .keys import KeyRecoverer, KeyRecoveryError
 from .source import FORMAT, MAX_TIME, SnapshotError
+from ..infra.log import get as get_logger
 from ..media.images import MAX_SOURCE_BYTES
 from ..media.local import read_image
 
@@ -33,6 +38,10 @@ NICKNAME_FIELDS = ('groupNickname', 'wechatNickname')
 NAME_SOURCES = {'groupNickname': '群成员资料', 'wechatNickname': '联系人昵称字段'}
 HEAD_IMAGE_DB = 'head_image/head_image.db'
 AVATAR_SOURCE = '微信头像缓存'
+AVATAR_CDN_SOURCE = '微信头像'
+AVATAR_CDN_HOSTS = frozenset({'wx.qlogo.cn', 'thirdwx.qlogo.cn'})
+AVATAR_DOWNLOAD_LIMIT = 256 * 1024
+AVATAR_FETCH_MAX = 200
 #: Avatars are only ever read for the people who actually spoke in the window, and
 #: a room cannot hold more members than this.
 MAX_AVATARS = 1000
@@ -339,12 +348,94 @@ def _scope(source, target, table, start=None, end=None):
     return written, names
 
 
+def _safe_avatar_url(value):
+    if not isinstance(value, str):
+        return ''
+    url = value.strip()
+    if not url or len(url) > 1024:
+        return ''
+    parsed = urlparse(url)
+    if parsed.scheme not in ('http', 'https'):
+        return ''
+    if (parsed.hostname or '').lower() not in AVATAR_CDN_HOSTS:
+        return ''
+    if parsed.scheme == 'http':
+        return 'https://' + url[len('http://'):]
+    return url
+
+
+def _avatar_urls(contacts, wanted):
+    """Collect public avatar CDN URLs from contact.db as fallback when local cache lacks a face."""
+    if not wanted:
+        return {}
+    urls = {}
+    try:
+        with _open(contacts) as db:
+            columns = {row['name'].lower(): row['name'] for row in db.execute('PRAGMA table_info("contact")')}
+            user_col = columns.get('username')
+            small_col = columns.get('small_head_url') or columns.get('smallheadimgurl')
+            big_col = columns.get('big_head_url') or columns.get('bigheadimgurl')
+            if not user_col or not (small_col or big_col):
+                return urls
+            select_cols = [f'"{user_col}"']
+            if small_col:
+                select_cols.append(f'"{small_col}"')
+            if big_col:
+                select_cols.append(f'"{big_col}"')
+            for row in db.execute(f'SELECT {",".join(select_cols)} FROM contact'):
+                username = row[0]
+                if not isinstance(username, str) or username not in wanted:
+                    continue
+                for candidate in row[1:]:
+                    if url := _safe_avatar_url(candidate):
+                        urls[username] = url
+                        break
+    except sqlite3.Error:
+        return urls
+    return urls
+
+
+def _head_image_table(db):
+    """Locate the table and column names storing cached avatar blobs in head_image.db."""
+    try:
+        tables = [row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+    except sqlite3.Error:
+        return None
+    ordered = sorted(tables, key=lambda name: (0 if name.lower() == 'head_image' else 1, name.lower()))
+    for table in ordered:
+        try:
+            cols = {row['name'].lower(): row['name'] for row in db.execute(f'PRAGMA table_info("{table}")')}
+        except sqlite3.Error:
+            continue
+        user_col = cols.get('username') or cols.get('usr_name') or cols.get('usrname')
+        blob_col = cols.get('image_buffer') or cols.get('image_buf') or cols.get('small_head_buf') or cols.get('data')
+        if user_col and blob_col:
+            return table, user_col, blob_col
+    return None
+
+
+def _store_avatar_blob(folder, blob):
+    if not isinstance(blob, bytes) or not 0 < len(blob) <= MAX_SOURCE_BYTES:
+        return ''
+    digest = sha256(blob).hexdigest()
+    path = folder / (digest + '.img')
+    try:
+        if not path.exists():
+            folder.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(blob)
+        read_image(path)
+    except (OSError, ValueError):
+        path.unlink(missing_ok=True)
+        return ''
+    return digest
+
+
 def _head_images(account, target, keys, members, *, stopped, progress):
-    """Write the cached head image of each wanted member next to the manifest.
+    """Write the cached head image of each wanted member (and group) next to the manifest.
 
     WeChat keeps avatars in their own encrypted database. A missing database, a
-    missing key or an unexpected schema only costs the report its avatars, so every
-    failure except cancellation degrades to no avatars at all.
+    missing key or an unexpected schema only costs the report its local avatars, so
+    every failure except cancellation degrades cleanly.
     """
     source = Path(account) / discovery.DB_STORAGE / HEAD_IMAGE_DB
     wanted = sorted(members)[:MAX_AVATARS]
@@ -354,13 +445,15 @@ def _head_images(account, target, keys, members, *, stopped, progress):
     whole = target / 'scratch' / 'head.db'
     whole.parent.mkdir(parents=True, exist_ok=True)
     try:
-        progress('正在读取群成员头像')
+        progress('正在读取群与成员头像')
         try:
             _decrypt(source, whole, keys, stopped=stopped)
             with _open(whole) as db:
-                columns = {row['name'].lower() for row in db.execute('PRAGMA table_info("head_image")')}
-                if not {'username', 'image_buffer'} <= columns:
+                schema = _head_image_table(db)
+                if not schema:
+                    get_logger('wechat').warning('head_image.db 缺少可识别的头像表结构，已跳过本地头像缓存')
                     return {}
+                table, user_col, blob_col = schema
                 found = {}
                 for offset in range(0, len(wanted), AVATAR_BATCH):
                     if stopped():
@@ -368,25 +461,62 @@ def _head_images(account, target, keys, members, *, stopped, progress):
                     batch = wanted[offset:offset + AVATAR_BATCH]
                     marks = ','.join('?' * len(batch))
                     for username, blob in db.execute(
-                            f'SELECT username, image_buffer FROM head_image WHERE username IN ({marks})', batch):
-                        if not isinstance(blob, bytes) or not 0 < len(blob) <= MAX_SOURCE_BYTES:
-                            continue
-                        digest = sha256(blob).hexdigest()
-                        path = folder / (digest + '.img')
-                        try:
-                            if not path.exists():
-                                folder.mkdir(parents=True, exist_ok=True)
-                                path.write_bytes(blob)
-                            read_image(path)
-                        except (OSError, ValueError):
-                            path.unlink(missing_ok=True)
-                            continue
-                        found[username] = digest
+                            f'SELECT "{user_col}", "{blob_col}" FROM "{table}" WHERE "{user_col}" IN ({marks})', batch):
+                        if digest := _store_avatar_blob(folder, blob):
+                            found[username] = digest
                 return found
-        except (ConnectError, sqlite3.Error, OSError):
+        except (ConnectError, sqlite3.Error, OSError) as error:
+            get_logger('wechat').warning('读取本地微信头像缓存失败，将尝试回退：%s', error)
             return {}
     finally:
         whole.unlink(missing_ok=True)
+
+
+def _fetch_missing_avatars(target, missing_urls, *, stopped, progress):
+    """Best-effort public avatar CDN fallback for group/members absent from head_image.db."""
+    items = list(missing_urls.items())[:AVATAR_FETCH_MAX]
+    if not items:
+        return {}
+    folder = target / 'avatars'
+    progress(f'正在补全 {len(items)} 个头像')
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        'Accept': 'image/webp,image/jpeg,image/png,*/*;q=0.8',
+    }
+    found = {}
+
+    def download(item, client):
+        username, url = item
+        if stopped():
+            return username, ''
+        safe_url = _safe_avatar_url(url)
+        if not safe_url:
+            return username, ''
+        try:
+            with client.stream('GET', safe_url, timeout=4.0, follow_redirects=False) as response:
+                if response.status_code != 200:
+                    return username, ''
+                raw = bytearray()
+                for chunk in response.iter_bytes():
+                    if stopped():
+                        return username, ''
+                    raw.extend(chunk)
+                    if len(raw) > AVATAR_DOWNLOAD_LIMIT:
+                        return username, ''
+                return username, _store_avatar_blob(folder, bytes(raw))
+        except (httpx.HTTPError, OSError):
+            return username, ''
+
+    try:
+        with httpx.Client(headers=headers) as client, ThreadPoolExecutor(max_workers=4) as pool:
+            for username, digest in pool.map(lambda entry: download(entry, client), items):
+                if stopped():
+                    raise InterruptedError
+                if digest:
+                    found[username] = digest
+    except httpx.HTTPError:
+        pass
+    return found
 
 
 
@@ -448,15 +578,32 @@ def prepare(selection, group_id, workspace, *, start=None, end=None,
             shards.append({'id': shard_id, 'path': output.name})
         if not shards:
             raise ConnectError('该账号下没有找到消息数据库')
-        avatars = _head_images(account, target, keys, speakers, stopped=stopped, progress=progress)
+        wanted_avatars = speakers | {group_id}
+        local_avatars = _head_images(account, target, keys, wanted_avatars, stopped=stopped, progress=progress)
+        avatar_urls = selection.get('avatarUrls') or {}
+        missing_urls = {user: avatar_urls[user] for user in (group_id, *sorted(speakers))
+                        if user not in local_avatars and user in avatar_urls}
+        fetched_avatars = _fetch_missing_avatars(target, missing_urls, stopped=stopped, progress=progress)
+        avatars = {**fetched_avatars, **local_avatars}
         shutil.rmtree(scratch, ignore_errors=True)
         group = next((item for item in selection['groups'] if item['id'] == group_id), None)
         if group is None:
             raise ConnectError('所选群聊不在当前微信会话中')
         group = dict(group)
+        group_digest = avatars.pop(group_id, '')
+        if group_digest:
+            group['groupAvatar'] = {
+                'source': AVATAR_SOURCE if group_id in local_avatars else AVATAR_CDN_SOURCE,
+                'path': f'avatars/{group_digest}.img',
+            }
         if avatars:
-            group['avatars'] = {member: {'source': AVATAR_SOURCE, 'path': f'avatars/{digest}.img'}
-                                for member, digest in avatars.items()}
+            group['avatars'] = {
+                member: {
+                    'source': AVATAR_SOURCE if member in local_avatars else AVATAR_CDN_SOURCE,
+                    'path': f'avatars/{digest}.img',
+                }
+                for member, digest in avatars.items()
+            }
         manifest = {
             'format': FORMAT,
             'archiveKey': selection['archiveKey'],
@@ -470,7 +617,9 @@ def prepare(selection, group_id, workspace, *, start=None, end=None,
 
         path = target / 'manifest.json'
         path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
-        return dict(manifest=str(path), decryptedShards=decrypted, avatars=len(avatars),
+        return dict(manifest=str(path), decryptedShards=decrypted,
+                    avatars=len(avatars) + (1 if group_digest else 0),
+                    groupAvatar=bool(group_digest),
                     plaintextBytes=sum(item.stat().st_size for item in target.rglob('*') if item.is_file()))
     except BaseException:
         shutil.rmtree(target, ignore_errors=True)
@@ -523,6 +672,10 @@ def connect(folder, workspace, *, keystore=None, stopped=lambda: False, progress
         groups = _groups(session, contacts)
         if not groups:
             raise ConnectError('没有在微信会话中找到群聊')
+        wanted_users = {item['id'] for item in groups}
+        for item in groups:
+            wanted_users.update(item.get('members', ()))
+        avatar_urls = _avatar_urls(contacts, wanted_users)
         # Session and contact copies only served discovery; the manifest must not
         # reference them, and the archive never reads them.
         session.unlink(missing_ok=True)
@@ -533,6 +686,7 @@ def connect(folder, workspace, *, keystore=None, stopped=lambda: False, progress
             wechatVersion=version,
             observedAt=datetime.now(TZ).isoformat(timespec='seconds'),
             groups=groups,
+            avatarUrls=avatar_urls,
             keys={salt: key.hex() for salt, key in keys.items()},
         )
         return selection

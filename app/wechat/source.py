@@ -102,6 +102,7 @@ class Group:
     profiles: tuple
     attachments: tuple = ()
     avatars: tuple = ()
+    group_avatar: tuple | None = None
 
     @property
     def table(self):
@@ -173,6 +174,20 @@ def _attachments(group, folder):
     return tuple(result)
 
 
+def _group_avatar(group, folder):
+    item = group.get('groupAvatar')
+    if item is None:
+        return None
+    if not isinstance(item, dict) or not _string(item.get('source')):
+        raise SnapshotError('群头像须声明来源和相对路径')
+    path = relative_file(folder, item.get('path'))
+    try:
+        stamp = _stamp(_local_path(path))
+    except FileNotFoundError:
+        stamp = None
+    return (item['source'], path, stamp)
+
+
 def _avatars(group, folder):
     spec = group.get('avatars', {})
     if not isinstance(spec, dict):
@@ -228,9 +243,10 @@ def load(manifest):
                 raise SnapshotError('群名格式无效')
             profiles = _profiles(group)
             avatars = _avatars(group, path.parent)
-            if (profiles or avatars) and observed_at is None:
+            group_avatar = _group_avatar(group, path.parent)
+            if (profiles or avatars or group_avatar) and observed_at is None:
                 raise SnapshotError('提供名称观测时须声明观测时间')
-            groups.append(Group(group['id'], name or '微信群聊', profiles, _attachments(group, path.parent), avatars))
+            groups.append(Group(group['id'], name or '微信群聊', profiles, _attachments(group, path.parent), avatars, group_avatar))
         shards = []
         for shard in spec['shards']:
             if (not isinstance(shard, dict) or not _string(shard.get('path'), 1024)
