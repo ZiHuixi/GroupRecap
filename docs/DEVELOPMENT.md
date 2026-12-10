@@ -59,6 +59,16 @@ python tools/build.py --update-signing-key D:\private\grouprecap-release.pem
 
 签名构建先把公开验证密钥写入程序目录，再打 ZIP。`grouprecap-versions.json` 额外包含 `windows`，记录 ZIP 文件名、字节数、SHA-256、报告索引与消息库格式版本，以及绑定应用版本的 Ed25519 签名。上传同一次构建产生的 ZIP 与 JSON。已经按同一把密钥打好的 ZIP 可以用 `python -m tools.release_index dist/GroupRecap/templates dist --zip <发行ZIP> --signing-key <私钥>` 重新生成签名清单。更新签名密钥时需要发布用户手动安装的过渡版本，以此分发新的公钥。
 
+### GitHub Actions 自动发版
+
+仓库配置了 [.github/workflows/release.yml](../.github/workflows/release.yml)。在仓库 **Settings → Secrets and variables → Actions** 中配置以下 Secret 后即可启用：
+
+- `UPDATE_SIGNING_KEY`（必填）：Ed25519 私钥 `.pem` 文件完整内容。
+- `GROUPRECAP_SIGNING_PASSWORD`（可选）：私钥加密口令（无口令可不填）。
+- 如需升级或改用自建 NapCat Framework 镜像，可在 **Variables** 中覆盖 `NAPCAT_RUNTIME_URL` 与 `NAPCAT_RUNTIME_SHA256`（私有仓库可额外在 **Secrets** 中配置 `NAPCAT_RUNTIME_TOKEN`）；默认拉取已固定 SHA-256 校验值的 NapCat Framework `v4.18.42`。
+
+发版时先更新 `app/__init__.py`、`docs/CHANGELOG.md`（及有变动的模板 `manifest.json`）并推送到 `main`，再推送与版本号一致的标签（如 `git tag v1.0.1 && git push origin v1.0.1`）。工作流会自动构建前端、拉取并校验 NapCat、打包签名并验证签名，随后生成草稿 Release，核对无误后在 GitHub 发布页点击 **Publish release**。
+
 用户手动安装第一个带验证公钥的 Windows 发行包后，即可在「关于与更新」下载后续签名版本。更新等待活动任务结束，用原始 `GroupRecap.exe` 作为入口，在同级 `.grouprecap-update` 中启动新版本，继续使用原 `data` 或 `--data-dir` 指定的路径。报告索引在试启动前备份。新程序通过健康检查后才切换启动入口，试启动失败则恢复索引并启动上一个可用版本。消息库格式变化的发行包继续提供手动下载，等该格式有单独的迁移方案后再开放一键切换。
 
 ### 数据兼容

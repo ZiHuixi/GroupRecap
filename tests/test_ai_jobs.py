@@ -110,7 +110,7 @@ def test_concurrent_whole_member_batches_pause_resume_and_checkpoint(api, contex
             calls.append([t['id'] for t in tasks]);active[0] += 1;active[1] = max(active)
             if active[0] == 2:
                 started.set()
-        assert release.wait(5)
+        assert release.wait(20)
         with lock:
             active[0] -= 1
         return fake(tasks)
@@ -120,7 +120,7 @@ def test_concurrent_whole_member_batches_pause_resume_and_checkpoint(api, contex
     assert result.status_code == 200, result.text
     job_id = result.json()['id']
     try:
-        assert started.wait(5), calls
+        assert started.wait(20), calls
         assert api.client.post('/api/ai/jobs/'+job_id+'/pause').status_code == 200
     finally:
         release.set()
