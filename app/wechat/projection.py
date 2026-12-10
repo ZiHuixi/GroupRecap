@@ -126,15 +126,15 @@ def _duration(metadata):
 
 
 def sticker_locators(record):
-    """Yield (digest, locator, sealed) for the stickers in one archived row.
+    """Yield (digest, locator, aeskey) for the stickers in one archived row.
 
     The locator stays out of the analysis model on purpose. Only an explicit
     download reads it back from the archive, so a report never carries a
     vendor address.
 
-    `sealed` marks a sticker that only states an encrypted address. Its bytes
-    cannot be verified without the key that address implies, so the caller must
-    treat it as unavailable rather than as a missing record.
+    A non-empty `aeskey` means that address serves ciphertext rather than the
+    picture itself. WeChat states both addresses on the same node, so the plain
+    one is preferred and this is the fallback.
     """
     columns = record['columns']
     sender = record.get('sender') or ''
@@ -160,11 +160,10 @@ def sticker_locators(record):
         digest = (node.get('md5') or '').lower()
         if not re.fullmatch(r'[0-9a-f]{32}', digest):
             continue
-        url = node.get('cdnurl') or ''
-        if url:
-            yield digest, url, False
-        elif node.get('encrypturl'):
-            yield digest, '', True
+        if url := node.get('cdnurl'):
+            yield digest, url, ''
+        if (url := node.get('encrypturl')) and re.fullmatch(r'[0-9a-fA-F]{32}', node.get('aeskey') or ''):
+            yield digest, url, (node.get('aeskey') or '').lower()
 
 
 def _media(kind, node, warnings):
