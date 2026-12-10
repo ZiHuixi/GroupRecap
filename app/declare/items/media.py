@@ -283,4 +283,26 @@ ITEMS = (
             ),
         },
     ),
+    ItemDecl(
+        id="media.call",
+        name="群语音与视频通话",
+        desc="每人发起的语音/视频通话次数统计",
+        domain="media",
+        grade="二档",
+        cost="<10ms",
+        layer="stats",
+        sources=("messages", "share_facts"),
+        params=(),
+        requires=("activity.call",),
+        outputs={
+            "main": OutputDecl(
+                subject="person",
+                prim="rank",
+                schema="media.call/main",
+                schemaRevision=1,
+                format={"unit": "次"},
+                rule={"rank": "desc", "filter": "nonzero"},
+            ),
+        },
+    ),
 )

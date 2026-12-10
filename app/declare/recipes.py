@@ -1077,6 +1077,54 @@ RECIPES = MappingProxyType(
             ),
             *(
                 RecipeDecl(
+                    item_id,
+                    "share.summary",
+                    "share:" + operation,
+                    (),
+                    explanation,
+                    boundary,
+                )
+                for item_id, operation, explanation, boundary in (
+                    (
+                        "share.miniApp",
+                        "miniApp",
+                        "全群与个人分享小程序的频次与热门来源。",
+                        "仅统计携带结构化小程序信息的消息。",
+                    ),
+                    (
+                        "share.videoFeed",
+                        "videoFeed",
+                        "全群与个人转发视频动态/直播的频次与热门作者。",
+                        "仅统计携带结构化视频动态信息的消息。",
+                    ),
+                    (
+                        "share.article",
+                        "article",
+                        "全群与个人分享文章/公众号卡片的来源排行。",
+                        "仅统计携带结构化文章来源信息的消息。",
+                    ),
+                    (
+                        "play.solitaire",
+                        "solitaire",
+                        "每位成员发起或参与群接龙的次数。",
+                        "按接龙结构化消息计数，不拆分接龙正文行。",
+                    ),
+                    (
+                        "play.wallet",
+                        "wallet",
+                        "每位成员发送红包与转账的次数。",
+                        "仅记录消息条数与类型，不采集具体金额。",
+                    ),
+                    (
+                        "media.call",
+                        "call",
+                        "每位成员发起语音或视频通话的次数。",
+                        "仅统计消息记录中的通话发起记录。",
+                    ),
+                )
+            ),
+            *(
+                RecipeDecl(
                     "life." + operation,
                     "activity.calendar",
                     "calendar:" + operation,

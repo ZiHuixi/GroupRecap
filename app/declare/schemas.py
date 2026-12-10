@@ -494,6 +494,21 @@ _SCHEMAS.update(
             obj(count=INTEGER, average=NUMBER),
             facts=obj(note=TEXT, total=INTEGER, longest=INTEGER, longestPid=PERSON),
         ),
+        "media.call/main": OutputSchema(
+            obj(voice=INTEGER, video=INTEGER),
+            facts=obj(note=TEXT, total=INTEGER, voice=INTEGER, video=INTEGER),
+        ),
+        "share.miniApp/main": OutputSchema(obj(label=TEXT, people=INTEGER)),
+        "share.miniApp/personal": OutputSchema(obj(top=TEXT, topCount=INTEGER, distinct=INTEGER), facts=EMPTY),
+        "share.videoFeed/main": OutputSchema(obj(label=TEXT, people=INTEGER)),
+        "share.videoFeed/personal": OutputSchema(obj(top=TEXT, topCount=INTEGER, distinct=INTEGER, live=INTEGER), facts=EMPTY),
+        "share.article/main": OutputSchema(obj(label=TEXT, people=INTEGER)),
+        "share.article/personal": OutputSchema(obj(top=TEXT, topCount=INTEGER, distinct=INTEGER), facts=EMPTY),
+        "play.solitaire/main": OutputSchema(obj(count=INTEGER)),
+        "play.wallet/main": OutputSchema(
+            obj(redPackets=INTEGER, transfers=INTEGER),
+            facts=obj(note=TEXT, total=INTEGER, redPackets=INTEGER, transfers=INTEGER),
+        ),
         "rec.longest/main": OutputSchema(
             obj(pid=PERSON, ts=INTEGER, text=TEXT), facts=obj(note=TEXT)
         ),

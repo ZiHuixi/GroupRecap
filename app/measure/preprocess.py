@@ -138,6 +138,7 @@ class Preprocessing:
                 "temporal": self.temporal,
                 "message_gaps": self.message_gaps,
                 "resource_facts": self.resource_facts,
+                "share_facts": self.share_facts,
                 "texts": self.texts,
                 "bot_population": self.bot_population,
                 "known_words": self.segmenter,
@@ -399,6 +400,10 @@ class Preprocessing:
 
     def resource_facts(self, parents, values):
         return ResourceDataset.build(parents["messages"].kept, self.identity.key_of)
+
+    def share_facts(self, parents, values):
+        from .datasets.shares import ShareDataset
+        return ShareDataset.build(parents["messages"].kept, self.identity.key_of)
 
     def texts(self, parents, values):
         corpus = parents["clean_corpus"]
@@ -782,6 +787,7 @@ class Preprocessing:
                 "repeats",
                 "repeat_facts",
                 "resource_facts",
+                "share_facts",
                 "memes",
                 "short_memes",
                 "numerics",

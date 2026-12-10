@@ -67,6 +67,10 @@ def execute(recipe, ctx, out):
         from .recipe_play import play_recipe
 
         return play_recipe(recipe.operation.split(":", 1)[1], metric, ctx, out)
+    if recipe.operation.startswith("share:"):
+        from .recipe_shares import share_recipe
+
+        return share_recipe(recipe.operation.split(":", 1)[1], metric, ctx, out)
     if recipe.operation.startswith("member:"):
         from .recipe_members import member_recipe
 
