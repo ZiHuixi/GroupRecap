@@ -1175,7 +1175,7 @@
       "sharedAssets": [
         {
           "collection": "qq-faces",
-          "collectionFrom": "facts.collection",
+          "collectionFrom": "collection",
           "idField": "faceId",
           "source": "face.top::main",
           "input": "faces",
@@ -1492,7 +1492,15 @@
         "文件类型": "media.fileTypes::main",
         "最大文件": "media.fileSize::main",
         "表情包月趋势": "pack.timeline::main",
-        "资源大小": "media.space::main"
+        "资源大小": "media.space::main",
+        "语音条数": "media.voice::main",
+        "语音时长": "media.voiceLength::main",
+        "音视频通话": "media.call::main",
+        "常分享小程序": "share.miniApp::main",
+        "视频动态与直播": "share.videoFeed::main",
+        "文章与公众号": "share.article::main",
+        "群接龙": "play.solitaire::main",
+        "红包与转账": "play.wallet::main"
       },
       "optionalInputs": [
         "常用图",
@@ -1501,7 +1509,15 @@
         "文件类型",
         "最大文件",
         "表情包月趋势",
-        "资源大小"
+        "资源大小",
+        "语音条数",
+        "语音时长",
+        "音视频通话",
+        "常分享小程序",
+        "视频动态与直播",
+        "文章与公众号",
+        "群接龙",
+        "红包与转账"
       ],
       "requiresAnyInput": true
     },
@@ -1940,7 +1956,12 @@
     {
       "id": "names",
       "module": "names",
-      "source": "person.rename::main"
+      "source": "person.rename::main",
+      "when": {
+        "allCapabilities": [
+          "identity.name_history"
+        ]
+      }
     },
     {
       "id": "habits",

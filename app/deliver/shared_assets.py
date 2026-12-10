@@ -88,8 +88,10 @@ def _resolve_collection(data, layout, key, rule):
     if not path_expr:
         return default
     if path_expr == 'provider.faceCollection':
+        if isinstance(data.get('faceCollection'), str) and data['faceCollection'].strip():
+            return data['faceCollection'].strip()
         from .. import providers
-        provider_id = (data.get('provenance') or {}).get('provider')
+        provider_id = data.get('provider') or (data.get('provenance') or {}).get('provider')
         collection = providers.get(provider_id).face_collection
         return collection or default
     for scene in layout.get('scenes', []):
