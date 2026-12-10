@@ -106,12 +106,26 @@ def manifest(request: Request, analysis_id: str, body: dict = Body(...)):
         request, analysis_id, body, export_privacy(request, analysis_id), export_limits(request.app.state.db),
     )
     budget = MediaBudget.from_site(baseline)
-    result = store.selection(request.app.state.paths, snapshot, group, personal, budget=budget)
+    result = store.selection(request.app.state.paths, snapshot, group, personal, budget=budget,
+                             network=_network_provider(request, snapshot))
     result["capacity"] = dict(bytes=budget.bytes, files=budget.files, fileBytes=budget.file_bytes,
                               baseline=baseline)
     active = active_job(request, analysis_id)
     result["activeJob"] = active.analysis_id if active else None
     return result
+
+
+def _network_provider(request, snapshot):
+    """True when this report's pictures can only come from the vendor's servers.
+
+    A missing or unreadable message store must not block the manifest, so the
+    recommendation simply falls back to the local behaviour.
+    """
+    try:
+        provider = _source_export(request, snapshot).meta.raw.get('provider')
+    except HTTPException:
+        return False
+    return provider in plan.NETWORK_PROVIDERS
 
 
 def _source_export(request, snapshot):

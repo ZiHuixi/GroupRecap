@@ -41,15 +41,15 @@ def usable_sizes(paths, snapshot, assets, options):
             if usable(paths, snapshot, asset, options)}
 
 
-def selection(paths, snapshot, group, personal, *, budget=None):
+def selection(paths, snapshot, group, personal, *, budget=None, network=False):
     saved = state(paths, snapshot["analysisId"])
     assets = saved["assets"]
     options = settings(saved["options"])
     sizes = usable_sizes(paths, snapshot, assets, options)
-    primary = demand(snapshot, group, personal, options, budget=budget, sizes=sizes)
+    primary = demand(snapshot, group, personal, options, budget=budget, sizes=sizes, network=network)
     if saved["options"] is None:
         options.update(primary["recommendedOptions"])
-        primary = demand(snapshot, group, personal, options, budget=budget, sizes=sizes)
+        primary = demand(snapshot, group, personal, options, budget=budget, sizes=sizes, network=network)
     options = primary["options"]
     unavailable = {key for key, asset in assets.items() if asset.get("status") == "missing"}
     result = primary

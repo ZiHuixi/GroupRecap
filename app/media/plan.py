@@ -8,6 +8,15 @@ DEFAULTS = dict(personalTop=10, edge=256, memberScope="all", memberValue=1)
 LEGACY_OPTIONS = {"limit", "mediaBytes"}
 IMAGE_SOURCES = {"pack.top::main", "pack.favorite::main", "media.hotImage::main"}
 
+#: Providers whose report pictures are only reachable by downloading them from the
+#: vendor's servers. Every extra picture is another request the vendor can log.
+NETWORK_PROVIDERS = {"wechat"}
+
+#: Shown on every tier above the smallest one for those providers. The vendor's
+#: reaction to a third-party client fetching its CDN is not documented anywhere,
+#: so the warning states what is known and leaves the rest open.
+NETWORK_RISK_NOTE = "需从腾讯服务器下载图片；第三方客户端批量取图对账号的影响未知"
+
 
 def settings(value=None):
     result = {**DEFAULTS, **{key: item for key, item in (value or {}).items() if key not in LEGACY_OPTIONS}}
@@ -84,7 +93,7 @@ def _group_placements(module):
 
 
 def demand(analysis, group_layout, personal_layout, options=None, *, budget=None, sizes=None,
-           unavailable=(), available_only=False, with_presets=True):
+           unavailable=(), available_only=False, with_presets=True, network=False):
     options = settings(options)
     unavailable, sizes = set(unavailable), sizes or {}
 
@@ -197,7 +206,8 @@ def demand(analysis, group_layout, personal_layout, options=None, *, budget=None
                 presets.append({**all_choices[suitable], "tier": 3, "memberScope": "all", "memberValue": 1})
             if highest > 1:
                 presets.append({**all_choices[highest], "tier": 4, "memberScope": "all", "memberValue": 1})
-            preferred = next(choice for choice in presets if choice["personalTop"] == suitable)
+            if not network:
+                preferred = next(choice for choice in presets if choice["personalTop"] == suitable)
         elif eligible and limit and all_choices[0]["fits"]:
             # The longest prefix of the activity ranking that can receive its
             # first image. Shared images and existing group images cost once.
@@ -219,8 +229,14 @@ def demand(analysis, group_layout, personal_layout, options=None, *, budget=None
             if cutoff:
                 choice = evaluate(scoped("top", cutoff), 1)[0][1]
                 presets.append({**choice, "tier": 2, "memberScope": "top", "memberValue": cutoff})
-                preferred = presets[-1]
-    recommended = preferred or choices[recommended_depth(choices, scores, limit)]
+                if not network:
+                    preferred = presets[-1]
+        if network:
+            # Every tier above the first one downloads more pictures from the
+            # vendor. Keep the smallest tier as the recommendation and say so.
+            for preset in presets[1:]:
+                preset["risk"] = NETWORK_RISK_NOTE
+    recommended = preferred or choices[0 if network else recommended_depth(choices, scores, limit)]
     return dict(
         options=options,
         personalImageLimit=limit,

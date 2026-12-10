@@ -10,6 +10,8 @@ from PIL import Image
 from app.deliver.export_limits import DEFAULT_LIMITS
 from app.media.budget import MediaBudget
 from app.media.images import prepare
+from app.media import plan
+from app.media import plan
 from app.media.plan import demand, settings
 
 
@@ -450,3 +452,63 @@ def test_lowered_byte_budget_agrees_between_manifest_and_export(tmp_path):
     assert manifest["bytes"] == bundle["summary"]["bytes"] == 600_000
     assert list(bundle["images"]) == ["first"]
     assert store.bundle(paths, snapshot, layout, {})["summary"]["ready"] == 2
+
+
+def test_network_provider_recommends_the_smallest_tier_and_flags_the_rest():
+    """WeChat pictures only come from the vendor, so more tiers mean more requests."""
+    snapshot = analysis([[f"{p}-{i}" for i in range(24)] for p in range(6)])
+    personal = {**PERSONAL, "personalImageLimit": 20}
+    local = demand(snapshot, {}, personal, {"personalTop": 20})
+    assert local["recommendedOptions"]["personalTop"] == 5
+    assert all("risk" not in preset for preset in local["presets"])
+
+    network = demand(snapshot, {}, personal, {"personalTop": 20}, network=True)
+    # Same tiers, but the smallest one is now the recommendation.
+    assert [(choice["tier"], choice["personalTop"]) for choice in network["presets"]] == [
+        (1, 0), (2, 1), (3, 5), (4, 20),
+    ]
+    assert network["recommendedOptions"] == dict(personalTop=0, memberScope="all", memberValue=1)
+    assert "risk" not in network["presets"][0]
+    assert all(preset["risk"] == plan.NETWORK_RISK_NOTE for preset in network["presets"][1:])
+    # The warning must name the vendor and admit what is unknown.
+    assert "腾讯" in plan.NETWORK_RISK_NOTE and "未知" in plan.NETWORK_RISK_NOTE
+
+
+def test_network_provider_flags_a_ranked_prefix_tier():
+    snapshot = analysis([[f"{p}-{i}" for i in range(4)] for p in range(30)])
+    personal = {**PERSONAL, "personalImageLimit": 1}
+    budget = MediaBudget(bytes=40 * 96 * 1024, files=40, file_bytes=1024 * 1024)
+    result = demand(snapshot, {}, personal, {"personalTop": 1}, budget=budget, network=True)
+    assert [preset["tier"] for preset in result["presets"]] == [1, 2]
+    assert result["recommendedOptions"] == dict(personalTop=0, memberScope="all", memberValue=1)
+    assert result["presets"][1]["risk"] == plan.NETWORK_RISK_NOTE
+
+
+def test_network_provider_recommends_the_smallest_tier_and_flags_the_rest():
+    """WeChat pictures only come from the vendor, so more tiers mean more requests."""
+    snapshot = analysis([[f"{p}-{i}" for i in range(24)] for p in range(6)])
+    personal = {**PERSONAL, "personalImageLimit": 20}
+    local = demand(snapshot, {}, personal, {"personalTop": 20})
+    assert local["recommendedOptions"]["personalTop"] == 5
+    assert all("risk" not in preset for preset in local["presets"])
+
+    network = demand(snapshot, {}, personal, {"personalTop": 20}, network=True)
+    # Same tiers, but the smallest one is now the recommendation.
+    assert [(choice["tier"], choice["personalTop"]) for choice in network["presets"]] == [
+        (1, 0), (2, 1), (3, 5), (4, 20),
+    ]
+    assert network["recommendedOptions"] == dict(personalTop=0, memberScope="all", memberValue=1)
+    assert "risk" not in network["presets"][0]
+    assert all(preset["risk"] == plan.NETWORK_RISK_NOTE for preset in network["presets"][1:])
+    # The warning must name the vendor and admit what is unknown.
+    assert "腾讯" in plan.NETWORK_RISK_NOTE and "未知" in plan.NETWORK_RISK_NOTE
+
+
+def test_network_provider_flags_a_ranked_prefix_tier():
+    snapshot = analysis([[f"{p}-{i}" for i in range(4)] for p in range(30)])
+    personal = {**PERSONAL, "personalImageLimit": 1}
+    budget = MediaBudget(bytes=40 * 96 * 1024, files=40, file_bytes=1024 * 1024)
+    result = demand(snapshot, {}, personal, {"personalTop": 1}, budget=budget, network=True)
+    assert [preset["tier"] for preset in result["presets"]] == [1, 2]
+    assert result["recommendedOptions"] == dict(personalTop=0, memberScope="all", memberValue=1)
+    assert result["presets"][1]["risk"] == plan.NETWORK_RISK_NOTE
