@@ -130,8 +130,16 @@ def locators(path, dataset_id, keys, stopped=lambda: False):
 
 class Client:
     def __init__(self, *, transport=None):
-        self.client = httpx.Client(timeout=8, trust_env=False, transport=transport,
-                                   follow_redirects=False)
+        self.client = httpx.Client(
+            timeout=8,
+            trust_env=False,
+            transport=transport,
+            follow_redirects=False,
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+                "Accept": "image/*,*/*;q=0.8",
+            },
+        )
 
     def close(self):
         self.client.close()

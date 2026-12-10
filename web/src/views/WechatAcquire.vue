@@ -235,9 +235,10 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
         <section v-if="!acknowledged" class="wechat-notice" aria-labelledby="wechat-notice-title">
           <h3 id="wechat-notice-title">开始前请知悉</h3>
           <ul>
-            <li>GroupRecap 只读取<strong>本机已登录微信</strong>的本地数据库，不联网、不上传。请勿用于他人设备或他人账号。</li>
-            <li>读取数据库密钥需要访问微信进程内存。微信与 GroupRecap 同属当前用户时通常无需额外权限。</li>
-            <li>只提取<strong>所选群聊、所选日期范围</strong>的消息，其余群和范围之外的数据不会落到磁盘。已归档的记录保存在本机消息库中。</li>
+            <li>GroupRecap 只读取<strong>本机已登录微信</strong>的本地数据库，不注入、不修改客户端，也不上传任何数据。请勿用于他人设备或他人账号。</li>
+            <li>首次读取数据库密钥需要<strong>只读访问微信进程内存</strong>（随后会通过 Windows DPAPI 加密缓存在本机，避免重复扫描）。内存扫描可能触发安全软件提醒，或与登录环境异常叠加引起微信安全验证；如需零接触运行中客户端，可使用下方「已有快照清单」离线入口。</li>
+            <li>只提取<strong>所选群聊、所选日期范围</strong>的消息，其余群和范围之外的数据不会落到磁盘，应用退出时自动清理明文副本。</li>
+            <li>生成报告后若选择获取表情包，会按需串行向腾讯服务器请求原图（默认「仅群聊」档仅取少量配图，也可选「不获取」做到全程零联网）。</li>
           </ul>
           <button class="btn btn-primary" type="button" @click="acknowledge">我已知悉</button>
         </section>
