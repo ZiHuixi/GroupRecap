@@ -528,9 +528,11 @@ def _swap(source: str, needle: str, payload: str) -> str:
 def _embed(value: Any) -> str:
     """把任意 JSON 值塞进 script 标签里而不破坏标签。
 
-    两个必须挡的东西：
+    三个必须挡的东西：
 
     * 字符串里的 </script> 会提前结束脚本块 —— 把 </ 转义成 <\\/；
+    * 其余 < 转成 \\u003c：数据里的 HTML 文本（例如聊天原文里的 <link ...>）
+      不会被单文件兜底检查误认成真实外链；
     * U+2028 / U+2029 在 JS 字符串字面量里是非法的行终止符（JSON 允许），
       不转义会让整段脚本语法错误。
 
@@ -538,6 +540,7 @@ def _embed(value: Any) -> str:
     """
 
     text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    text = re.sub(r"<(?!\/)", r"\\u003c", text)
     text = text.replace("</", "<\\/")
     return text.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
