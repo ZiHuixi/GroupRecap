@@ -7,6 +7,7 @@ account discovery and the manifest the workbench consumes.
 from __future__ import annotations
 
 from contextlib import closing
+from collections import Counter
 import hashlib
 import hmac as hmac_module
 from hashlib import md5
@@ -471,3 +472,61 @@ def test_keystore_clear_and_missing_file(tmp_path):
     store.save({SALT.hex(): KEY})
     assert store.clear() is True
     assert not store.exists()
+
+
+def test_media_duration_converts_wechat_units():
+    """WeChat states voice length in milliseconds and video length in seconds."""
+    from app.wechat.projection import _duration
+
+    assert _duration({'voicelength': '7889'}) == 8
+    assert _duration({'voicelength': '1000'}) == 1
+    # Anything under a second still counts, so a short clip is not dropped.
+    assert _duration({'voicelength': '500'}) == 1
+    assert _duration({'voicelength': '1'}) == 1
+    assert _duration({'voicelength': '0'}) == 0
+    assert _duration({'playlength': '16'}) == 16
+    # Voice length wins when a message carries both.
+    assert _duration({'voicelength': '2000', 'playlength': '99'}) == 2
+    assert _duration({}) == 0
+
+
+def test_voice_resource_carries_duration():
+    from xml.etree import ElementTree
+
+    from app.wechat.projection import _media
+
+    node = ElementTree.fromstring('<voicemsg voicelength="7889" length="13823" />')
+    detail, resource = _media('audio', node, Counter())
+    assert resource.kind == 'audio'
+    assert resource.duration == 8
+    assert resource.size == 13823
+    assert detail['status'] == 'metadataOnly'
+
+
+def test_media_duration_converts_wechat_units():
+    """WeChat states voice length in milliseconds and video length in seconds."""
+    from app.wechat.projection import _duration
+
+    assert _duration({'voicelength': '7889'}) == 8
+    assert _duration({'voicelength': '1000'}) == 1
+    # Anything under a second still counts, so a short clip is not dropped.
+    assert _duration({'voicelength': '500'}) == 1
+    assert _duration({'voicelength': '1'}) == 1
+    assert _duration({'voicelength': '0'}) == 0
+    assert _duration({'playlength': '16'}) == 16
+    # Voice length wins when a message carries both.
+    assert _duration({'voicelength': '2000', 'playlength': '99'}) == 2
+    assert _duration({}) == 0
+
+
+def test_voice_resource_carries_duration():
+    from xml.etree import ElementTree
+
+    from app.wechat.projection import _media
+
+    node = ElementTree.fromstring('<voicemsg voicelength="7889" length="13823" />')
+    detail, resource = _media('audio', node, Counter())
+    assert resource.kind == 'audio'
+    assert resource.duration == 8
+    assert resource.size == 13823
+    assert detail['status'] == 'metadataOnly'
