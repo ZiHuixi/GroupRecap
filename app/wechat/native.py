@@ -147,11 +147,55 @@ def _varint(data, offset):
     raise ValueError
 
 
+def _skip_wire(data, offset, wire_type):
+    if wire_type == 0:
+        _, offset = _varint(data, offset)
+        return offset
+    if wire_type == 1:
+        if offset + 8 > len(data):
+            raise ValueError
+        return offset + 8
+    if wire_type == 2:
+        size, offset = _varint(data, offset)
+        if not 0 <= size <= len(data) - offset:
+            raise ValueError
+        return offset + size
+    if wire_type == 5:
+        if offset + 4 > len(data):
+            raise ValueError
+        return offset + 4
+    raise ValueError
+
+
+def _parse_member_entry(entry):
+    username = nickname = ''
+    inner = 0
+    while inner < len(entry):
+        field, inner = _varint(entry, inner)
+        wire_type = field & 0x07
+        field_no = field >> 3
+        if wire_type == 2:
+            length, inner = _varint(entry, inner)
+            if not 0 <= length <= len(entry) - inner:
+                raise ValueError
+            value = entry[inner:inner + length]
+            inner += length
+            if field_no == 1:
+                username = value.decode('utf-8', 'replace').strip()
+            elif field_no == 2:
+                nickname = value.decode('utf-8', 'replace')
+        else:
+            inner = _skip_wire(entry, inner, wire_type)
+    return username, _text(nickname)
+
+
 def _group_cards(contacts):
     """Group cards per room, parsed from the protobuf in `chat_room.ext_buffer`.
 
-    Each member entry is a length-delimited record: field 1 is the member username
-    and field 2 is the display name shown inside that room.
+    Each member entry is a length-delimited record inside field 1 (or field 2 on
+    some builds): field 1 is the member username and field 2 is the group-specific
+    display name set inside that room. Unknown wire fields (e.g. varint state) are
+    skipped rather than aborting the rest of the member list.
     """
     cards = {}
     try:
@@ -168,68 +212,61 @@ def _group_cards(contacts):
         try:
             while offset < len(blob):
                 tag, offset = _varint(blob, offset)
-                if tag >> 3 != 1 or tag & 0x07 != 2:
-                    break
-                size, offset = _varint(blob, offset)
-                if not 0 < size <= len(blob) - offset:
-                    break
-                entry, offset = blob[offset:offset + size], offset + size
-                username = nickname = ''
-                inner = 0
-                while inner < len(entry):
-                    field, inner = _varint(entry, inner)
-                    if field & 0x07 != 2:
+                wire_type = tag & 0x07
+                field_no = tag >> 3
+                if field_no in (1, 2) and wire_type == 2:
+                    size, offset = _varint(blob, offset)
+                    if not 0 < size <= len(blob) - offset:
                         break
-                    length, inner = _varint(entry, inner)
-                    if not 0 <= length <= len(entry) - inner:
-                        break
-                    value = entry[inner:inner + length]
-                    inner += length
-                    if field >> 3 == 1:
-                        username = value.decode('utf-8', 'replace')
-                    elif field >> 3 == 2:
-                        nickname = value.decode('utf-8', 'replace')
-                if username and (value := _text(nickname)):
-                    members[username] = value
+                    entry = blob[offset:offset + size]
+                    offset += size
+                    try:
+                        username, nickname = _parse_member_entry(entry)
+                    except (ValueError, UnicodeDecodeError):
+                        continue
+                    if username and nickname and not username.endswith('@chatroom'):
+                        members[username] = nickname
+                else:
+                    offset = _skip_wire(blob, offset, wire_type)
         except (ValueError, UnicodeDecodeError):
-            continue
+            pass
         if members:
             cards[room] = members
     return cards
 
 
-def _profiles(contacts, rooms, cards):
-    """Observed display names per member, each tagged with the field it came from.
+def _contact_nicknames(contacts):
+    """Map every contact username to its self-reported WeChat nickname (`nick_name`).
 
-    `contactRemark` is deliberately not collected: it is a private local note and
-    the existing projection keeps it out of the normalized member fields.
+    `remark` (personal local note set by the account owner) is deliberately NEVER
+    collected or used.
     """
-    wanted = {member for members in rooms.values() for member in members}
-    names = {}
-    if not wanted:
-        return names
+    nicknames = {}
     try:
         with _open(contacts) as db:
             columns = {row['name'].lower() for row in db.execute('PRAGMA table_info("contact")')}
             if not {'username', 'nick_name'} <= columns:
-                return names
+                return nicknames
             for row in db.execute('SELECT username, nick_name FROM contact'):
                 username, nickname = row[0], row[1]
-                if username in wanted and (value := _text(nickname)):
-                    names.setdefault(username, {})['wechatNickname'] = value
+                if isinstance(username, str) and username and (value := _text(nickname)):
+                    nicknames[username] = value
     except sqlite3.Error:
-        return names
-    for room, members in cards.items():
-        for username, nickname in members.items():
-            if username in wanted:
-                names.setdefault(username, {})['groupNickname'] = nickname
-    return names
+        return nicknames
+    return nicknames
 
 
 def _groups(session, contacts):
-    """Group chats present in the session list, with names and member observations."""
+    """Group chats present in the session list, with names and per-room member observations.
+
+    Name priority is strictly per room:
+    1. `groupNickname`: member's display name set in THIS specific chatroom (`ext_buffer`)
+    2. `wechatNickname`: member's own WeChat `nick_name` from `contact`
+    Private local remarks (`contact.remark`) are never read.
+    """
     rooms = _room_members(contacts)
-    profiles = _profiles(contacts, rooms, _group_cards(contacts))
+    cards = _group_cards(contacts)
+    nicknames = _contact_nicknames(contacts)
     groups = []
     seen = set()
     try:
@@ -237,31 +274,23 @@ def _groups(session, contacts):
             rows = db.execute('SELECT username, sort_timestamp FROM SessionTable').fetchall()
     except sqlite3.Error:
         raise ConnectError('无法读取微信会话列表，请确认微信已登录') from None
-    names = {}
-    try:
-        with _open(contacts) as db:
-            columns = {row['name'].lower() for row in db.execute('PRAGMA table_info("contact")')}
-            if {'username', 'nick_name'} <= columns:
-                for row in db.execute('SELECT username, nick_name FROM contact'):
-                    if isinstance(row[0], str) and row[0].endswith('@chatroom') and (value := _text(row[1])):
-                        names[row[0]] = value
-    except sqlite3.Error:
-        names = {}
     for row in sorted(rows, key=lambda item: (item[1] or 0), reverse=True):
         username = row[0]
         if not isinstance(username, str) or not username.endswith('@chatroom') or username in seen:
             continue
         seen.add(username)
+        room_cards = cards.get(username, {})
+        member_ids = list(dict.fromkeys((*rooms.get(username, ()), *room_cards.keys())))
         members = {}
-        for member in rooms.get(username, []):
-            observed = profiles.get(member, {})
+        for member in member_ids:
             entries = {}
-            for field, value in observed.items():
-                if field in NICKNAME_FIELDS:
-                    entries[field] = {'value': value, 'source': NAME_SOURCES[field]}
+            if card := room_cards.get(member):
+                entries['groupNickname'] = {'value': card, 'source': NAME_SOURCES['groupNickname']}
+            if nick := nicknames.get(member):
+                entries['wechatNickname'] = {'value': nick, 'source': NAME_SOURCES['wechatNickname']}
             if entries:
                 members[member] = entries
-        groups.append({'id': username, 'name': names.get(username, '微信群聊'), 'members': members})
+        groups.append({'id': username, 'name': nicknames.get(username, '微信群聊'), 'members': members})
         if len(groups) >= MAX_GROUPS:
             break
     return groups
@@ -364,10 +393,8 @@ def _safe_avatar_url(value):
     return url
 
 
-def _avatar_urls(contacts, wanted):
+def _avatar_urls(contacts, wanted=None):
     """Collect public avatar CDN URLs from contact.db as fallback when local cache lacks a face."""
-    if not wanted:
-        return {}
     urls = {}
     try:
         with _open(contacts) as db:
@@ -384,7 +411,9 @@ def _avatar_urls(contacts, wanted):
                 select_cols.append(f'"{big_col}"')
             for row in db.execute(f'SELECT {",".join(select_cols)} FROM contact'):
                 username = row[0]
-                if not isinstance(username, str) or username not in wanted:
+                if not isinstance(username, str) or not username:
+                    continue
+                if wanted is not None and username not in wanted:
                     continue
                 for candidate in row[1:]:
                     if url := _safe_avatar_url(candidate):
@@ -590,6 +619,12 @@ def prepare(selection, group_id, workspace, *, start=None, end=None,
         if group is None:
             raise ConnectError('所选群聊不在当前微信会话中')
         group = dict(group)
+        members_map = {member: dict(profile) for member, profile in group.get('members', {}).items()}
+        contact_nicks = selection.get('contactNicknames') or {}
+        for speaker in speakers:
+            if speaker not in members_map and (nick := contact_nicks.get(speaker)):
+                members_map[speaker] = {'wechatNickname': {'value': nick, 'source': NAME_SOURCES['wechatNickname']}}
+        group['members'] = members_map
         group_digest = avatars.pop(group_id, '')
         if group_digest:
             group['groupAvatar'] = {
@@ -672,10 +707,8 @@ def connect(folder, workspace, *, keystore=None, stopped=lambda: False, progress
         groups = _groups(session, contacts)
         if not groups:
             raise ConnectError('没有在微信会话中找到群聊')
-        wanted_users = {item['id'] for item in groups}
-        for item in groups:
-            wanted_users.update(item.get('members', ()))
-        avatar_urls = _avatar_urls(contacts, wanted_users)
+        contact_nicks = _contact_nicknames(contacts)
+        avatar_urls = _avatar_urls(contacts)
         # Session and contact copies only served discovery; the manifest must not
         # reference them, and the archive never reads them.
         session.unlink(missing_ok=True)
@@ -686,6 +719,7 @@ def connect(folder, workspace, *, keystore=None, stopped=lambda: False, progress
             wechatVersion=version,
             observedAt=datetime.now(TZ).isoformat(timespec='seconds'),
             groups=groups,
+            contactNicknames=contact_nicks,
             avatarUrls=avatar_urls,
             keys={salt: key.hex() for salt, key in keys.items()},
         )

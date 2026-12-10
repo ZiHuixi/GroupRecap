@@ -15,7 +15,7 @@
   function memberPicker(self,onPick){
     var root=E('section','personal-finder'),heading=E('div','personal-finder-heading'),form=E('form','personal-search'),input=E('input'),list=E('div','personal-matches'),status=E('p','personal-search-note'),more=button('再显示一些',function(){limit+=12;paint();},'personal-finder-more'),limit=12,busy=false;
     A(heading,E('p','personal-finder-eyebrow',self?'FIND YOURSELF':'MEMBERS / PERSONAL RECAP'),E('h1','',self?'找到你，\n数据就对上了。':'看看谁的\n群聊 Recap？'),E('p','personal-finder-intro',self?'选中自己后，每一屏都会带上你的数据。':'点一位成员，打开 TA 的个人回顾。'));
-    var canSearchQQ=data.addressing==='uin'&&!((data.privacy||{}).hide||[]).includes('uin');
+    var canSearchQQ=data.addressing==='uin'&&(!data.provider||data.provider==='napcat')&&!((data.privacy||{}).hide||[]).includes('uin');
     input.type='search';input.autocomplete='off';input.spellcheck=false;input.placeholder=canSearchQQ?'搜名字 / QQ 号':'搜报告里的名字';input.setAttribute('aria-label',input.placeholder);
     var submit=E('button','','查找'),icon=E('span','personal-search-icon','⌕');icon.setAttribute('aria-hidden','true');submit.type='submit';A(form,icon,input,submit);status.setAttribute('role','status');status.setAttribute('aria-live','polite');list.setAttribute('aria-label',self?'选择自己':'选择要查看的成员');
     function found(){var q=input.value.trim().toLocaleLowerCase();return data.roster.filter(function(m){return !q||m.name.toLocaleLowerCase().includes(q)||canSearchQQ&&/^\d+$/.test(q)&&String(m.address||m.pid||'').includes(q);});}

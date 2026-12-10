@@ -142,7 +142,8 @@ class AnalysisSession:
                  "days": coverage[1]-coverage[0]+1 if dates else 0}
         snapshot = {"analysisId": analysis_id,
             "createdAt": datetime.now(timezone(timedelta(hours=8))).isoformat(),
-            "addressing": "uin", "privacy": {"mode": "private", "hide": []},
+            "addressing": "uin" if self.provider.avatar.exposes_account else "uid",
+            "privacy": {"mode": "private", "hide": []},
             "provenance": {"inputFingerprint": self.input_fingerprint,
                            "inputSettings": self.preprocessing.input_settings},
             "params": result["params"], "group": group, "roster": roster,

@@ -367,7 +367,9 @@ def describe(record, group_id, *, lookup=None):
             detail['quote'] = {'target': target, 'status': status}
             chatusr = _find(refer, './chatusr').strip()
             target_uid = stable_member(group_id, chatusr) if MEMBER.fullmatch(chatusr) and not chatusr.endswith('@chatroom') else ''
-            values['reply_to'] = ReplyRef(target, None, _find(refer, './displayname').strip(), _find(refer, './content'), sender_uid=target_uid)
+            # When target_uid is known, omit refermsg/displayname because WeChat writes the local user's private remark there.
+            refer_name = '' if target_uid else _find(refer, './displayname').strip()
+            values['reply_to'] = ReplyRef(target, None, refer_name, _find(refer, './content'), sender_uid=target_uid)
         elif base == 49 and subtype in (19, 24):
             kind = MessageKind.FORWARD
             record_item = app.find('./recorditem') if app is not None else None
