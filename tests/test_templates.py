@@ -469,8 +469,8 @@ def test_cached_catalogue_reflects_changes_to_the_template_package(theme_root: P
     assert list_templates(theme_root)[0]["hasPreview"] is False
 
 
-def test_bundled_template_serves_static_preview() -> None:
-    with TestClient(create_app()) as client:
+def test_bundled_template_serves_static_preview(tmp_path: Path) -> None:
+    with TestClient(create_app(str(tmp_path / 'data'))) as client:
         templates = client.get('/api/templates').json()['templates']
         standard = next(row for row in templates if row['id'] == 'standard')
         assert standard['hasPreview'] is True

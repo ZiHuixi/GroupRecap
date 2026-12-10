@@ -30,8 +30,7 @@ jobs:
   test:
     name: py${{ matrix.python-version }} · Windows
     runs-on: windows-latest
-    # Windows runs the full suite; Python 3.11 also runs the browser matrix.
-    timeout-minutes: 50
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -54,25 +53,63 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev,lint]"
 
-      # 后端矩阵验证业务与资源接口，前端单独构建。
-      - name: 确认版本号可读
-        run: python -m app.main --version
+      # 后端矩阵验证业务与资源接口，前端与浏览器检查并行执行。
+      - name: 确认版本号可读并预热分词词典
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m app.main --version
+          python -c "from app.measure.toolkit.segment import warm_up; warm_up()"
 
-      - name: 运行单元测试
-        run: python -m pytest tests/ -q --durations=10
+      - name: 并行运行单元测试
+        run: python -m pytest tests/ -n auto --dist worksteal -q --durations=10
 
       # 与运行时使用同一模板校验逻辑。
       - name: 校验主题
         run: python tools/check_theme.py
 
+      - name: Ruff 致命规则检查
+        run: python -m ruff check app/ --output-format=concise
+
+  # 主题编辑器 Chromium 验证独立并行运行，不再阻塞在 py3.11 单测之后。
+  editor-browser:
+    name: editor · Chromium
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: 安装测试与 Playwright 依赖
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install -e ".[dev]" playwright
+          $pwVer = python -c "import importlib.metadata as m; print(m.version('playwright'))"
+          "PLAYWRIGHT_VERSION=$pwVer" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: 缓存 Playwright Chromium
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}
+
+      - name: 安装 Chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: python -m playwright install chromium
+
       - name: 在 Chromium 中验证主题编辑器
-        if: matrix.python-version == '3.11'
         env:
           GROUPREPORT_TEST_BROWSER: "1"
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          python -m pip install playwright
-          python -m playwright install chromium
           python -m pytest tests/test_toolkit_browser.py tests/test_shared_assets.py -q
           foreach ($theme in Get-ChildItem -LiteralPath templates -Directory) {
             if ($theme.Name -match '^[_.]') { continue }
@@ -86,9 +123,6 @@ jobs:
               python tools/theme.py verify $theme.Name --editor --scope person --out "tools/out/$($theme.Name)-person-verification.json"
             }
           }
-
-      - name: Ruff 致命规则检查
-        run: python -m ruff check app/ --output-format=concise
 
   # 前端独立验证类型、正式构建与版面操作。
   web:
@@ -118,15 +152,31 @@ jobs:
       - name: 安装报告浏览器测试依赖
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.11"
           cache: pip
           cache-dependency-path: pyproject.toml
+
+      - name: 安装 Python 与 Playwright 依赖
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install -e ".[dev]" playwright
+          $pwVer = python -c "import importlib.metadata as m; print(m.version('playwright'))"
+          "PLAYWRIGHT_VERSION=$pwVer" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: 缓存 Playwright 浏览器
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/ms-playwright
+          key: playwright-chromium-webkit-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}
+
+      - name: 安装 Chromium 与 WebKit
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: python -m playwright install chromium webkit
 
       - name: 运行编辑器、报告交互与站点导出检查
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          python -m pip install -e '.[dev]' playwright
-          python -m playwright install chromium webkit
           python tools/check_preview_motion.py
           python tools/check_standard_interactions.py
           python tools/check_recap_polish.py

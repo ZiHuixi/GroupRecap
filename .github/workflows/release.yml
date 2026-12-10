@@ -1,0 +1,447 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '可选：发布的 Tag（留空则自动使用 app/__init__.py 中的 v<版本号>）'
+        required: false
+        type: string
+      napcat_url:
+        description: '可选：覆盖 NapCat Framework ZIP 下载地址'
+        required: false
+        type: string
+      napcat_sha256:
+        description: '可选：覆盖 NapCat Framework ZIP 的 SHA-256（64 位十六进制）'
+        required: false
+        type: string
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: pwsh
+
+env:
+  PYTHONIOENCODING: utf-8
+  PYTHONUTF8: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  # 固定版本的干净 NapCat Framework（与 v1.0.0 发行版一致，强制校验 SHA-256）。
+  # 如需升级或改用自建镜像，可在仓库 Variables 中配置 NAPCAT_RUNTIME_URL 与 NAPCAT_RUNTIME_SHA256。
+  DEFAULT_NAPCAT_URL: "https://github.com/XingYunStar/NapCatQQ/releases/download/v4.18.42/NapCat.Framework.zip"
+  DEFAULT_NAPCAT_SHA256: "118d66bb4849b7fcec05a4cafc9e33ed44f9236d56661f7097aba2ab3081df2e"
+
+jobs:
+  build-release:
+    name: Windows 完整发行包（含 NapCat 与签名）
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 安装 Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: 校验签名密钥、版本号与 Tag
+        env:
+          HAS_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY != '' }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:HAS_SIGNING_KEY -ne 'true') {
+            throw "缺少仓库 Secret: UPDATE_SIGNING_KEY（请在 Settings -> Secrets and variables -> Actions 中填入 Ed25519 私钥 PEM 内容）"
+          }
+          @'
+          import os
+          import re
+          from pathlib import Path
+
+          init_text = Path("app/__init__.py").read_text(encoding="utf-8")
+          match = re.search(r'^__version__\s*=\s*["\']([^"\']+)["\']', init_text, re.MULTILINE)
+          if not match:
+              raise SystemExit("无法从 app/__init__.py 读取 __version__")
+          version = match.group(1)
+
+          num = r"(?:0|[1-9][0-9]*)"
+          ver_re = re.compile(rf"^{num}\.{num}\.{num}(?:-(?:alpha|beta|rc)\.{num})?$")
+          if not ver_re.fullmatch(version):
+              raise SystemExit(f"app/__init__.py 中的版本号格式无效: {version!r}")
+
+          event = os.environ["GITHUB_EVENT_NAME"]
+          if event == "push":
+              tag = os.environ["GITHUB_REF_NAME"]
+          else:
+              tag = (os.environ.get("INPUT_TAG") or f"v{version}").strip()
+
+          if not tag.startswith("v"):
+              raise SystemExit(f"发布 Tag 必须以 v 开头，当前为: {tag!r}")
+          tag_version = tag[1:]
+          if tag_version != version:
+              raise SystemExit(f"Tag 版本 ({tag_version}) 与 app/__init__.py ({version}) 不一致，请先更新版本号再打 Tag")
+
+          is_prerelease = "-" in version
+          with Path(os.environ["GITHUB_ENV"]).open("a", encoding="utf-8") as fh:
+              fh.write(f"RELEASE_TAG={tag}\n")
+              fh.write(f"RELEASE_VERSION={version}\n")
+              fh.write(f"IS_PRERELEASE={'true' if is_prerelease else 'false'}\n")
+          print(f"[release] tag={tag} version={version} prerelease={is_prerelease}")
+          '@ | python -
+
+      - name: 下载并校验 NapCat Framework
+        env:
+          INPUT_NAPCAT_URL: ${{ inputs.napcat_url }}
+          INPUT_NAPCAT_SHA256: ${{ inputs.napcat_sha256 }}
+          VAR_NAPCAT_URL: ${{ vars.NAPCAT_RUNTIME_URL }}
+          VAR_NAPCAT_SHA256: ${{ vars.NAPCAT_RUNTIME_SHA256 }}
+          NAPCAT_RUNTIME_TOKEN: ${{ secrets.NAPCAT_RUNTIME_TOKEN }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ProgressPreference = 'SilentlyContinue'
+          $url = if ($env:INPUT_NAPCAT_URL) { $env:INPUT_NAPCAT_URL }
+                 elseif ($env:VAR_NAPCAT_URL) { $env:VAR_NAPCAT_URL }
+                 else { $env:DEFAULT_NAPCAT_URL }
+          $expectedSha = if ($env:INPUT_NAPCAT_SHA256) { $env:INPUT_NAPCAT_SHA256 }
+                         elseif ($env:VAR_NAPCAT_SHA256) { $env:VAR_NAPCAT_SHA256 }
+                         else { $env:DEFAULT_NAPCAT_SHA256 }
+          $expectedSha = $expectedSha.Trim().ToLowerInvariant()
+          if ($expectedSha -notmatch '^[a-f0-9]{64}$') {
+            throw "NapCat SHA-256 格式无效：$expectedSha"
+          }
+
+          $zipPath = Join-Path $env:RUNNER_TEMP "NapCat.Framework.zip"
+          $extractDir = Join-Path $env:RUNNER_TEMP "napcat-framework"
+          if (Test-Path -LiteralPath $extractDir) {
+            Remove-Item -LiteralPath $extractDir -Recurse -Force
+          }
+
+          $headers = @{ "User-Agent" = "GroupRecap-Release-Builder" }
+          if ($env:NAPCAT_RUNTIME_TOKEN) {
+            $headers["Authorization"] = "Bearer $($env:NAPCAT_RUNTIME_TOKEN)"
+          }
+
+          Write-Host "[release] 下载 NapCat Framework: $url"
+          Invoke-WebRequest -Uri $url -Headers $headers -OutFile $zipPath -MaximumRedirection 10
+
+          $actualSha = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualSha -ne $expectedSha) {
+            throw "NapCat Framework SHA-256 校验失败！预期: $expectedSha 实际: $actualSha"
+          }
+          Write-Host "[release] NapCat SHA-256 校验通过: $actualSha"
+
+          Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force
+          $entry = Get-ChildItem -LiteralPath $extractDir -Recurse -Filter "napcat.mjs" -File | Select-Object -First 1
+          if (-not $entry) {
+            throw "解压后的 NapCat 包中未找到 napcat.mjs"
+          }
+          $runtimeDir = $entry.Directory.FullName
+          foreach ($core in @("napcat.mjs", "napimain.exe", "napiloader.dll", "nativeLoader.cjs")) {
+            if (-not (Test-Path -LiteralPath (Join-Path $runtimeDir $core) -PathType Leaf)) {
+              throw "NapCat 目录缺少核心文件: $core"
+            }
+          }
+          "NAPCAT_RUNTIME_DIR=$runtimeDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "NAPCAT_RESOLVED_URL=$url" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "[release] NapCat 运行时就绪: $runtimeDir"
+
+      - name: 安装 Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: 构建前端产物
+        working-directory: web
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm ci
+          npm run build
+
+      - name: 安装打包依赖
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,fastjson]"
+
+      - name: 构建带 NapCat 与签名的 Windows 发行包
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          GROUPRECAP_SIGNING_PASSWORD: ${{ secrets.GROUPRECAP_SIGNING_PASSWORD }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $keyPath = Join-Path $env:RUNNER_TEMP "grouprecap-release.pem"
+          [System.IO.File]::WriteAllText($keyPath, $env:UPDATE_SIGNING_KEY, [System.Text.UTF8Encoding]::new($false))
+          python tools/build.py --napcat-runtime "$env:NAPCAT_RUNTIME_DIR" --update-signing-key "$keyPath"
+
+      - name: 清理临时签名私钥
+        if: always()
+        run: |
+          $keyPath = Join-Path $env:RUNNER_TEMP "grouprecap-release.pem"
+          if (Test-Path -LiteralPath $keyPath) {
+            Remove-Item -LiteralPath $keyPath -Force
+          }
+
+      - name: 校验发行产物与更新签名
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          @'
+          import hashlib
+          import json
+          import os
+          import tempfile
+          import zipfile
+          from pathlib import Path
+
+          from app.infra.update_package import UPDATE_KEY_NAME, verify_package
+          from app.infra.updates import RELEASE_INDEX_NAME
+          from app.napcat.runtime import CORE_FILES
+          from app.versioning import parse_release_version
+
+          ver = os.environ["RELEASE_VERSION"]
+          assert parse_release_version(ver) is not None, f"无效版本: {ver}"
+
+          dist = Path("dist")
+          zip_path = dist / f"GroupRecap-v{ver}-win64.zip"
+          index_path = dist / RELEASE_INDEX_NAME
+          if not zip_path.is_file():
+              raise SystemExit(f"缺少发行 ZIP: {zip_path}")
+          if not index_path.is_file():
+              raise SystemExit(f"缺少版本清单: {index_path}")
+
+          doc = json.loads(index_path.read_text(encoding="utf-8"))
+          assert doc.get("schema") == 1, doc
+          assert doc.get("appVersion") == ver, doc
+          assert doc.get("templates"), "版本清单缺少模板版本"
+          pkg = doc.get("windows")
+          assert isinstance(pkg, dict) and pkg.get("signature"), "版本清单缺少 Windows 签名信息"
+
+          actual_sha = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+          assert pkg["sha256"] == actual_sha, f"ZIP SHA-256 不匹配: {pkg['sha256']} != {actual_sha}"
+          assert pkg["bytes"] == zip_path.stat().st_size, "ZIP 字节数不匹配"
+
+          required = [
+              "GroupRecap/GroupRecap.exe",
+              f"GroupRecap/{UPDATE_KEY_NAME}",
+              "GroupRecap/web/dist/index.html",
+              "GroupRecap/templates/standard/manifest.json",
+              "GroupRecap/napcat-runtime/distribution.json",
+              *(f"GroupRecap/napcat-runtime/{name}" for name in CORE_FILES),
+          ]
+          with zipfile.ZipFile(zip_path, "r") as zf:
+              names = set(zf.namelist())
+              missing = [item for item in required if item not in names]
+              if missing:
+                  raise SystemExit(f"发行 ZIP 缺少必需文件: {missing}")
+              pub_bytes = zf.read(f"GroupRecap/{UPDATE_KEY_NAME}")
+
+          with tempfile.TemporaryDirectory() as tmp:
+              pub_path = Path(tmp) / UPDATE_KEY_NAME
+              pub_path.write_bytes(pub_bytes)
+              verify_package(ver, pkg, pub_path)
+
+          print(f"[release] 产物与 Ed25519 签名校验通过：{zip_path.name} ({zip_path.stat().st_size / 1048576:.2f} MiB)")
+          '@ | python -
+
+      - name: 生成美化版更新说明并创建或更新草稿 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $notesPath = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          @'
+          import hashlib
+          import json
+          import os
+          import re
+          import subprocess
+          import urllib.request
+          from pathlib import Path
+
+          from app.infra.updates import RELEASE_INDEX_NAME
+          from app.versioning import parse_release_version
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          owner = repo.split("/", 1)[0].casefold()
+          tag = os.environ["RELEASE_TAG"]
+          ver = os.environ["RELEASE_VERSION"]
+          sha = os.environ["GITHUB_SHA"]
+          token = os.environ.get("GH_TOKEN", "")
+          napcat_url = os.environ.get("NAPCAT_RESOLVED_URL", "")
+
+          dist = Path("dist")
+          zip_path = dist / f"GroupRecap-v{ver}-win64.zip"
+          index_path = dist / RELEASE_INDEX_NAME
+          notes_path = Path(os.environ["RUNNER_TEMP"]) / "release-notes.md"
+
+          def sha256_file(path: Path) -> str:
+              digest = hashlib.sha256()
+              with path.open("rb") as fh:
+                  for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                      digest.update(chunk)
+              return digest.hexdigest()
+
+          def fmt_size(size: int) -> str:
+              if size >= 1024 * 1024:
+                  return f"{size / (1024 * 1024):.1f} MiB"
+              return f"{size / 1024:.1f} KiB"
+
+          def previous_tag() -> str | None:
+              current = parse_release_version(ver)
+              raw = subprocess.check_output(["git", "tag", "--list", "v*"], text=True)
+              candidates = []
+              for item in raw.splitlines():
+                  item = item.strip()
+                  if not item or item == tag:
+                      continue
+                  parsed = parse_release_version(item[1:])
+                  if parsed is None:
+                      continue
+                  if current and parsed < current and (current.is_prerelease or not parsed.is_prerelease):
+                      candidates.append((parsed, item))
+              return max(candidates, default=(None, None))[1]
+
+          def extract_changelog() -> str:
+              changelog = Path("docs/CHANGELOG.md")
+              if not changelog.is_file():
+                  return ""
+              text = changelog.read_text(encoding="utf-8")
+              pattern = re.compile(rf"^##\s+{re.escape(ver)}(?:\b|\s|（|\().*$", re.MULTILINE)
+              match = pattern.search(text)
+              if not match:
+                  return ""
+              start = match.end()
+              next_heading = re.search(r"^##\s+", text[start:], re.MULTILINE)
+              body = text[start : start + next_heading.start()] if next_heading else text[start:]
+              return body.strip()
+
+          def fallback_commits(prev: str | None) -> str:
+              spec = f"{prev}..{sha}" if prev else sha
+              out = subprocess.check_output(
+                  ["git", "log", spec, "--no-merges", "--pretty=format:- %s", "-n", "30"],
+                  text=True,
+              ).strip()
+              return out or f"- 发布 GroupRecap {ver}。"
+
+          def external_contributors(prev: str | None) -> list[str]:
+              if not prev or not token:
+                  return []
+              url = f"https://api.github.com/repos/{repo}/compare/{prev}...{sha}"
+              req = urllib.request.Request(
+                  url,
+                  headers={
+                      "Accept": "application/vnd.github+json",
+                      "Authorization": f"Bearer {token}",
+                      "User-Agent": "GroupRecap-Release-Builder",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      payload = json.loads(resp.read().decode("utf-8"))
+              except Exception:
+                  return []
+              seen = []
+              for item in payload.get("commits", []):
+                  author = item.get("author") or {}
+                  login = author.get("login")
+                  if not login or login.endswith("[bot]") or login.casefold() == owner:
+                      continue
+                  if login not in seen:
+                      seen.append(login)
+              return seen
+
+          def napcat_label() -> str:
+              m = re.match(r"^(https://github\.com/[^/]+/[^/]+)/releases/download/([^/]+)/", napcat_url)
+              if m:
+                  return f"[NapCat Framework {m.group(2)}]({m.group(1)}/releases/tag/{m.group(2)})"
+              return "NapCat Framework"
+
+          prev = previous_tag()
+          changes = extract_changelog() or fallback_commits(prev)
+          index_doc = json.loads(index_path.read_text(encoding="utf-8"))
+          templates = index_doc.get("templates") or {}
+          template_line = " · ".join(f"`{k}` `{v}`" for k, v in sorted(templates.items()))
+
+          zip_sha = sha256_file(zip_path)
+          index_sha = sha256_file(index_path)
+          contributors = external_contributors(prev)
+
+          sections = [
+              f"# GroupRecap {ver}",
+              "",
+              "## 更新内容",
+              "",
+              changes,
+              "",
+              "## 升级与下载",
+              "",
+              "- **应用内一键更新**：已安装带验证公钥的签名版（`1.0.1` 及以上）的用户，可在「关于与更新」中检查并直接一键升级。",
+              f"- **首次使用或手动升级**：下载下方 `{zip_path.name}`，完整解压到普通目录后双击 `GroupRecap.exe`。若从 `1.0.0` 或更早版本升级，请先[备份数据目录](https://github.com/{repo}/blob/{tag}/docs/CORPUS-OPERATIONS.md#备份和恢复)，解压到新目录后按需迁移程序旁的 `data` 文件夹。",
+              f"- 采集聊天记录需要本机安装 QQ。随包内置 {napcat_label()}，保留其原有许可声明。",
+              "",
+              "## 发行文件与校验",
+              "",
+              "| 文件 | 大小 | SHA-256 | 说明 |",
+              "| --- | ---: | --- | --- |",
+              f"| `{zip_path.name}` | {fmt_size(zip_path.stat().st_size)} | `{zip_sha}` | Windows 64 位完整包（含 NapCat） |",
+              f"| `{index_path.name}` | {fmt_size(index_path.stat().st_size)} | `{index_sha}` | 应用与模板版本清单（含 Ed25519 签名） |",
+          ]
+          if template_line:
+              sections += ["", f"随包内置模板版本：{template_line}"]
+          if contributors:
+              thanks = "、".join(f"@{name}" for name in contributors)
+              sections += ["", f"感谢参与本版本的贡献者：{thanks}"]
+          if prev:
+              sections += ["", f"**完整变更记录**：https://github.com/{repo}/compare/{prev}...{tag}"]
+          sections += [
+              "",
+              f"> 公开分享报告前，请在分享预览中核对群名、昵称、原文和图片的可见范围。遇到问题欢迎提交 [Issue](https://github.com/{repo}/issues)，提交前请先移除聊天原文、账号信息和访问令牌。",
+              "",
+          ]
+
+          notes_path.write_text("\n".join(sections), encoding="utf-8")
+          print(f"[release] 已生成更新说明 ({notes_path.stat().st_size} bytes, prev={prev})")
+          '@ | python -
+
+          $tag = $env:RELEASE_TAG
+          $ver = $env:RELEASE_VERSION
+          $zipPath = "dist/GroupRecap-v$ver-win64.zip"
+          $indexPath = "dist/grouprecap-versions.json"
+
+          $releases = gh release list --limit 30 --json tagName,isDraft | ConvertFrom-Json
+          $existing = $releases | Where-Object { $_.tagName -eq $tag } | Select-Object -First 1
+
+          if ($existing) {
+            if (-not $existing.isDraft) {
+              throw "Release $tag 已公开发布，拒绝覆盖附件。请先删除或使用新版本号。"
+            }
+            Write-Host "[release] 发现已有草稿 Release $tag，更新附件与说明..."
+            gh release upload $tag $zipPath $indexPath --clobber
+            gh release edit $tag --title "GroupRecap $ver" --notes-file $notesPath
+          } else {
+            $ghArgs = @("release", "create", $tag, $zipPath, $indexPath,
+                        "--draft",
+                        "--title", "GroupRecap $ver",
+                        "--target", $env:GITHUB_SHA,
+                        "--notes-file", $notesPath)
+            if ($env:IS_PRERELEASE -eq "true") {
+              $ghArgs += "--prerelease"
+            }
+            Write-Host "[release] 创建草稿 Release $tag..."
+            & gh @ghArgs
+          }
