@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from app.infra import desktop_update, update_install
 from app.infra.db import Database
+from app.infra.diagnostics import Store
 from app.infra.update_package import UPDATE_KEY_NAME, verify_package
 from app.server import create_app
 from tools.release_index import public_key_text, write_release_index
@@ -120,6 +121,12 @@ def test_install_preserves_the_data_directory_and_rolls_back_database(tmp_path, 
         assert active == home and state is None
         assert database.get_setting('marker') == 'original'
         assert calls[-1][0] == home / desktop_update.EXE
+        outcome = json.loads((home / desktop_update.STATE_DIR / 'outcome.json').read_text(encoding='utf-8'))
+        diagnostic = outcome['diagnostic']
+        assert diagnostic['code'] == 'update.install.failed'
+        assert diagnostic['recoveryState'] == 'rolled_back'
+        assert diagnostic['operationId'] == TOKEN
+        assert Store(data / 'diagnostics').get(diagnostic['id']) == diagnostic
 
 
 def test_install_endpoint_keeps_running_jobs(tmp_path, monkeypatch):

@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import DiagnosticCard from '../DiagnosticCard.vue'
+import { surfaceDiagnostic, type Diagnostic } from '../../lib/diagnostics'
 import WorkspaceIcon from '../WorkspaceIcon.vue'
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { requestJSON } from '../../api/http'
+import { ApiError, requestJSON } from '../../api/http'
 import { napcatAction } from '../../api/napcat'
 import { duration } from '../../lib/format'
 import type { Plan } from '../../types'
@@ -16,7 +18,7 @@ type Preset = Choice & {tier:number; memberScope:MemberScope; memberValue:number
 type MediaConnection = {required?:boolean; state:'unprepared'|'stopped'|'starting'|'login'|'wrongAccount'|'busy'|'ready'|'localSnapshot'; message:string; setupRoute?:string; setupLabel?:string}
 type MediaProgress = {total:number; processed:number; ready:number; failed:number;
   phaseTotal:number; phaseCompleted:number; phaseRemainingSeconds:number|null}
-type MediaJob = {message:string; done:boolean; error?:string; cancelling?:boolean; elapsedSeconds?:number; mediaProgress?:MediaProgress}
+type MediaJob = {message:string; done:boolean; error?:string; cancelling?:boolean; elapsedSeconds?:number; mediaProgress?:MediaProgress; diagnostic?:Diagnostic}
 type Manifest = {activeJob:string|null; provider:string; providerName?:string; connectionRequired?:boolean; options:Options; recommendedOptions:Omit<Options,'edge'>; personalImageLimit:number; requestedDistinct:number; selected:string[];
   groupDistinct:number; personalMembers:number; omitted:number; ready:number; bytes:number; capacityExcluded:number;
   capacity:{bytes:number; files:number; fileBytes:number; baseline:{deployedBytes:number; zipBytes:number; fileCount:number}};
@@ -66,6 +68,7 @@ let timer: ReturnType<typeof setTimeout>|undefined, disposed = false
 let connectionTimer: ReturnType<typeof setTimeout>|undefined
 let calculationTimer: ReturnType<typeof setTimeout>|undefined
 let connectionCheck = 0
+let pollFailures = 0
 const mediaPath = () => '/analysis/'+props.reportId+'/media'
 // Providers that do not require an external bridge set connectionRequired = false.
 const usesNapCat = computed(() => !!manifest.value?.resources.length && (manifest.value?.connectionRequired ?? manifest.value?.provider === 'napcat'))
@@ -130,8 +133,10 @@ async function apply() {
 }
 async function poll() {
   try {
-    const job = await requestJSON<MediaJob>('/media/jobs/'+jobId.value)
+    const job = await requestJSON<MediaJob>('/media/jobs/'+jobId.value,
+      { signal: AbortSignal.timeout(6000) }, false)
     if(disposed)return
+    pollFailures = 0
     active.value = job
     status.value = job.message
     if (job.done) {
@@ -141,7 +146,19 @@ async function poll() {
       cancelling.value = false
       fetching.value = false
     } else timer = setTimeout(poll, 1000)
-  } catch(e) { if(!disposed){ fetching.value=false;cancelling.value=false;error.value=String(e) } }
+  } catch(e) {
+    if (disposed) return
+    if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
+      surfaceDiagnostic(e.diagnostic)
+      fetching.value = false
+      cancelling.value = false
+      error.value = e.message
+      return
+    }
+    status.value = '素材任务状态暂不可读，正在重新连接…'
+    pollFailures += 1
+    timer = setTimeout(poll, 1000 * 2 ** Math.min(pollFailures, 3))
+  }
 }
 async function pollConnection() {
   if (disposed || !usesNapCat.value || startingQQ.value) return
@@ -205,6 +222,7 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
       <header><div class="desk-title"><span class="desk-glyph"><WorkspaceIcon name="media" :size="22" /></span><h1 id="media-title">报告素材</h1></div><button class="btn btn-sm" :disabled="fetching" @click="emit('close')">返回版式编辑</button></header>
       <div class="media-body">
         <div v-if="error" class="warn" role="alert">{{error}}</div><p v-if="showCalculating" role="status">正在计算素材方案…</p>
+        <DiagnosticCard v-if="active?.diagnostic" :diagnostic="active.diagnostic" />
         <template v-if="manifest">
           <fieldset class="media-schemes" :disabled="busy || fetching">
             <legend>素材方案</legend>

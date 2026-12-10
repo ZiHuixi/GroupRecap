@@ -273,7 +273,7 @@ def _groups(session, contacts):
         with _open(session) as db:
             rows = db.execute('SELECT username, sort_timestamp FROM SessionTable').fetchall()
     except sqlite3.Error:
-        raise ConnectError('无法读取微信会话列表，请确认微信已登录') from None
+        raise ConnectError('无法读取微信会话列表，请确认微信已登录', reason='not_ready') from None
     for row in sorted(rows, key=lambda item: (item[1] or 0), reverse=True):
         username = row[0]
         if not isinstance(username, str) or not username.endswith('@chatroom') or username in seen:
@@ -671,7 +671,7 @@ def connect(folder, workspace, *, keystore=None, stopped=lambda: False, progress
     account = discovery.resolve(folder)
     version = discovery.install_version()
     if not version.startswith('4.'):
-        raise ConnectError('当前只支持 Windows 微信 4.x，请确认安装版本')
+        raise ConnectError('当前只支持 Windows 微信 4.x，请确认安装版本', reason='unsupported')
     salts = _salts(account)
     if not salts:
         raise ConnectError('未在该账号下找到加密的微信数据库')

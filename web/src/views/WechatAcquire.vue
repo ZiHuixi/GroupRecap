@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { ApiError } from '../api/http'
+import DiagnosticCard from '../components/DiagnosticCard.vue'
+import { localDiagnostic, readDiagnostic, type Diagnostic } from '../lib/diagnostics'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  analyzeWechat, archiveWechat, cancelWechat, cancelWechatConnect, clearWechatKeys,
+  archiveWechat, cancelWechat, cancelWechatConnect, clearWechatKeys,
   clearWechatPlaintext, connectWechat, inspectWechat, prepareWechat, previewWechat, wechatAccounts,
   wechatArchives, wechatConnectJob, wechatJob, wechatPlaintext,
 } from '../api/wechat'
@@ -16,7 +19,7 @@ import GroupAvatar from '../components/GroupAvatar.vue'
 import WechatRangeFields from '../components/WechatRangeFields.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { historyDate } from '../api/napcat'
-import { fetchProviders, type ProviderPrivacyLabels } from '../api/providers'
+import { analyzeArchive, fetchProviders, type ProviderPrivacyLabels } from '../api/providers'
 import { progressRoute } from '../lib/report-workflow'
 import type { Privacy } from '../types/analysis'
 
@@ -47,6 +50,9 @@ const job = ref<WechatJob>()
 const jobId = ref('')
 const busy = ref('')
 const error = ref('')
+const diagnostic = ref<Diagnostic>()
+const pollIssue = ref<Diagnostic>()
+const listDiagnostics = ref<Diagnostic[]>([])
 const privacy = ref<Privacy>({ mode: 'share', hide: [] })
 const privacyLabels = ref<ProviderPrivacyLabels>()
 
@@ -58,6 +64,9 @@ const pendingKey = 'grouprecap.pending-wechat-archive'
 const connectPendingKey = 'grouprecap.pending-wechat-connect'
 const stage = ref<'connect' | 'prepare'>('connect')
 let timer: number | undefined
+let pollFailures = 0
+type PrepareContext = { group: string; start: string; end: string }
+let prepareContext: PrepareContext | undefined
 let closed = false
 
 const currentStep = computed(() => {
@@ -156,6 +165,7 @@ function avatarCount(entry: WechatArchive) {
 
 async function run(label: string, action: () => Promise<void>) {
   error.value = ''
+  diagnostic.value = undefined
   busy.value = label
   try { await action() }
   catch (err) {
@@ -166,7 +176,9 @@ async function run(label: string, action: () => Promise<void>) {
 }
 
 async function refreshArchives() {
-  archives.value = (await wechatArchives()).archives
+  const result = await wechatArchives()
+  archives.value = result.archives
+  listDiagnostics.value = (result.diagnostics || []).map(readDiagnostic).filter((row): row is Diagnostic => !!row)
 }
 
 async function refreshPlaintext() {
@@ -178,22 +190,42 @@ function setPending(id: string) {
   else sessionStorage.removeItem(pendingKey)
 }
 
+function connectionRecovered() {
+  pollIssue.value = undefined
+  pollFailures = 0
+}
+
+function retryPoll(poll: () => void, failure: unknown, operation?: string) {
+  if (failure instanceof ApiError && failure.status === 404) {
+    error.value = failure.message
+    diagnostic.value = failure.diagnostic
+    connectionRecovered()
+    return false
+  }
+  pollIssue.value ??= localDiagnostic('client.progress_unreachable',
+    failure instanceof ApiError ? failure.status : undefined, operation)
+  timer = window.setTimeout(poll, Math.min(8000, 700 * 2 ** Math.min(++pollFailures, 4)))
+  return true
+}
+
 async function pollArchive() {
   try {
     job.value = await wechatJob(jobId.value)
     if (closed) return
+    connectionRecovered()
     if (job.value.done) {
       setPending('')
       autoPipeline.value = false
       if (job.value.result) {
         selected.value = job.value.result
-        await refreshArchives()
+        void refreshArchives().catch(() => {})
       }
       if (job.value.error) error.value = job.value.error
+      diagnostic.value = readDiagnostic(job.value.diagnostic)
     } else timer = window.setTimeout(pollArchive, 700)
   } catch (err) {
     if (closed) return
-    error.value = (err as Error).message
+    if (retryPoll(pollArchive, err, job.value?.operationId)) return
     jobId.value = ''
     autoPipeline.value = false
     setPending('')
@@ -204,30 +236,34 @@ async function pollConnect() {
   try {
     connectJob.value = await wechatConnectJob(connectJobId.value)
     if (closed) return
+    connectionRecovered()
     if (connectJob.value.done) {
       sessionStorage.removeItem(connectPendingKey)
       connectJobId.value = ''
       const result = connectJob.value.result
       if (connectJob.value.error) {
         error.value = connectJob.value.error
+        diagnostic.value = readDiagnostic(connectJob.value.diagnostic)
         autoPipeline.value = false
       } else if (connectJob.value.cancelled) {
         autoPipeline.value = false
-      } else if (stage.value === 'connect' && result && 'groups' in result) {
+      } else if (result && 'groups' in result) {
         connected.value = result as WechatConnected
         group.value = result.groups.length === 1 ? result.groups[0].id : ''
         selected.value = undefined
-      } else if (stage.value === 'prepare' && result && 'manifest' in result) {
+      } else if (result && 'manifest' in result) {
+        const context = prepareContext
+        prepareContext = undefined
         const info = result as WechatPrepared
         manifest.value = info.manifest
         prepared.value = info
         await run('inspect', async () => {
           source.value = await inspectWechat(manifest.value)
         })
-        if (autoPipeline.value && source.value && !error.value) {
+        if (autoPipeline.value && context && source.value && !error.value) {
           await run('preview', async () => {
             if (!source.value) return
-            coverage.value = await previewWechat(source.value.sourceToken, group.value, start.value, end.value)
+            coverage.value = await previewWechat(source.value.sourceToken, context.group, context.start, context.end)
           })
           if (coverage.value && coverage.value.read > 0 && !error.value) {
             await archive()
@@ -237,11 +273,11 @@ async function pollConnect() {
           }
         }
       }
-      await refreshPlaintext()
+      void refreshPlaintext().catch(() => {})
     } else timer = window.setTimeout(pollConnect, 700)
   } catch (err) {
     if (closed) return
-    error.value = (err as Error).message
+    if (retryPoll(pollConnect, err, connectJob.value?.operationId)) return
     connectJobId.value = ''
     autoPipeline.value = false
     sessionStorage.removeItem(connectPendingKey)
@@ -262,7 +298,7 @@ const connect = () => run('connect', async () => {
   selected.value = undefined
   connectJob.value = undefined
   connectJobId.value = (await connectWechat(folder.value.trim() || undefined)).jobId
-  sessionStorage.setItem(connectPendingKey, connectJobId.value)
+  sessionStorage.setItem(connectPendingKey, JSON.stringify({ id: connectJobId.value, stage: stage.value }))
   void pollConnect()
 })
 
@@ -275,8 +311,11 @@ const startOneClickFetch = () => run('prepare', async () => {
   prepared.value = undefined
   selected.value = undefined
   connectJob.value = undefined
-  connectJobId.value = (await prepareWechat(group.value, start.value, end.value)).jobId
-  sessionStorage.setItem(connectPendingKey, connectJobId.value)
+  prepareContext = { group: group.value, start: start.value, end: end.value }
+  connectJobId.value = (await prepareWechat(prepareContext.group, prepareContext.start, prepareContext.end)).jobId
+  sessionStorage.setItem(connectPendingKey, JSON.stringify({
+    id: connectJobId.value, stage: stage.value, context: prepareContext,
+  }))
   void pollConnect()
 })
 
@@ -316,8 +355,8 @@ const forgetKeys = () => run('forgetKeys', async () => {
 
 const analyze = () => run('analyze', async () => {
   if (!selected.value) return
-  const { analysisId } = await analyzeWechat(selected.value.dataset, privacy.value)
-  await router.push(progressRoute(analysisId, 'wechat'))
+  const { analysisId } = await analyzeArchive(selected.value.dataset, privacy.value)
+  await router.push(progressRoute(analysisId, 'archive'))
 })
 
 function pickAnotherGroup() {
@@ -344,7 +383,23 @@ onMounted(() => {
   })
   jobId.value = sessionStorage.getItem(pendingKey) || ''
   if (jobId.value) void pollArchive()
-  connectJobId.value = sessionStorage.getItem(connectPendingKey) || ''
+  const saved = sessionStorage.getItem(connectPendingKey) || ''
+  try {
+    const value = JSON.parse(saved)
+    if (typeof value.id === 'string') connectJobId.value = value.id
+    if (value.stage === 'prepare') {
+      stage.value = 'prepare'
+      prepareContext = value.context
+      if (prepareContext) {
+        group.value = prepareContext.group
+        start.value = prepareContext.start
+        end.value = prepareContext.end
+        autoPipeline.value = true
+      }
+    }
+  } catch {
+    if (/^[a-f0-9]{32}$/.test(saved)) connectJobId.value = saved
+  }
   if (connectJobId.value) void pollConnect()
 })
 onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
@@ -370,6 +425,8 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
     </ol>
 
     <p v-if="error" role="alert" class="desk-alert">{{ error }}</p>
+    <DiagnosticCard v-if="diagnostic || pollIssue" :diagnostic="(diagnostic || pollIssue)!" />
+    <DiagnosticCard v-for="item in listDiagnostics" :key="item.id" :diagnostic="item" />
 
     <div class="wechat-layout">
       <section class="card wechat-main">

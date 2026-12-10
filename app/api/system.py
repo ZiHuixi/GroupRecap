@@ -559,7 +559,7 @@ def ai_models(request: Request, body: dict):
     try:
         return {"models": list_model_ids(api_key=key, base_url=base_url)}
     except ValueError as error:
-        raise _bad(str(error), 502) from None
+        raise _ai_provider_failure(error, 'models') from None
 
 
 @router.post("/ai/test-connection")
@@ -570,7 +570,7 @@ def ai_test_connection(request: Request, body: dict):
     try:
         check_connection(api_key=key, base_url=base_url, model=model)
     except ValueError as error:
-        raise _bad(str(error), 502) from None
+        raise _ai_provider_failure(error, 'connection') from None
     return {"ok": True}
 
 
@@ -610,4 +610,10 @@ def ai_modules(request: Request, body: dict):
     try:
         return execute(_database(request), tasks, body, key)
     except ValueError as error:
-        raise _bad(str(error), 502) from None
+        raise _ai_provider_failure(error, 'copy') from None
+
+
+def _ai_provider_failure(error, kind):
+    from .diagnostics import DiagnosticHTTPError
+    return DiagnosticHTTPError(502, str(error), 'ai.request.failed', 'ai', 'fetch', recovery='retained',
+        evidence={'requestKind': kind, 'providerHttpStatus': getattr(error, 'provider_status', None)})

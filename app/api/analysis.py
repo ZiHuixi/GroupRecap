@@ -22,6 +22,8 @@ from fastapi.responses import HTMLResponse, StreamingResponse, Response, JSONRes
 from starlette.concurrency import run_in_threadpool
 
 from .system import _require_local_origin
+from .diagnostics import from_request
+from ..infra.diagnostics import DiagnosticError, error_evidence
 
 from ..declare.analysis import validate_analysis, fingerprint
 from ..declare.params import PARAMS
@@ -267,11 +269,9 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
         raise HTTPException(400, str(error)) from None
     snapshot["provenance"]["uploadId"] = upload_id or analysis_id
     if session.engine.errors:
-        from ..measure.datasets.culture_review import ExpressionReviewError
-        for error in session.engine.errors.values():
-            if isinstance(error, ExpressionReviewError):
-                raise HTTPException(400, str(error))
-        raise RuntimeError('Analysis contains failed computations: '+','.join(session.engine.errors))
+        item, error = next(iter(session.engine.errors.items()))
+        raise DiagnosticError('analysis.worker.failed', 'analysis', 'measure',
+            evidence=dict(error_evidence(error), itemId=item, failedCount=len(session.engine.errors))) from error
     reference = session.export.meta.raw.get('dataset')
     report_progress = getattr(progress, 'publish', None)
     if reference:
@@ -920,7 +920,9 @@ async def export_report(request: Request, analysis_id: str, body: dict = Body(..
     except ExportCancelled:
         raise HTTPException(409, "导出已取消") from None
     except ExportFailure as error:
-        raise HTTPException(error.status, str(error)) from None
+        response_error = HTTPException(error.status, str(error))
+        response_error.diagnostic = getattr(error, 'diagnostic', None)
+        raise response_error from None
 
 
 @export_router.get("/jobs")
@@ -1061,7 +1063,10 @@ async def reanalyze(request: Request, analysis_id: str, body: dict = Body(...), 
     while not job.done:
         await asyncio.sleep(.05)
     if job.error or job.cancelled:
-        raise HTTPException(400,job.error or job.message)
+        error = HTTPException(400,job.error or job.message)
+        error.diagnostic = job.diagnostic
+        error.cancelled = job.cancelled
+        raise error
     return _load(request,next_id)
 
 
@@ -1257,7 +1262,9 @@ def text_review_context(request: Request, analysis_id: str, word: str = Query(..
                 pass
             except Exception as error:
                 logging.getLogger(__name__).exception("原文例句查找失败")
-                push({"type": "error", "message": str(error.detail) if isinstance(error, HTTPException) else "查找原文失败，请重试"})
+                status = error.status_code if isinstance(error, HTTPException) else 500
+                push({"type": "error", "message": str(error.detail) if isinstance(error, HTTPException) else "查找原文失败，请重试",
+                      "diagnostic": from_request(request, status, error)})
         task = asyncio.create_task(run_in_threadpool(work))
         try:
             yield json.dumps({"type": "progress", "stage": "source"}) + "\n"

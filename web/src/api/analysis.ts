@@ -1,6 +1,6 @@
 // analysis: HTTP resource functions and their response readers.
 import type { BlockCatalog, BlockSpec } from '../types'
-import { API_BASE, ApiError, readError, requestJSON } from './http'
+import { API_BASE, ApiError, readError, requestJSON, fetchLocal } from './http'
 import type { StorageRow } from './settings'
 import { streamProgress } from './progress'
 import type { ProgressEvent } from './progress'
@@ -57,7 +57,7 @@ export function fetchAnalysisCatalog(): Promise<AnalysisCatalog> {
 export async function fetchBlocks(): Promise<BlockCatalog> {
   let res: Response
   try {
-    res = await fetch(API_BASE + '/blocks')
+    res = await fetchLocal(API_BASE + '/blocks')
   } catch {
     throw new ApiError('连不上后端服务')
   }

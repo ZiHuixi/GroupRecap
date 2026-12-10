@@ -1,6 +1,6 @@
 // params: HTTP resource functions and their response readers.
 import type { ParamsPayload } from '../types'
-import { API_BASE, ApiError, asRecord, readError, requestJSON } from './http'
+import { API_BASE, ApiError, asRecord, readError, requestJSON, fetchLocal } from './http'
 import type { Analysis, AnalysisParameters, InputSettings, ItemParameters, ItemParams, Privacy } from '../types/analysis'
 
 export function fetchAnalysisParameters(id: string): Promise<AnalysisParameters> {
@@ -29,7 +29,7 @@ export async function reanalyzeItems(id: string, changes: ItemParams, inputSetti
 
 /** 上传前的参数面板：只要注册表 + 我的默认（不需要 report_id）。 */
 export async function fetchParamSchema(): Promise<ParamsPayload> {
-  const res = await fetch(API_BASE + '/params')
+  const res = await fetchLocal(API_BASE + '/params')
   if (!res.ok) throw new ApiError(await readError(res), res.status)
   return normalizeParams(await res.json())
 }
@@ -52,7 +52,7 @@ export async function saveParamDefaults(
 ): Promise<Record<string, unknown>> {
   let res: Response
   try {
-    res = await fetch(API_BASE + '/params/defaults', {
+    res = await fetchLocal(API_BASE + '/params/defaults', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(values === null ? { clear: true } : { values })

@@ -17,6 +17,7 @@ from .ai_cost import now
 from .ai import DEFAULT_BASE_URL, DEFAULT_MODEL, copy_transport, validate_config
 from .ai_content import cleaner
 from ..infra.log import get
+from ..infra.diagnostics import error_evidence, operation_id, record, sanitize
 
 _LOG = get('ai')
 
@@ -64,11 +65,13 @@ class Jobs:
                     if unit['status'] == 'running':
                         unit.update(status='uncertain', error='程序在等待响应时退出。该请求可能已计费；继续将重试这批，建议先核对服务商账单。')
                         db.save_ai_unit(job['id'], unit)
-                for record in db.list_ai_job_requests(job['id']):
-                    if record.get('unitId') in interrupted and record.get('status') == 'pending':
-                        record.update(status='interrupted', finishedAt=now(), error='程序在等待响应时退出，费用未知；重试可能再次计费。')
-                        db.save_ai_request(record)
+                for request in db.list_ai_job_requests(job['id']):
+                    if request.get('unitId') in interrupted and request.get('status') == 'pending':
+                        request.update(status='interrupted', finishedAt=now(), error='程序在等待响应时退出，费用未知；重试可能再次计费。')
+                        db.save_ai_request(request)
                 job.update(status='paused', error='程序重新启动，任务已暂停。密钥未落盘，点击继续后恢复；中断请求可能已计费。')
+                job['diagnostic'] = record(paths.root, 'ai.request.interrupted', 'ai', 'recovery',
+                    recovery='retained', operation=job.get('operationId'), evidence={'failedCount': len(interrupted)})
                 ai_budget.update(db, job, units)
                 db.save_ai_job(job)
 
@@ -169,6 +172,8 @@ class Jobs:
             if skipped_images:
                 job.setdefault('warnings', []).append(f'{skipped_images} 张尚未识别完成的图片已由用户跳过；评价不使用这些图片的画面语义，已成功识别的描述仍可使用。')
             job.update(status='running', error='')
+            last_failure = sanitize(job.pop('diagnostic', None))
+            job.update(operationId=operation_id(), previousDiagnosticId=last_failure and last_failure['id'])
             ai_budget.update(self.db, job, units)
             self.db.save_ai_job(job, units=changed_units)
             event = threading.Event()
@@ -275,6 +280,11 @@ class Jobs:
                             except Exception as error:
                                 # Expected provider errors are credential-sanitized upstream.
                                 detail = str(error) if isinstance(error, ValueError) else '本地任务异常（'+type(error).__name__+'），已暂停；请查看程序日志。'
+                                job['diagnostic'] = record(self.paths.root, 'ai.request.failed', 'ai', 'fetch',
+                                    recovery='partial_results', operation=job.get('operationId'),
+                                    previous=job.get('previousDiagnosticId'),
+                                    evidence=dict(error_evidence(error), requestKind=unit['kind'],
+                                        entryIndex=unit['id'] + 1, providerHttpStatus=getattr(error, 'provider_status', None)))
                                 if 'redo' in unit:
                                     unit.update(status='success', redoError=detail)
                                 else:
@@ -405,7 +415,8 @@ class Jobs:
                 'needsImageReview': reviewing, 'phase': 'image' if image_phase else 'copy', 'copyBatches': batches,
                 'warnings': job.get('warnings', []), 'failedImages': sum(u['kind'] == 'image' and u['status'] in ('failed', 'uncertain') for u in units),
                 'copies': rows, 'uncertain': any(u['status'] == 'uncertain' for u in units),
-                'initialBudget': job.get('initialBudget'), 'budget': job.get('budget'), 'eta': eta}
+                'initialBudget': job.get('initialBudget'), 'budget': job.get('budget'), 'eta': eta,
+                'diagnostic': sanitize(job.get('diagnostic')), 'operationId': job.get('operationId')}
 
     def close(self):
         with self.lock:

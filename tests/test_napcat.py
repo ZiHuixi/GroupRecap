@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from app.napcat.client import AccountChanged, ConnectionError, NativeError, page
 from app.napcat.history import History, Tasks, TZ, date_range
 from app.ingest.napcat import NativeParser
+from app.infra.diagnostics import DiagnosticError
 from tests.fixture_messages import load_export
 from app.corpus.snapshot import open_export
 from app.corpus.store import corpus_path
@@ -124,8 +125,9 @@ def test_message_and_cursor_rollback_together(tmp_path):
         row = h.db.execute('SELECT * FROM segments').fetchone()
         # A checkpoint not owned by this task must roll back the whole page.
         wrong_row = dict(row,id=999999)
-        with pytest.raises(AccountChanged):
+        with pytest.raises(DiagnosticError) as caught:
             h.save(wrong_row, h.validate([message(1)], row), 1)
+        assert caught.value.code == 'archive.write.failed'
         assert h.db.execute('SELECT COUNT(*) FROM messages').fetchone()[0] == 0
         assert h.db.execute('SELECT cursor FROM segments').fetchone()[0] == 0
     finally:
@@ -230,6 +232,48 @@ def test_partial_gap_repair_keeps_small_residual_visible(tmp_path):
         assert state['coverage']['samples'][0]['span'] == 11
     finally:
         h.close()
+
+
+def test_invalid_gap_page_keeps_checkpoint_and_later_retries_within_budget(tmp_path):
+    messages = [message(i) for i in range(1, 251)]
+    fake = Fake(messages[:79] + messages[145:])
+    bad = dict(messages[145], peerUid='private-other-peer')
+
+    def reject_gap(op, params):
+        if op == 'history' and params['count'] == 100:
+            return dict(result=0, msgList=[bad])
+
+    fake.hook = reject_gap
+    h = task(tmp_path, fake)
+    try:
+        state = h.run()
+        assert state['status'] == 'paused'
+        assert state['messages'] == 184
+        value = state['diagnostic']
+        assert value['code'] == 'acquire.page.peer_mismatch'
+        assert value['stage'] == 'coverage'
+        assert value['recoveryState'] == 'checkpoint_preserved'
+        assert value['evidence']['entryIndex'] == 1
+        assert 'private-other-peer' not in json.dumps(value)
+        assert h.db.execute('SELECT COUNT(*) FROM capture_probes').fetchone()[0] == 0
+        assert h.db.execute('SELECT COUNT(*) FROM capture_probe_attempts').fetchone()[0] == 1
+        ident = h.job_id
+    finally:
+        h.close()
+
+    def repair(op, params):
+        if op == 'history' and params['count'] == 100:
+            return dict(result=0, msgList=list(reversed(messages[78:146])))
+
+    fake.hook = repair
+    resumed = History(tmp_path, ident, fake, wait=lambda _: None)
+    try:
+        state = resumed.run()
+        assert state['status'] == 'complete' and state['messages'] == 250
+        assert resumed.db.execute('SELECT COUNT(*) FROM capture_probe_attempts').fetchone()[0] == 2
+        assert resumed.db.execute('SELECT COUNT(*) FROM capture_probes').fetchone()[0] == 1
+    finally:
+        resumed.close()
 
 
 @pytest.mark.parametrize('cap, expected_calls', [(100, 1), (40, 2)])

@@ -1,4 +1,5 @@
 import { requestJSON } from './http'
+import type { Diagnostic } from '../lib/diagnostics'
 
 type Dataset = { corpusId: string; datasetId: string; startMs: number; endMs: number }
 export type WechatSource = {
@@ -20,12 +21,13 @@ export type WechatArchive = {
   quotesResolvedInRange: number; quotesOutsideOrMissing: number; diagnostics: Record<string, number>
 }
 export type WechatJob = { done: boolean; message: string; progress: number; error?: string; cancelled?: boolean
-  cancelling?: boolean; result?: WechatArchive }
+  cancelling?: boolean; result?: WechatArchive; diagnostic?: Diagnostic; operationId?: string }
 export type WechatAccount = { wxid: string; folder: string }
 export type WechatConnected = { wechatVersion: string; archiveKey: string; groups: { id: string; name: string }[] }
 export type WechatPrepared = { manifest: string; decryptedShards: number; plaintextBytes: number; avatars: number }
 export type WechatConnectJob = { done: boolean; message: string; progress: number; error?: string
-  cancelled?: boolean; cancelling?: boolean; result?: WechatConnected | WechatPrepared }
+  cancelled?: boolean; cancelling?: boolean; result?: WechatConnected | WechatPrepared
+  diagnostic?: Diagnostic; operationId?: string }
 
 function post<T>(path: string, body?: unknown) {
   return requestJSON<T>(`/wechat${path}`, {
@@ -37,7 +39,8 @@ export const wechatAccounts = () =>
 export const connectWechat = (folder?: string) => post<{ jobId: string }>('/connect', { folder })
 export const prepareWechat = (group: string, start: string, end: string) =>
   post<{ jobId: string }>('/prepare', { group, start, end })
-export const wechatConnectJob = (id: string) => requestJSON<WechatConnectJob>(`/wechat/connect-jobs/${id}`)
+export const wechatConnectJob = (id: string) => requestJSON<WechatConnectJob>(`/wechat/connect-jobs/${id}`,
+  { signal: AbortSignal.timeout(8000) }, false)
 export const cancelWechatConnect = (id: string) => post<WechatConnectJob>(`/connect-jobs/${id}/cancel`)
 export const wechatPlaintext = () => requestJSON<{ bytes: number; files: number }>('/wechat/plaintext')
 export const clearWechatPlaintext = () => post<{ cleared: boolean }>('/plaintext/clear')
@@ -46,8 +49,7 @@ export const inspectWechat = (path: string) => post<WechatSource>('/inspect', { 
 export const previewWechat = (sourceToken: string, group: string, start: string, end: string) =>
   post<WechatPreview>('/preview', { sourceToken, group, start, end })
 export const archiveWechat = (previewToken: string) => post<{ jobId: string }>('/archive', { previewToken })
-export const wechatJob = (id: string) => requestJSON<WechatJob>(`/wechat/archive-jobs/${id}`)
+export const wechatJob = (id: string) => requestJSON<WechatJob>(`/wechat/archive-jobs/${id}`,
+  { signal: AbortSignal.timeout(8000) }, false)
 export const cancelWechat = (id: string) => post<WechatJob>(`/archive-jobs/${id}/cancel`)
-export const wechatArchives = () => requestJSON<{ archives: WechatArchive[] }>('/wechat/archives')
-export const analyzeWechat = (dataset: Dataset, privacy: unknown) =>
-  post<{ analysisId: string }>(`/archives/${dataset.corpusId}/${dataset.datasetId}/analyze`, { privacy })
+export const wechatArchives = () => requestJSON<{ archives: WechatArchive[]; diagnostics?: Diagnostic[] }>('/wechat/archives')

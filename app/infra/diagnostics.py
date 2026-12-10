@@ -1,0 +1,258 @@
+"""Shareable failure records. All text and evidence originate in this module."""
+from __future__ import annotations
+
+import json
+import os
+from contextlib import contextmanager
+from pathlib import Path
+import re
+import tempfile
+import time
+from uuid import uuid4
+
+from .. import __version__
+from ..napcat.locking import Lease
+
+MAX_BYTES = 16 * 1024 * 1024
+RECORD_BYTES = 512 * 1024
+RETENTION_SECONDS = 14 * 86400
+IDENT = re.compile(r'[a-f0-9]{32}')
+VERSION = re.compile(r'[0-9]{1,5}(?:\.[0-9]{1,5}){1,4}(?:[a-zA-Z0-9.+-]{0,20})')
+
+COMPONENTS = frozenset(('api', 'acquire', 'archive', 'analysis', 'review', 'editor', 'template',
+                        'media', 'ai', 'export', 'storage', 'desktop', 'update'))
+STAGES = frozenset(('request', 'discover', 'connect', 'prepare', 'inspect', 'preview',
+                    'read', 'page', 'boundary', 'edge', 'coverage', 'project', 'verify',
+                    'archive', 'list', 'freeze', 'queued', 'start', 'bootstrap', 'limit', 'load',
+                    'measure', 'review', 'evidence', 'privacy', 'review_index', 'publish',
+                    'save', 'cancel', 'cleanup', 'fetch', 'render', 'index', 'install',
+                    'rollback', 'ready', 'validate', 'open', 'write', 'recovery', 'deliver'))
+RECOVERY = frozenset(('unknown', 'checkpoint_preserved', 'archive_available', 'partial_results',
+                      'not_published', 'cleanup_pending', 'rolled_back', 'retained'))
+
+CATALOG = {
+    'request.rejected': ('请求未通过当前操作校验', '检查当前操作要求并刷新页面后重试'),
+    'request.invalid': ('请求参数校验失败', '检查表单输入后重试'),
+    'operation.failed': ('该步骤未完成', '重试该步骤，若再次失败请复制诊断'),
+    'acquire.source.unavailable': ('消息来源暂时不可读取', '检查客户端状态、本地数据和访问权限后重试'),
+    'acquire.source.not_ready': ('本地消息来源尚未就绪', '启动并登录对应客户端，确认连接后重试'),
+    'acquire.source.unsupported': ('本地来源版本暂不支持', '核对接入页面要求的客户端版本'),
+    'acquire.snapshot.expired': ('本次快照预览已失效', '重新读取来源并预览所选范围'),
+    'acquire.snapshot.changed': ('源文件或快照与上次读取时不一致', '重新读取并预览所选范围后再归档'),
+    'acquire.page.peer_mismatch': ('响应中的会话与任务不符，已保留断点', '核对登录和所选会话后续传'),
+    'acquire.page.invalid_field': ('响应中的消息字段格式不符合要求，已保留断点', '确认客户端和连接组件兼容后续传'),
+    'acquire.page.time_out_of_range': ('响应中的消息时间超出查询范围，已保留断点', '核对所选日期和客户端状态后续传'),
+    'acquire.page.cursor_out_of_range': ('响应中的消息序号超出查询游标，已保留断点', '重新连接来源后从断点续传'),
+    'acquire.account.changed': ('连接的账号已变化，已保留断点', '连接原账号后续传'),
+    'acquire.transport.interrupted': ('消息查询中断，已保留断点', '确认客户端在线后续传'),
+    'acquire.capture.incomplete': ('部分日期区间查询未完成，已保留断点', '待来源恢复后从断点续传'),
+    'archive.write.failed': ('无法完成归档写入或核验', '检查本地文件及磁盘空间后重新归档'),
+    'archive.list.partial_failure': ('部分归档记录无法读取', '保留当前列表并复制诊断，以便核对失败来源'),
+    'archive.freeze.unavailable': ('无法打开或启动所选归档的分析', '刷新归档列表后重试'),
+    'archive.cleanup.failed': ('临时明文清理未完成', '关闭占用临时副本的程序后在来源设置中再次清理'),
+    'archive.cleanup.busy': ('临时副本正在被使用', '等待任务结束后再次清理'),
+    'analysis.worker.start_failed': ('无法启动或配置分析进程', '重新打开程序后从原归档发起分析'),
+    'analysis.worker.failed': ('分析在此步骤出错', '从原归档重试并在再次失败时复制诊断'),
+    'analysis.worker.exit_unconfirmed': ('分析进程提前退出，原因待确认', '从原归档重试并在再次失败时复制诊断'),
+    'analysis.worker.memory_allocation': ('分析进程报告内存分配失败', '系统有内存余量时可上调一档工作内存后重试，保持范围和进程数一致'),
+    'analysis.worker.cleanup_pending': ('分析进程树尚未确认退出', '关闭并重新启动程序，再从原归档分析'),
+    'media.fetch.partial_failure': ('部分报告素材未成功获取', '查看素材清单并重试缺失项'),
+    'ai.request.failed': ('AI 文案请求失败', '检查模型配置与连接后重新运行失败项'),
+    'ai.request.interrupted': ('程序在等待模型响应时退出，费用待确认', '核对服务商账单后再继续任务'),
+    'export.budget.exceeded': ('导出超出容量限制', '根据导出面板的容量明细调整素材后重试'),
+    'export.write.failed': ('导出步骤未完成', '检查导出设置和本机空间后重试'),
+    'desktop.start.failed': ('应用未能完成启动', '重新打开应用，若再次失败请提供诊断编号或文件'),
+    'desktop.cleanup.failed': ('退出时有任务尚未完成清理', '重新打开程序后检查该任务和本机存储'),
+    'update.install.failed': ('应用更新未完成', '重新打开程序并检查更新状态'),
+}
+NUMBERS = {
+    'httpStatus': (100, 599), 'pageSize': (0, 100_000), 'entryIndex': (1, 100_000),
+    'sequenceDelta': (0, 1_000_000), 'maxWorkers': (1, 8), 'maxMemoryGiB': (1, 64),
+    'peakJobCommitBytes': (0, 2**52), 'jobMemoryLimitBytes': (0, 2**52),
+    'exitCode': (-2**31, 2**32 - 1), 'failedCount': (0, 100_000_000),
+    'providerHttpStatus': (100, 599),
+    'completedCount': (0, 100_000_000), 'requestedCount': (0, 100_000_000),
+    'sqliteCode': (0, 65535), 'osError': (0, 65535),
+}
+ENUMS = {
+    'field': frozenset(('peerUid', 'chatType', 'msgId', 'msgSeq', 'msgTime', 'record')),
+    'valueType': frozenset(('missing', 'str', 'int', 'float', 'dict', 'list', 'NoneType', 'bool', 'other')),
+    'direction': frozenset(('before', 'after')),
+    'method': frozenset(('GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD')),
+    'requestKind': frozenset(('image', 'copy', 'models', 'connection')),
+}
+
+
+def operation_id():
+    return uuid4().hex
+
+
+def _ident(value):
+    return isinstance(value, str) and IDENT.fullmatch(value) is not None
+
+
+def _allowed(value, choices, fallback):
+    return value if isinstance(value, str) and value in choices else fallback
+
+
+def sanitize(value):
+    """Reconstruct a record for display/export, even when read from local disk."""
+    if not isinstance(value, dict) or not _ident(value.get('id')):
+        return None
+    code = _allowed(value.get('code'), CATALOG, 'operation.failed')
+    message, action = CATALOG[code]
+    evidence = value.get('evidence')
+    evidence = evidence if isinstance(evidence, dict) else {}
+    facts = {key: evidence[key] for key, (low, high) in NUMBERS.items()
+             if type(evidence.get(key)) is int and low <= evidence[key] <= high}
+    for key, allowed in ENUMS.items():
+        if item := _allowed(evidence.get(key), allowed, None):
+            facts[key] = item
+    item_id = evidence.get('itemId')
+    if isinstance(item_id, str):
+        from ..declare.registry import ITEMS_BY_ID
+        if item_id in ITEMS_BY_ID:
+            facts['itemId'] = item_id
+    if code == 'analysis.worker.memory_allocation' and facts.get('maxMemoryGiB') == 3:
+        action = '系统有内存余量时可尝试将工作内存从 3 GiB 调到 4 GiB，保持范围和进程数一致'
+    elif code == 'analysis.worker.memory_allocation' and facts.get('maxMemoryGiB') == 6:
+        action = '已使用最高工作内存设置。可减少计算进程数或缩小分析范围后重试'
+    record = dict(schema=1, id=value['id'], code=code, message=message, nextAction=action,
+                  component=_allowed(value.get('component'), COMPONENTS, 'api'),
+                  stage=_allowed(value.get('stage'), STAGES, 'request'),
+                  recoveryState=_allowed(value.get('recoveryState'), RECOVERY, 'unknown'),
+                  evidence=facts)
+    version = value.get('appVersion')
+    if isinstance(version, str) and VERSION.fullmatch(version):
+        record['appVersion'] = version
+    for key in ('operationId', 'previousDiagnosticId'):
+        if _ident(value.get(key)):
+            record[key] = value[key]
+    stamp = value.get('createdAt')
+    if type(stamp) is int and 0 < stamp <= 4102444800:
+        record['createdAt'] = stamp
+    provider = value.get('providerId')
+    if isinstance(provider, str) and re.fullmatch(r'[a-z][a-z0-9_-]{0,39}', provider):
+        from ..providers import all_providers
+        if any(spec.id == provider for spec in all_providers()):
+            record['providerId'] = provider
+    return record
+
+
+def error_evidence(error):
+    return dict(sqliteCode=getattr(error, 'sqlite_errorcode', None),
+                osError=getattr(error, 'winerror', None) or getattr(error, 'errno', None))
+
+
+def allocation_failed(error):
+    return isinstance(error, MemoryError) or (
+        isinstance(error, OSError) and getattr(error, 'winerror', None) in (8, 14, 1455))
+
+
+class DiagnosticError(Exception):
+    """A classified failure at the boundary that knows its recovery semantics."""
+
+    def __init__(self, code, component, stage, *, recovery='unknown', provider=None, evidence=None):
+        self.code, self.component, self.stage = code, component, stage
+        self.recovery, self.provider, self.evidence = recovery, provider, evidence
+        super().__init__(CATALOG[code][0])
+
+
+def record(root, code, component, stage, *, recovery='unknown', provider=None, evidence=None,
+           operation=None, previous=None):
+    value = sanitize(dict(id=operation_id(), code=code, component=component, stage=stage,
+                          recoveryState=recovery, providerId=provider, evidence=evidence,
+                          operationId=operation or operation_id(), previousDiagnosticId=previous,
+                          createdAt=int(time.time()), appVersion=__version__))
+    if root is not None:
+        Store(Path(root) / 'diagnostics').write(value)
+    return value
+
+
+class Store:
+    def __init__(self, directory):
+        self.directory = Path(directory)
+
+    @contextmanager
+    def _locked(self):
+        lease = Lease(self.directory / '.lock')
+        deadline = time.monotonic() + .5
+        while not lease.acquire():
+            if time.monotonic() >= deadline:
+                raise TimeoutError('Diagnostic storage is busy')
+            time.sleep(.02)
+        try:
+            yield
+        finally:
+            lease.release()
+
+    def _files(self):
+        files = []
+        for path in self.directory.glob('*.json'):
+            if _ident(path.stem) and not path.is_symlink():
+                try:
+                    files.append((path.stat(), path))
+                except FileNotFoundError:
+                    continue
+        return sorted(files, key=lambda row: row[0].st_mtime, reverse=True)
+
+    def _prune(self):
+        cutoff, size = time.time() - RETENTION_SECONDS, 0
+        for path in self.directory.glob('pending-*.tmp'):
+            try:
+                if path.stat().st_mtime < time.time() - 3600:
+                    path.unlink(missing_ok=True)
+            except FileNotFoundError:
+                continue
+        for stats, path in self._files():
+            if stats.st_mtime < cutoff or stats.st_size > RECORD_BYTES or size + stats.st_size > MAX_BYTES:
+                path.unlink(missing_ok=True)
+            else:
+                size += stats.st_size
+
+    def write(self, value):
+        temp = None
+        try:
+            with self._locked():
+                with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', suffix='.tmp',
+                                                 prefix='pending-', dir=self.directory, delete=False) as stream:
+                    temp = Path(stream.name)
+                    json.dump(value, stream, ensure_ascii=False, indent=2)
+                os.replace(temp, self.directory / (value['id'] + '.json'))
+                self._prune()
+                return True
+        except (OSError, ValueError):
+            # The in-band record remains shareable when storage is unavailable.
+            return False
+        finally:
+            if temp is not None:
+                try:
+                    temp.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+    def get(self, ident):
+        if not _ident(ident):
+            return None
+        path = self.directory / (ident + '.json')
+        try:
+            if path.is_symlink() or path.stat().st_mtime < time.time() - RETENTION_SECONDS:
+                return None
+            with path.open('rb') as stream:
+                encoded = stream.read(RECORD_BYTES + 1)
+            if len(encoded) > RECORD_BYTES:
+                return None
+            value = sanitize(json.loads(encoded))
+            return value if value and value['id'] == ident else None
+        except (OSError, UnicodeError, ValueError, RecursionError):
+            return None
+
+    def recent(self, limit=100):
+        if not self.directory.is_dir():
+            return []
+        try:
+            with self._locked():
+                self._prune()
+                return [value for _, path in self._files()[:limit] if (value := self.get(path.stem))]
+        except OSError:
+            return []

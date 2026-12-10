@@ -21,6 +21,8 @@ from ..corpus.archive_cleanup import delete_unreferenced, unreferenced
 from ..corpus.store import corpus_db_bytes, corpus_path
 from ..corpus.snapshot import open_export,SELECT_MESSAGE
 from ..infra.log import get
+from ..infra.diagnostics import error_evidence
+from .diagnostics import DiagnosticHTTPError
 
 router = APIRouter(prefix='/api/napcat')
 _LOG = get('napcat')
@@ -45,7 +47,8 @@ def prepare(request: Request, body: dict = Body(...)):
         return runtime.status()
     except (ValueError, OSError) as error:
         logging.getLogger(__name__).exception('NapCat runtime preparation failed')
-        raise HTTPException(400, error_message(error)) from None
+        raise DiagnosticHTTPError(400, error_message(error), 'acquire.source.unavailable', 'acquire',
+                                  'prepare', provider='napcat', evidence=error_evidence(error)) from None
 
 
 @router.post('/start')
@@ -54,7 +57,8 @@ def start(request: Request):
         return local(request).start()
     except (ValueError, OSError) as error:
         logging.getLogger(__name__).exception('NapCat managed startup failed')
-        raise HTTPException(400, error_message(error)) from None
+        raise DiagnosticHTTPError(400, error_message(error), 'acquire.source.not_ready', 'acquire',
+                                  'connect', provider='napcat', evidence=error_evidence(error)) from None
 
 
 @router.post('/stop')
@@ -96,8 +100,10 @@ def groups(request: Request, cached: bool = False):
                              avatar=f'https://p.qlogo.cn/gh/{ident}/{ident}/100'))
         atomic_json(runtime.root / 'groups.json', dict(account=str(account), groups=rows))
         return rows
-    except (ValueError, ConnectionError):
-        raise HTTPException(503, '群列表暂不可用，请确认 QQ 已登录后重试') from None
+    except (ValueError, OSError, KeyError, TypeError) as error:
+        raise DiagnosticHTTPError(503, '群列表暂不可用，请确认 QQ 已登录后重试',
+            'acquire.source.unavailable', 'acquire', 'discover', provider='napcat',
+            evidence=error_evidence(error)) from None
 
 
 @router.get('/tasks')
@@ -362,7 +368,9 @@ def analyze(request: Request, job_id: str, body: dict = Body(default={})):
             request.app.state.analysis_supervisor.submit(dict(operation='native',analysisId=analysis_id,
                 historyTaskId=job_id,dataset=reference,settings=settings,privacy=dict(mode=policy.mode,hide=sorted(policy.hide))))
         except Exception:
-            with Corpus(corpus_path(request.app.state.napcat.root,reference['corpusId'])) as corpus:
-                corpus.unpin(analysis_id)
+            try:
+                atomic_json(folder / 'analyses.json', [row for row in rows if row['analysisId'] != analysis_id])
+            except OSError:
+                _LOG.exception('Cannot remove unqueued analysis from history')
             raise
     return dict(analysisId=analysis_id, stage='queued')

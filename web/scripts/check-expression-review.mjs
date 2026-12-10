@@ -51,7 +51,8 @@ globalThis.innerWidth=1440
 globalThis.document={getElementById:()=>null}
 globalThis.fetch=(url,{signal})=>new Promise(resolve=>pending.push({url,signal,resolve}))
 globalThis.__auditFixture=fixture
-const httpURL=moduleURL(`export const API_BASE='/api';export async function requestJSON(){return globalThis.__auditFixture};export async function readError(){return 'error'}`)
+const httpURL=moduleURL(`export const API_BASE='/api';export const fetchLocal=(...args)=>globalThis.fetch(...args);export async function requestJSON(){return globalThis.__auditFixture};export async function readError(){return 'error'}`)
+const diagnosticsURL=moduleURL(`export const readDiagnostic=value=>value;export function surfaceDiagnostic(){}`)
 const routerURL=moduleURL(`export function onBeforeRouteLeave(){};export function onBeforeRouteUpdate(){};export function useRouter(){return {replace:async()=>{},push:async()=>{}}}`)
 const streamURL=moduleURL(transpile(readFileSync(new URL('../src/lib/context-stream.ts',import.meta.url),'utf8')))
 const rulesURL=moduleURL(transpile(readFileSync(new URL('../src/lib/text-audit.ts',import.meta.url),'utf8')))
@@ -60,7 +61,7 @@ let source=readFileSync(new URL('../src/views/TextAudit.vue',import.meta.url),'u
 const {descriptor}=parse(source)
 const require=createRequire(import.meta.url),vueURL=pathToFileURL(require.resolve('vue/dist/vue.runtime.esm-bundler.js')).href
 let compiled=transpile(compileScript(descriptor,{id:'audit-test'}).content)
-for(const [from,to] of [['vue',vueURL],['../components/WorkspaceIcon.vue',moduleURL('export default {}')],['vue-router',routerURL],['../api/http',httpURL],['../lib/context-stream',streamURL],['../lib/text-audit',rulesURL],['../lib/expression-review',helperURL]])compiled=compiled.replaceAll(`from '${from}'`,`from '${to}'`).replaceAll(`from "${from}"`,`from '${to}'`)
+for(const [from,to] of [['vue',vueURL],['../components/WorkspaceIcon.vue',moduleURL('export default {}')],['vue-router',routerURL],['../api/http',httpURL],['../lib/diagnostics',diagnosticsURL],['../lib/context-stream',streamURL],['../lib/text-audit',rulesURL],['../lib/expression-review',helperURL]])compiled=compiled.replaceAll(`from '${from}'`,`from '${to}'`).replaceAll(`from "${from}"`,`from '${to}'`)
 const component=(await import(moduleURL(compiled+'\n//# sourceURL=text-audit-check.js'))).default
 async function templateRenderer(template){const compiled=compileTemplate({source:template,id:'audit-variant-check'});assert.deepEqual(compiled.errors,[]);return (await import(moduleURL(compiled.code.replaceAll('from "vue"', "from '"+vueURL+"'")))).render}
 const numericTemplate=descriptor.template.content.match(/<section v-if="independentNumeric&&context"[\s\S]*?<\/section>/)[0]

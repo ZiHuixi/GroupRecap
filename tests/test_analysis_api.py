@@ -439,13 +439,14 @@ def test_cancelling_job_publishes_no_partial_snapshot(tmp_path, monkeypatch):
         analysis_id = response.json()["analysisId"]
         try:
             [queued] = client.get('/api/analysis/jobs').json()['jobs']
-            assert queued['analysisId'] == analysis_id and queued['source'] == 'history'
+            assert queued['analysisId'] == analysis_id and queued['source'] == 'archive'
+            assert queued['providerId'] == 'napcat'
             assert queued['stage'] == 'queued' and queued['elapsedSeconds'] == 0
             assert client.post(f"/api/analysis/{analysis_id}/cancel").json()["cancelling"]
         finally:
             app.state.analysis_supervisor.semaphore.release()
         state = _wait_job(client, analysis_id)
-        assert state["cancelled"] and state["stage"] == "cancelled"
+        assert state["cancelled"] and state["stage"] == "cancelled" and 'diagnostic' not in state
         assert not list((root / "analyses").glob("*.json"))
         stream = client.get(f"/api/analysis/{analysis_id}/events")
         assert "event: cancelled" in stream.text and '"done": true' in stream.text

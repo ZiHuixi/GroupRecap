@@ -4,7 +4,8 @@ import vm from 'node:vm'
 import ts from 'typescript'
 function compile(path){return ts.transpileModule(readFileSync(new URL(path,import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText}
 const url=code=>'data:text/javascript;base64,'+Buffer.from(code).toString('base64')
-const http=url(compile('../src/api/http.ts'))
+const diagnostics=url(compile('../src/lib/diagnostics.ts').replace("from 'vue'",'from '+JSON.stringify(import.meta.resolve('vue'))))
+const http=url(compile('../src/api/http.ts').replace("from '../lib/diagnostics'",'from '+JSON.stringify(diagnostics)))
 const api=await import(url(compile('../src/api/templates.ts').replace("from './http'",'from '+JSON.stringify(http))))
 const payload={prim:'rank',rows:[{key:'a',value:123,display:'123 条',rank:4}]}
 const scene={theme:'standard',scope:'person',member:'a',mode:'default',viewport:'deck',plan:null,issues:[],capabilities:{},scenes:[{

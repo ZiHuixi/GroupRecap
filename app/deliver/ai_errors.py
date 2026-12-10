@@ -8,11 +8,12 @@ from urllib.parse import quote
 
 
 class GenerationError(ValueError):
-    def __init__(self, message: str, *, summary: str):
+    def __init__(self, message: str, *, summary: str, provider_status=None):
         super().__init__(message)
         # Provider prose is displayed to the user, but never saved in the ledger:
         # some gateways include parts of the submitted prompt in their message.
         self.summary = summary
+        self.provider_status = provider_status
 
 
 def _clean(value, api_key, limit=500):
@@ -106,4 +107,5 @@ def provider_error(error, *, api_key, timeout, operation: Literal['generation', 
         display.append('原有文案已保留。')
     # Only headline and exception class are persisted; even cause text can echo
     # proxy credentials or request content that should stay out of the ledger.
-    return GenerationError('\n'.join(display), summary=headline + '\n异常类型：' + exception_type)
+    return GenerationError('\n'.join(display), summary=headline + '\n异常类型：' + exception_type,
+                           provider_status=status)

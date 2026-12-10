@@ -23,6 +23,10 @@ PROFILE_FIELDS = ('groupNickname', 'wechatNickname', 'contactRemark')
 class SnapshotError(ValueError):
     """Messages are safe for logs and the workbench."""
 
+    def __init__(self, message, *, reason='unavailable'):
+        super().__init__(message)
+        self.reason = reason
+
 
 def _string(value, limit=256):
     return (isinstance(value, str) and 0 < len(value.strip()) <= limit and len(value) <= limit
@@ -130,7 +134,7 @@ class Snapshot:
 
     def check(self):
         if _stamp(self.path) != self.stamp or any(_stamp(shard.path) != shard.stamp for shard in self.shards):
-            raise SnapshotError('快照文件已变化，请重新读取并预览')
+            raise SnapshotError('快照文件已变化，请重新读取并预览', reason='changed')
         for shard in self.shards:
             _standalone(shard.path)
 

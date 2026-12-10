@@ -32,6 +32,11 @@ CREATE TABLE IF NOT EXISTS capture_shared_probes(
     task_id TEXT NOT NULL, before_seq INTEGER NOT NULL, after_seq INTEGER NOT NULL,
     PRIMARY KEY(task_id,before_seq,after_seq),
     FOREIGN KEY(task_id,before_seq,after_seq) REFERENCES capture_probes(task_id,before_seq,after_seq) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS capture_probe_attempts(
+    attempt_id INTEGER PRIMARY KEY,
+    task_id TEXT NOT NULL REFERENCES capture_tasks(id) ON DELETE CASCADE,
+    before_seq INTEGER NOT NULL, after_seq INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS capture_probe_attempt_task ON capture_probe_attempts(task_id);
 CREATE TABLE IF NOT EXISTS raw_blocks(
     block_id INTEGER PRIMARY KEY, payload BLOB NOT NULL, raw_bytes INTEGER NOT NULL, sha256 BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS raw_records(

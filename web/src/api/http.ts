@@ -1,13 +1,16 @@
 // http: HTTP resource functions and their response readers.
+import { localDiagnostic, readDiagnostic, surfaceDiagnostic, type Diagnostic } from '../lib/diagnostics'
 
 export const API_BASE = '/api'
 
 export class ApiError extends Error {
   status: number
-  constructor(message: string, status = 0) {
+  diagnostic?: Diagnostic
+  constructor(message: string, status = 0, diagnostic?: Diagnostic) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.diagnostic = diagnostic
   }
 }
 
@@ -16,22 +19,30 @@ export function withKey(headers: Record<string, string>, apiKey?: string): Recor
   return headers
 }
 
-export async function readError(res: Response): Promise<string> {
+async function responseError(res: Response): Promise<ApiError> {
+  let message = 'HTTP ' + res.status
+  let diagnostic: Diagnostic | undefined
+  let expectedState = false
   try {
     const data = await res.json()
     if (data && typeof data === 'object') {
       const body = data as Record<string, unknown>
-      return String(body.error ?? body.message ?? (typeof body.detail === 'string' ? body.detail : JSON.stringify(body)))
+      diagnostic = readDiagnostic(body.diagnostic)
+      expectedState = body.operationState === 'waiting' || body.operationState === 'cancelled'
+      message = String(body.error ?? body.message ?? (typeof body.detail === 'string' ? body.detail : message))
+    } else if (typeof data === 'string') {
+      message = data
     }
-    return String(data)
   } catch {
-    try {
-      const text = await res.text()
-      return text.slice(0, 300)
-    } catch {
-      return 'HTTP ' + res.status
-    }
+    // Use HTTP status when the response is unreadable.
   }
+  return new ApiError(message, res.status, diagnostic || (expectedState ? undefined : localDiagnostic('client.http', res.status)))
+}
+
+export async function readError(res: Response): Promise<string> {
+  const error = await responseError(res)
+  surfaceDiagnostic(error.diagnostic)
+  return error.message
 }
 
 export function asList(raw: unknown): any[] {
@@ -46,18 +57,28 @@ export function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
 }
 
-/** Shared transport for result resources. HTTP failures retain their status. */
-export async function requestJSON<T>(path: string, options?: RequestInit): Promise<T> {
-  let response: Response
+export async function fetchLocal(url: string, options?: RequestInit, reportFailure = true): Promise<Response> {
   try {
-    response = await fetch(API_BASE + path, options)
-  } catch {
-    throw new ApiError('连不上后端服务')
+    return await fetch(url, options)
+  } catch (error) {
+    if (options?.signal?.aborted && options.signal.reason?.name !== 'TimeoutError') throw error
+    const diagnostic = localDiagnostic('client.network')
+    if (reportFailure) surfaceDiagnostic(diagnostic)
+    throw new ApiError(diagnostic.message, 0, diagnostic)
   }
-  if (!response.ok) throw new ApiError(await readError(response), response.status)
+}
+
+/** Shared transport for result resources. HTTP failures retain their status. */
+export async function requestJSON<T>(path: string, options?: RequestInit, reportFailure = true): Promise<T> {
+  function failure(error: ApiError): never {
+    if (reportFailure) surfaceDiagnostic(error.diagnostic)
+    throw error
+  }
+  const response = await fetchLocal(API_BASE + path, options, reportFailure)
+  if (!response.ok) return failure(await responseError(response))
   try {
     return await response.json() as T
   } catch {
-    throw new ApiError('服务返回的数据无法读取', response.status)
+    return failure(new ApiError('服务返回的数据无法读取', response.status, localDiagnostic('client.invalid_response', response.status)))
   }
 }

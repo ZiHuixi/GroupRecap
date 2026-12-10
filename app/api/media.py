@@ -22,6 +22,7 @@ from ..deliver.raster_avatars import AvatarCache
 from ..deliver.site import measure_baseline
 from ..infra import asset_store, plan_store
 from ..infra.jobs import start_task
+from ..infra.diagnostics import record
 from ..infra.paths import is_frozen
 from ..media import plan, store
 from ..media.budget import MediaBudget
@@ -192,8 +193,15 @@ def fetch(request: Request, analysis_id: str, body: dict = Body(...)):
 
     def work(job):
         job.json_path = analysis_id
-        return store.fetch_to_target(request.app.state.paths, snapshot, group, personal, selected["options"],
-                                     export, job, budget=budget)
+        result = store.fetch_to_target(request.app.state.paths, snapshot, group, personal, selected["options"],
+                                       export, job, budget=budget)
+        total = result.get('total', result.get('requested', 0))
+        missing = total - result['ready'] - result.get('capacityExcluded', 0) - result.get('onlineSkipped', 0)
+        if missing > 0 and not job.cancel_flag.is_set():
+            job.diagnostic = record(request.app.state.paths.root, 'media.fetch.partial_failure', 'media', 'fetch',
+                recovery='partial_results', provider=provider, operation=job.operation_id,
+                evidence=dict(failedCount=missing, completedCount=result['ready'], requestedCount=total))
+        return result
 
     with request.app.state.analysis_input_lock, store.LOCK:
         _load(request, analysis_id)
@@ -211,7 +219,10 @@ def fetch(request: Request, analysis_id: str, body: dict = Body(...)):
         if saved["options"] is None:
             saved["options"] = selected["options"]
             store.save(request.app.state.paths, analysis_id, saved)
-        job = start_task(request.app.state.media_jobs, job_id, work, label="报告素材获取")
+        from ..providers import provider_id_of_export
+        provider = provider_id_of_export(export)
+        job = start_task(request.app.state.media_jobs, job_id, work, label="报告素材获取",
+                         root=request.app.state.paths.root, component='media', stage='fetch', provider=provider)
         job.json_path = analysis_id
     return {"jobId": job_id}
 

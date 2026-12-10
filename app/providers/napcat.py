@@ -44,16 +44,17 @@ def _list_napcat_archives(request: Any) -> list[dict[str, Any]]:
         dataset = task.get("dataset")
         if not dataset:
             continue
+        spec = task.get("spec") or {}
         result.append({
             "provider": "napcat",
             "providerName": "QQ",
-            "groupName": task.get("groupName") or "",
-            "groupId": str(task.get("groupId") or ""),
+            "groupName": spec.get("name") or "",
+            "groupId": str(spec.get("group") or ""),
             "dataset": dataset,
             "archived": int(task.get("messages") or 0),
             "taskId": task.get("id") or "",
             "status": task.get("status") or "",
-            "createdAt": task.get("updatedAt") or task.get("createdAt") or "",
+            "createdAt": task.get("updated") or spec.get("created") or "",
         })
     return result
 

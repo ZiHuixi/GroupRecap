@@ -1,6 +1,6 @@
 // templates: HTTP resource functions and their response readers.
 import type { LayoutInstance, LayoutResult, LayoutScene, MotionSpec, Plan, PlanOps, PrimCapability, ThemeCatalog, ThemeGroup, ThemeModule, ThemeOption, ThemeSlotModule } from '../types'
-import { API_BASE, ApiError, asList, asMap, readError } from './http'
+import { API_BASE, ApiError, asList, asMap, readError, fetchLocal } from './http'
 
 /* ------------------------------------------------------- 模板与报告预览 */
 // 一个主题就是 templates/<id>/ 下的四件文件（manifest.json / index.html / style.css /
@@ -89,7 +89,7 @@ function readFacade(x: Record<string, unknown>): TemplateInfo {
 export async function fetchTemplates(): Promise<TemplateListResult> {
   let res: Response
   try {
-    res = await fetch(API_BASE + '/templates')
+    res = await fetchLocal(API_BASE + '/templates')
   } catch {
     throw new ApiError('连不上后端服务')
   }
@@ -217,7 +217,7 @@ export async function fetchTemplateDetail(id: string): Promise<TemplateDetail> {
   if (!wanted) throw new ApiError('没有指定主题')
   let res: Response
   try {
-    res = await fetch(API_BASE + '/templates/' + encodeURIComponent(wanted))
+    res = await fetchLocal(API_BASE + '/templates/' + encodeURIComponent(wanted))
   } catch {
     throw new ApiError('连不上后端服务')
   }
@@ -241,7 +241,7 @@ export async function previewHtml(
   const key = JSON.stringify([id, template, context.member || '', plan === undefined ? 'saved' : plan])
   let document = previewDocuments.get(key)
   if (!document) {
-    document = fetch(API_BASE + '/analysis/' + encodeURIComponent(id) + '/html', {
+    document = fetchLocal(API_BASE + '/analysis/' + encodeURIComponent(id) + '/html', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ editor: true, template, member: context.member, plan })
     }).then(async res => { if (!res.ok) throw new ApiError(await readError(res),res.status); return res.text() })
@@ -279,7 +279,7 @@ export async function fetchLayout(
   if (template) body.template = template
   let res: Response
   try {
-    res = await fetch(API_BASE + '/analysis/' + encodeURIComponent(id) + '/scene', {
+    res = await fetchLocal(API_BASE + '/analysis/' + encodeURIComponent(id) + '/scene', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

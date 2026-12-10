@@ -95,7 +95,7 @@ async function loadJobs() {
 watch(selectedId, id => {
   if (!id || jobs.value.some(row => row.analysisId === id)) return
   const source = route.query.source
-  mergeJob({ analysisId: id, source: source === 'reanalyze' || source === 'wechat' ? source : 'history',
+  mergeJob({ analysisId: id, source: source === 'reanalyze' || source === 'wechat' || source === 'archive' ? source : 'history',
     task: typeof route.query.task === 'string' ? route.query.task : undefined })
 }, { immediate: true })
 

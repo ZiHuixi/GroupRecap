@@ -8,7 +8,8 @@ export function contextProgressLabel(progress:ContextProgress):string{
 }
 
 /** Decode NDJSON across arbitrary UTF-8/chunk boundaries and require a result. */
-export async function readContextStream<T>(response:Response,onProgress:(progress:ContextProgress)=>void,signal?:AbortSignal):Promise<T>{
+export async function readContextStream<T>(response:Response,onProgress:(progress:ContextProgress)=>void,signal?:AbortSignal,
+  onDiagnostic?:(value:unknown)=>void):Promise<T>{
  if(!response.body)throw new Error('服务未返回原文查询数据，请重试')
  const reader=response.body.getReader(),decoder=new TextDecoder()
  let pending=''
@@ -16,7 +17,10 @@ export async function readContextStream<T>(response:Response,onProgress:(progres
   if(!line.trim())return
   signal?.throwIfAborted()
   const event=JSON.parse(line)
-  if(event.type==='error')throw new Error(event.message||'查找原文失败，请重试')
+  if(event.type==='error'){
+   onDiagnostic?.(event.diagnostic)
+   throw new Error(event.message||'查找原文失败，请重试')
+  }
   if(event.type==='progress')onProgress(event as ContextProgress)
   if(event.type==='result')return {result:event.result as T}
  }

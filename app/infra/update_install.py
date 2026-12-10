@@ -18,6 +18,7 @@ from ..napcat.runtime import atomic_json
 from ..versioning import parse_release_version
 from .db import DATABASE_FORMAT
 from .desktop_update import BUNDLED_TEMPLATES, EXE, STATE_DIR, work_folder
+from .desktop_diagnostics import save_failure, show
 from .update_package import UPDATE_KEY_NAME, verify_package
 
 
@@ -119,7 +120,8 @@ def recover_pending(home, *, held_data=None):
         try:
             source = backup_path(home, data, state['token'])
             copy_database(source, data / 'groupreport.db')
-            record_outcome(home, '新版未能启动，已恢复旧版和升级前的报告索引。')
+            record_outcome(home, '新版未能启动，已恢复旧版和升级前的报告索引。',
+                           data=data, stage='rollback', recovery='rolled_back')
         finally:
             lease.release()
     pending.unlink()
@@ -157,9 +159,14 @@ def log_failure(home, error):
             traceback.print_exception(type(error), error, error.__traceback__, file=log)
 
 
-def record_outcome(home, message):
+def record_outcome(home, message, *, data=None, stage='install', recovery='unknown',
+                   error=None, operation=None, announce=False):
+    value, path = save_failure(data or home / STATE_DIR, 'update.install.failed', 'update', stage,
+                               recovery=recovery, error=error, operation=operation)
     with suppress(OSError):
-        atomic_json(home / STATE_DIR / 'outcome.json', {'message': message})
+        atomic_json(home / STATE_DIR / 'outcome.json', {'message': message, 'diagnostic': value})
+    if announce:
+        show(value, path, dialog=bool(getattr(sys, 'frozen', False)))
 
 
 def apply_update(home, token):
@@ -172,6 +179,8 @@ def apply_update(home, token):
     should_restart = False
     lease = None
     archive_db = None
+    data = None
+    stage = 'validate'
     try:
         folder = work_folder(home, token)
         request = read_json(folder / 'request.json')
@@ -181,6 +190,7 @@ def apply_update(home, token):
             raise ValueError('当前版本已改变，请重新检查更新')
         verify_package(request['version'], request['package'], home / UPDATE_KEY_NAME)
         data = Path(request['data'])
+        stage = 'install'
         args = ['--data-dir', str(data), *request['args']]
         if request.get('parent') and not wait_for_exit(request['parent'], 45):
             raise ValueError('旧版程序尚未退出，稍后可重试更新')
@@ -196,6 +206,7 @@ def apply_update(home, token):
         atomic_json(state_dir / 'pending.json', dict(token=token, data=str(data)))
         lease.release()
         child = spawn(candidate / EXE, [*args, '--desktop-update-trial', token])
+        stage = 'ready'
         deadline = time.monotonic() + 45
         while child.poll() is None and time.monotonic() < deadline:
             if (folder / 'ready.json').is_file():
@@ -223,25 +234,35 @@ def apply_update(home, token):
     except Exception as error:
         log_failure(home, error)
         if not committed:
-            if child and child.poll() is None:
-                child.terminate()
-                child.wait(timeout=15)
-            if lease:
-                lease.release()
             try:
+                if child and child.poll() is None:
+                    child.terminate()
+                    child.wait(timeout=15)
+                if lease:
+                    lease.release()
                 recover_pending(home)
-            except (OSError, ValueError, sqlite3.Error) as recovery_error:
+            except (OSError, ValueError, sqlite3.Error, subprocess.TimeoutExpired) as recovery_error:
                 log_failure(home, recovery_error)
-                record_outcome(home, '更新恢复尚未完成。请保留数据目录和更新备份，检查磁盘空间或文件锁定。')
+                record_outcome(home, '更新恢复尚未完成。请保留数据目录和更新备份，检查磁盘空间或文件锁定。',
+                               data=data, stage='rollback', error=recovery_error, operation=token, announce=True)
                 return 1
             if archive_db is not None:
                 with suppress(OSError):
                     archive_db.unlink(missing_ok=True)
             if should_restart:
-                record_outcome(home, '更新未完成，已恢复原版本。详情见更新日志。')
-                spawn(old / EXE, args)
+                record_outcome(home, '更新未完成，已恢复原版本。详情见更新日志。', data=data,
+                               stage=stage, recovery='rolled_back', error=error, operation=token)
+                try:
+                    spawn(old / EXE, args)
+                except OSError as restart_error:
+                    record_outcome(home, '原版本已恢复，请重新启动。', data=data, stage='start',
+                                   recovery='rolled_back', error=restart_error, operation=token, announce=True)
             else:
-                record_outcome(home, '未能安装更新。请关闭程序后重试，详情见更新日志。')
+                record_outcome(home, '未能安装更新。请关闭程序后重试，详情见更新日志。', data=data,
+                               stage=stage, error=error, operation=token, announce=True)
+        else:
+            record_outcome(home, '新版本已切换，更新后的清理步骤未完成。', data=data,
+                           stage='cleanup', recovery='cleanup_pending', error=error, operation=token)
         return 1
     finally:
         if lease:

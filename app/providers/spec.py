@@ -88,6 +88,12 @@ class AvatarPolicy:
 
 
 @dataclass(frozen=True)
+class ArchiveListing:
+    archives: list[dict[str, Any]]
+    diagnostics: tuple[dict[str, Any], ...] = ()
+
+
+@dataclass(frozen=True)
 class ProviderSpec:
     id: str
     display_name: str
@@ -100,11 +106,12 @@ class ProviderSpec:
     static_capabilities: frozenset[str]
     parser_factory: Callable[[Any, set], Any]
     media: MediaAdapter
-    list_archives: Callable[[Any], list[dict[str, Any]]]
+    list_archives: Callable[[Any], list[dict[str, Any]] | ArchiveListing]
     face_collection: str = ""
     face_label: str = "自带表情"
     dataset_capabilities: Optional[Callable[[Any], frozenset[str]]] = None
     extra_meta: Mapping[str, Any] = field(default_factory=dict)
+    find_archive: Optional[Callable[[Any, str], dict[str, Any] | None]] = None
 
     def __post_init__(self):
         if not self.id or not self.display_name:

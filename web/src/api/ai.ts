@@ -1,5 +1,6 @@
+import type { Diagnostic } from '../lib/diagnostics'
 import type { CopySlot, Plan } from '../types'
-import { requestJSON, withKey, readError } from './http'
+import { requestJSON, withKey, readError, fetchLocal } from './http'
 
 export interface AiConnection {
   aiBaseUrl: string
@@ -117,7 +118,7 @@ export interface BudgetSpent {reference:number;reportedRequests:number;pricedReq
 export interface JobBudget {currency:string;spent:BudgetSpent;otherCurrencies:Record<string,BudgetSpent>;remaining:BudgetPrediction;projected:CostRange;projectedText:CostRange;attempts:number;retries:number;comparison:{referenceWithinRange:boolean;referenceOnly:boolean;scope:'text'|'all'}|null}
 export interface CopyJobEta {phase:'image'|'copy';phaseRemainingSeconds:number|null;remainingSeconds:number|null}
 export interface CopyBatchProgress {number:number;status:string;slots:number;signal?:'waiting'|'connected'|'reasoning'|'output';elapsedSeconds?:number;idleSeconds?:number|null;preview?:string}
-export interface CopyJob {id:string;status:'running'|'pausing'|'paused'|'completed';revision:number;members:string[];include_group:boolean;only_missing:boolean;error:string;copies:BatchDraft[];config:Record<string,unknown>;images:ImageSummary;totalRequests:number;completedRequests:number;totalSlots:number;completedSlots:number;activeRequests:number;failedRequests:number;imageCompleted:number;needsImageReview:boolean;phase:'image'|'copy';copyBatches:CopyBatchProgress[];uncertain:boolean;failedImages:number;warnings:string[];initialBudget?:BudgetPrediction|null;budget?:JobBudget|null;eta?:CopyJobEta|null}
+export interface CopyJob {id:string;status:'running'|'pausing'|'paused'|'completed';revision:number;members:string[];include_group:boolean;only_missing:boolean;error:string;copies:BatchDraft[];config:Record<string,unknown>;images:ImageSummary;totalRequests:number;completedRequests:number;totalSlots:number;completedSlots:number;activeRequests:number;failedRequests:number;imageCompleted:number;needsImageReview:boolean;phase:'image'|'copy';copyBatches:CopyBatchProgress[];uncertain:boolean;failedImages:number;warnings:string[];initialBudget?:BudgetPrediction|null;budget?:JobBudget|null;eta?:CopyJobEta|null;diagnostic?:Diagnostic|null}
 export interface BatchPreview {batchCount:number;batchIndex:number;messages:unknown[];entries:{member:string;label:string;contentEvidence:unknown[]}[];images:ImageSummary;thumbnails:{url:string;cached:boolean}[];note:string}
 function batchBody(context:CopyContext,config: Pick<AiProfile, 'aiBaseUrl' | 'aiModel' | 'costOptions'> | undefined,selection:BatchCopySelection){return {...context,...selection,base_url:config?.aiBaseUrl,model:config?.aiModel,cost_options:config?.costOptions}}
 export const previewBatchCopies=(context:CopyContext,config:Parameters<typeof batchBody>[1],selection:BatchCopySelection,index=0)=>requestJSON<BatchPreview>('/ai/batch-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...batchBody(context,config,selection),batch_index:index})})
@@ -149,7 +150,7 @@ export const fetchManualPackage=(id:string,batch=0)=>requestJSON<ManualPackage>(
 export const latestManualPackage=(context:CopyContext,mode:'batch'|'single')=>requestJSON<{package:ManualPackage|null}>('/ai/manual/packages/latest?'+new URLSearchParams({report_id:context.report_id,template:context.template,mode,scope:context.scope,member:context.member||''}))
 export const importManualCopies=(context:CopyContext,packageId:string,contents:string[])=>requestJSON<ManualImport>('/ai/manual/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...context,package_id:packageId,contents})})
 export async function downloadManualPackage(id:string){
-  const response=await fetch('/api/ai/manual/packages/'+encodeURIComponent(id)+'/download')
+  const response=await fetchLocal('/api/ai/manual/packages/'+encodeURIComponent(id)+'/download')
   if(!response.ok)throw new Error(await readError(response))
   const url=URL.createObjectURL(await response.blob()),link=document.createElement('a')
   link.href=url;link.download='recap-prompts-'+id.slice(0,8)+'.zip';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)

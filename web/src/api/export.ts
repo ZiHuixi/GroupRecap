@@ -1,9 +1,11 @@
+import type { Diagnostic } from '../lib/diagnostics'
 // export: HTTP resource functions and their response readers.
-import { API_BASE, ApiError, readError, requestJSON } from './http'
+import { API_BASE, ApiError, readError, requestJSON, fetchLocal } from './http'
 import type { AnalysisExport, Privacy, SiteBudget } from '../types/analysis'
 import type { Plan } from '../types'
 
 export interface ExportJob {
+  diagnostic?: Diagnostic | null
   id: string
   analysisId: string
   name: string
@@ -48,7 +50,7 @@ export function saveExportPrivacy(id: string, privacy: Privacy): Promise<Privacy
 export async function revealExport(path: string): Promise<void> {
   let res: Response
   try {
-    res = await fetch(API_BASE + '/export/reveal', {
+    res = await fetchLocal(API_BASE + '/export/reveal', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ path })

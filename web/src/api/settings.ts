@@ -1,5 +1,6 @@
+import type { Diagnostic } from '../lib/diagnostics'
 // settings: HTTP resource functions and their response readers.
-import { API_BASE, ApiError, readError, requestJSON } from './http'
+import { API_BASE, ApiError, readError, requestJSON, fetchLocal } from './http'
 import { requireTemplateVersion } from './templates'
 
 export interface VersionInfo {
@@ -30,6 +31,8 @@ export const fetchUpdateStatus = () => requestJSON<UpdateCheck>('/settings/updat
 export const checkForUpdate = () => requestJSON<UpdateCheck>('/settings/check-update', { method: 'POST' })
 
 export interface DesktopUpdate {
+  diagnostic?: Diagnostic
+  outcomeDiagnostic?: Diagnostic
   phase: 'idle' | 'downloading' | 'ready' | 'installing' | 'error'
   available: boolean
   targetVersion?: string
@@ -116,13 +119,13 @@ export const saveExportLimits = (limits: ExportLimits) => requestJSON<ExportLimi
 export type AnalysisExecution = { maxWorkers: 1 | 2 | 4 | 8; maxMemoryGiB: 3 | 4 | 6; memoryLimitBytes: number }
 
 export async function fetchAnalysisExecution(): Promise<AnalysisExecution> {
-  const res = await fetch(API_BASE + '/settings/analysis-execution')
+  const res = await fetchLocal(API_BASE + '/settings/analysis-execution')
   if (!res.ok) throw new ApiError(await readError(res), res.status)
   return res.json()
 }
 
 export async function saveAnalysisExecution(value: Pick<AnalysisExecution, 'maxWorkers' | 'maxMemoryGiB'>): Promise<AnalysisExecution> {
-  const res = await fetch(API_BASE + '/settings/analysis-execution', {
+  const res = await fetchLocal(API_BASE + '/settings/analysis-execution', {
     method: 'PUT', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(value),
   })
@@ -143,7 +146,7 @@ export async function saveAnalysisExecution(value: Pick<AnalysisExecution, 'maxW
 export async function shutdownApp(): Promise<void> {
   let res: Response
   try {
-    res = await fetch(API_BASE + '/shutdown', { method: 'POST' })
+    res = await fetchLocal(API_BASE + '/shutdown', { method: 'POST' })
   } catch {
     throw new ApiError('连不上后端服务，可能已经退出了')
   }
