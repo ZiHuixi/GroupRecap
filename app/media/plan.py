@@ -4,7 +4,7 @@ from collections import Counter
 
 from .budget import Allocation
 
-DEFAULTS = dict(personalTop=10, edge=256, memberScope="all", memberValue=1)
+DEFAULTS = dict(personalTop=10, edge=256, memberScope="all", memberValue=1, groupImages=True)
 LEGACY_OPTIONS = {"limit", "mediaBytes"}
 IMAGE_SOURCES = {"pack.top::main", "pack.favorite::main", "media.hotImage::main"}
 
@@ -12,10 +12,15 @@ IMAGE_SOURCES = {"pack.top::main", "pack.favorite::main", "media.hotImage::main"
 #: vendor's servers. Every extra picture is another request the vendor can log.
 NETWORK_PROVIDERS = {"wechat"}
 
-#: Shown on every tier above the smallest one for those providers. The vendor's
+#: Shown on every tier above the group-page one for those providers. The vendor's
 #: reaction to a third-party client fetching its CDN is not documented anywhere,
 #: so the warning states what is known and leaves the rest open.
 NETWORK_RISK_NOTE = "需从腾讯服务器下载图片；第三方客户端批量取图对账号的影响未知"
+
+#: The group page alone needs about a handful of pictures, which is a page view
+#: rather than a batch. It still leaves a request, so it says so without the
+#: unknown-risk clause that the larger tiers carry.
+NETWORK_LIGHT_NOTE = "需从腾讯服务器下载 {count} 张图片"
 
 
 def settings(value=None):
@@ -24,6 +29,8 @@ def settings(value=None):
         raise ValueError("未知素材选项")
     if result["memberScope"] not in ("all", "top", "minMessages"):
         raise ValueError("未知个人页成员范围")
+    if type(result["groupImages"]) is not bool:
+        raise ValueError("素材选项超出范围：groupImages")
     for key, low, high in (
         ("personalTop", 0, 2**53 - 1),
         ("edge", 128, 512),
@@ -136,7 +143,7 @@ def demand(analysis, group_layout, personal_layout, options=None, *, budget=None
             return {pid: rows for pid, rows in eligible.items() if members.get(pid, 0) >= value}
         return eligible
 
-    def evaluate(people, max_top, capture=None):
+    def evaluate(people, max_top, capture=None, group_keys=()):
         selected, considered = {}, set()
         choices, scores = [], []
         requested_keys, requested_visible = [], {}
@@ -188,26 +195,35 @@ def demand(analysis, group_layout, personal_layout, options=None, *, budget=None
         return choices, scores, requested_keys, requested_visible
 
     selected_people = scoped(options["memberScope"], options["memberValue"])
-    choices, scores, requested_keys, requested_visible = evaluate(selected_people, limit, requested)
+    current_group = group_keys if options["groupImages"] else []
+    choices, scores, requested_keys, requested_visible = evaluate(selected_people, limit, requested, current_group)
     current = choices[requested]
     presets = []
     preferred = None
     if with_presets:
+        # Tier 0 fetches nothing, so it needs no capacity, no request and no warning.
+        presets.append({**evaluate(eligible, 0)[0][0], "tier": 0, "groupImages": False,
+                        "memberScope": "all", "memberValue": 1})
         all_choices, all_scores = choices, scores
-        if selected_people is not eligible:
-            all_choices, all_scores, _, _ = evaluate(eligible, limit)
-        presets.append({**all_choices[0], "tier": 1, "memberScope": "all", "memberValue": 1})
-        preferred = presets[0]
+        if selected_people is not eligible or not options["groupImages"]:
+            all_choices, all_scores, _, _ = evaluate(eligible, limit, group_keys=group_keys)
+        presets.append({**all_choices[0], "tier": 1, "groupImages": True,
+                        "memberScope": "all", "memberValue": 1})
+        preferred = presets[1]
         if eligible and limit and all_choices[1]["fits"]:
             highest = max(choice["personalTop"] for choice in all_choices if choice["fits"])
             suitable = recommended_depth(all_choices, all_scores, highest)
-            presets.append({**all_choices[1], "tier": 2, "memberScope": "all", "memberValue": 1})
+            presets.append({**all_choices[1], "tier": 2, "groupImages": True,
+                            "memberScope": "all", "memberValue": 1})
             if 1 < suitable < highest:
-                presets.append({**all_choices[suitable], "tier": 3, "memberScope": "all", "memberValue": 1})
+                presets.append({**all_choices[suitable], "tier": 3, "groupImages": True,
+                                "memberScope": "all", "memberValue": 1})
             if highest > 1:
-                presets.append({**all_choices[highest], "tier": 4, "memberScope": "all", "memberValue": 1})
+                presets.append({**all_choices[highest], "tier": 4, "groupImages": True,
+                                "memberScope": "all", "memberValue": 1})
             if not network:
-                preferred = next(choice for choice in presets if choice["personalTop"] == suitable)
+                # Tier 0 also has personalTop 0, so it must never win this lookup.
+                preferred = next(choice for choice in presets[1:] if choice["personalTop"] == suitable)
         elif eligible and limit and all_choices[0]["fits"]:
             # The longest prefix of the activity ranking that can receive its
             # first image. Shared images and existing group images cost once.
@@ -227,22 +243,31 @@ def demand(analysis, group_layout, personal_layout, options=None, *, budget=None
                 keys.add(key)
                 cutoff = position
             if cutoff:
-                choice = evaluate(scoped("top", cutoff), 1)[0][1]
-                presets.append({**choice, "tier": 2, "memberScope": "top", "memberValue": cutoff})
+                choice = evaluate(scoped("top", cutoff), 1, group_keys=group_keys)[0][1]
+                presets.append({**choice, "tier": 2, "groupImages": True,
+                                "memberScope": "top", "memberValue": cutoff})
                 if not network:
                     preferred = presets[-1]
         if network:
-            # Every tier above the first one downloads more pictures from the
-            # vendor. Keep the smallest tier as the recommendation and say so.
+            # A tier that selects nothing sends no request, so it needs no note.
+            # The group page alone is a page view rather than a batch, so it
+            # states the count; anything beyond it carries the full warning.
             for preset in presets[1:]:
-                preset["risk"] = NETWORK_RISK_NOTE
+                if not preset["selectedCount"]:
+                    continue
+                if preset["tier"] == 1:
+                    preset["risk"] = NETWORK_LIGHT_NOTE.format(count=preset["selectedCount"])
+                    preset["riskLevel"] = "light"
+                else:
+                    preset["risk"] = NETWORK_RISK_NOTE
+                    preset["riskLevel"] = "strong"
     recommended = preferred or choices[0 if network else recommended_depth(choices, scores, limit)]
     return dict(
         options=options,
         personalImageLimit=limit,
         recommendedPersonalTop=recommended["personalTop"],
         recommendationComplete=recommended["coveredMembers"] == len(eligible if preferred else selected_people),
-        recommendedOptions=({key: preferred[key] for key in ("personalTop", "memberScope", "memberValue")}
+        recommendedOptions=({key: preferred[key] for key in ("personalTop", "memberScope", "memberValue", "groupImages")}
                             if preferred else {}),
         presets=presets,
         choices=choices,

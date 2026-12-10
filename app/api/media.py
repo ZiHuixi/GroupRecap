@@ -106,10 +106,11 @@ def manifest(request: Request, analysis_id: str, body: dict = Body(...)):
         request, analysis_id, body, export_privacy(request, analysis_id), export_limits(request.app.state.db),
     )
     budget = MediaBudget.from_site(baseline)
-    result = store.selection(request.app.state.paths, snapshot, group, personal, budget=budget,
-                             network=_network_provider(request, snapshot))
+    network = _network_provider(request, snapshot)
+    result = store.selection(request.app.state.paths, snapshot, group, personal, budget=budget, network=network)
     result["capacity"] = dict(bytes=budget.bytes, files=budget.files, fileBytes=budget.file_bytes,
                               baseline=baseline)
+    result["provider"] = "wechat" if network else "napcat"
     active = active_job(request, analysis_id)
     result["activeJob"] = active.analysis_id if active else None
     return result
@@ -143,8 +144,9 @@ def _source_export(request, snapshot):
 def media_connection(request: Request, analysis_id: str):
     _require_local_origin(request)
     export = _source_export(request, _load(request, analysis_id))
-    if export.meta.raw.get('provider') == 'wechat':
-        return dict(state='localSnapshot', message='微信快照素材以本机来源覆盖为准')
+    if export.meta.raw.get('provider') in plan.NETWORK_PROVIDERS:
+        # Nothing to connect: this report's pictures are fetched on demand.
+        return dict(state='ready', message='表情包将在获取时按需下载')
     status = request.app.state.napcat.status()
     if not status['connected']:
         if status['running']:
@@ -197,14 +199,13 @@ def fetch(request: Request, analysis_id: str, body: dict = Body(...)):
     privacy, limits = export_privacy(request, analysis_id), export_limits(request.app.state.db)
     snapshot, group, personal, baseline = layouts(request, analysis_id, body, privacy, limits)
     budget = MediaBudget.from_site(baseline)
-    selected = store.selection(request.app.state.paths, snapshot, group, personal, budget=budget)
+    network = _network_provider(request, snapshot)
+    selected = store.selection(request.app.state.paths, snapshot, group, personal, budget=budget, network=network)
     if body.get("keys") != selected["selected"]:
         raise HTTPException(409, "素材需求已变化，请刷新清单后重新获取")
     if not selected["selected"] and not selected["resources"]:
         raise HTTPException(400, "当前没有可获取的报告素材")
     export = _source_export(request, snapshot)
-    if export.meta.raw.get('provider') == 'wechat':
-        raise HTTPException(409, '本次微信快照未提供可用的图片文件')
     job_id = "media-" + uuid.uuid4().hex
 
     def work(job):
@@ -221,7 +222,7 @@ def fetch(request: Request, analysis_id: str, body: dict = Body(...)):
             raise HTTPException(409, "导出隐私设置已变化，请刷新清单")
         if export_limits(request.app.state.db) != limits:
             raise HTTPException(409, "导出容量设置已变化，请刷新清单")
-        current = store.selection(request.app.state.paths, snapshot, group, personal, budget=budget)
+        current = store.selection(request.app.state.paths, snapshot, group, personal, budget=budget, network=network)
         if current["selected"] != selected["selected"] or current["options"] != selected["options"]:
             raise HTTPException(409, "素材需求已变化，请刷新清单")
         saved = store.state(request.app.state.paths, analysis_id)

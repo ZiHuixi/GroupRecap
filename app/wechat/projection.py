@@ -125,10 +125,38 @@ def _duration(metadata):
     return integer(metadata.get('playlength'))
 
 
+def sticker_locators(record):
+    """Yield (digest, locator) for the stickers in one archived row.
+
+    The locator stays out of the analysis model on purpose. Only an explicit
+    download reads it back from the archive, so a report never carries a
+    vendor address.
+    """
+    columns = record['columns']
+    for key in ('message_content', 'compress_content'):
+        try:
+            text = _text(columns.get(key))
+        except (ValueError, zstandard.ZstdError):
+            continue
+        if not text:
+            continue
+        try:
+            root = _xml(text)
+        except (ValueError, ElementTree.ParseError):
+            continue
+        node = root if root.tag == 'emoji' else root.find('./emoji')
+        if node is None:
+            continue
+        digest = (node.get('md5') or '').lower()
+        url = node.get('cdnurl') or ''
+        if re.fullmatch(r'[0-9a-f]{32}', digest) and url:
+            yield digest, url
+
+
 def _media(kind, node, warnings):
     metadata = {}
     if node is not None:
-        for key in ('md5', 'filemd5', 'length', 'width', 'height', 'voicelength', 'playlength',
+        for key in ('md5', 'filemd5', 'length', 'len', 'width', 'height', 'voicelength', 'playlength',
                     'totallen', 'fileext', 'cdnthumburl', 'thumburl'):
             value = node.get(key) or _find(node, './' + key)
             if value:
@@ -138,8 +166,10 @@ def _media(kind, node, warnings):
     warnings['media.' + kind + '.' + state] += 1
     digest = metadata.get('md5') or metadata.get('filemd5') or ''
     digest = digest.lower() if re.fullmatch(r'[0-9a-fA-F]{32}', digest) else ''
+    # Stickers state their size as `len`; pictures and files use length/totallen.
+    size = integer(metadata.get('totallen') or metadata.get('length') or metadata.get('len'))
     return {'kind': kind, 'status': state, 'metadata': metadata}, Resource(
-        kind, size=integer(metadata.get('totallen') or metadata.get('length')),
+        kind, size=size,
         width=integer(metadata.get('width')), height=integer(metadata.get('height')), md5=digest,
         duration=_duration(metadata))
 

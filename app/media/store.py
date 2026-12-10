@@ -91,17 +91,25 @@ def selection(paths, snapshot, group, personal, *, budget=None, network=False):
 
 
 def fetch_to_target(paths, snapshot, group, personal, options, export, job, *, budget=None):
-    from ..napcat.media import fetch
+    from ..media.plan import NETWORK_PROVIDERS
 
+    # The two providers reach their pictures in completely different ways, but
+    # the report only ever sees the resulting count.
+    if export.meta.raw.get('provider') in NETWORK_PROVIDERS:
+        from ..wechat.media import fetch
+    else:
+        from ..napcat.media import fetch
     assets = state(paths, snapshot["analysisId"])["assets"]
     sizes = usable_sizes(paths, snapshot, assets, options)
     selected = demand(snapshot, group, personal, options, budget=budget, sizes=sizes, with_presets=False)
     keys = list(dict.fromkeys([*selected["selected"], *selection(
         paths, snapshot, group, personal, budget=budget,
+        network=export.meta.raw.get('provider') in NETWORK_PROVIDERS,
     )["selected"]]))
     selected["selected"] = keys
     result = fetch(paths, snapshot, selected, export, job) if keys else {}
-    final = selection(paths, snapshot, group, personal, budget=budget)
+    final = selection(paths, snapshot, group, personal, budget=budget,
+                      network=export.meta.raw.get('provider') in NETWORK_PROVIDERS)
     assets = state(paths, snapshot["analysisId"])["assets"]
     ready_keys = set(final["readyKeys"])
     excluded = sum(assets.get(key, {}).get("status") == "ready" and key not in ready_keys for key in keys)

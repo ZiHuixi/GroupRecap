@@ -45,10 +45,10 @@ def test_slots_and_group_placements_determine_presets():
     result = demand(snapshot, group, personal, {"personalTop": 8})
     assert result["options"]["personalTop"] == 4
     assert [(p["personalTop"], p["selectedCount"]) for p in result["presets"]] == [
-        (0, 50), (1, 70), (3, 110), (4, 130),
+        (0, 0), (0, 50), (1, 70), (3, 110), (4, 130),
     ]
     module["options"]["visibleCount"] = 80
-    assert demand(snapshot, group, personal)["presets"][0]["selectedCount"] == 80
+    assert demand(snapshot, group, personal)["presets"][1]["selectedCount"] == 80
 
 
 def test_highest_tier_tracks_capacity_and_recommendation_tracks_coverage():
@@ -56,19 +56,23 @@ def test_highest_tier_tracks_capacity_and_recommendation_tracks_coverage():
     personal = {**PERSONAL, "personalImageLimit": 20}
     result = demand(snapshot, {}, personal, {"personalTop": 20})
     assert [(choice["tier"], choice["personalTop"]) for choice in result["presets"]] == [
-        (1, 0), (2, 1), (3, 5), (4, 20),
+        (0, 0), (1, 0), (2, 1), (3, 5), (4, 20),
     ]
     assert result["recommendedOptions"]["personalTop"] == 5
     assert len(result["selected"]) == 120
 
     budget = MediaBudget(10_000_000, 12, 1_000_000)
     limited = demand(snapshot, {}, personal, budget=budget)
-    assert [(choice["tier"], choice["personalTop"]) for choice in limited["presets"]] == [(1, 0), (2, 1), (4, 2)]
+    assert [(choice["tier"], choice["personalTop"]) for choice in limited["presets"]] == [
+        (0, 0), (1, 0), (2, 1), (4, 2),
+    ]
     assert limited["recommendedOptions"]["personalTop"] == 2
 
     sparse = analysis([[f"p-{i}" for i in range(20)]] + [[str(i)] for i in range(6)])
     result = demand(sparse, {}, personal)
-    assert [(choice["tier"], choice["personalTop"]) for choice in result["presets"]] == [(1, 0), (2, 1), (4, 20)]
+    assert [(choice["tier"], choice["personalTop"]) for choice in result["presets"]] == [
+        (0, 0), (1, 0), (2, 1), (4, 20),
+    ]
     assert result["recommendedOptions"]["personalTop"] == 1
 
 
@@ -78,8 +82,8 @@ def test_limited_capacity_offers_ranked_prefix_and_custom_activity_threshold():
     personal = {**PERSONAL, "personalImageLimit": 4}
     budget = MediaBudget(15_000_000, 120, 1_000_000)
     result = demand(snapshot, {}, personal, budget=budget)
-    assert [preset["tier"] for preset in result["presets"]] == [1, 2]
-    assert result["recommendedOptions"] == dict(personalTop=1, memberScope="top", memberValue=120)
+    assert [preset["tier"] for preset in result["presets"]] == [0, 1, 2]
+    assert result["recommendedOptions"] == dict(personalTop=1, memberScope="top", memberValue=120, groupImages=True)
     actual = demand(snapshot, {}, personal, result["recommendedOptions"], budget=budget)
     assert set(actual["selected"]) == {str(i) for i in range(1880, 2000)}
     custom = demand(snapshot, {}, personal, dict(personalTop=1, memberScope="minMessages", memberValue=1999))
@@ -453,7 +457,7 @@ def test_lowered_byte_budget_agrees_between_manifest_and_export(tmp_path):
     assert store.bundle(paths, snapshot, layout, {})["summary"]["ready"] == 2
 
 
-def test_network_provider_recommends_the_smallest_tier_and_flags_the_rest():
+def test_network_provider_recommends_the_group_page_tier_and_escalates_the_warning():
     """WeChat pictures only come from the vendor, so more tiers mean more requests."""
     snapshot = analysis([[f"{p}-{i}" for i in range(24)] for p in range(6)])
     personal = {**PERSONAL, "personalImageLimit": 20}
@@ -462,15 +466,34 @@ def test_network_provider_recommends_the_smallest_tier_and_flags_the_rest():
     assert all("risk" not in preset for preset in local["presets"])
 
     network = demand(snapshot, {}, personal, {"personalTop": 20}, network=True)
-    # Same tiers, but the smallest one is now the recommendation.
+    # Same tiers plus the one that fetches nothing, and tier 1 is the recommendation.
     assert [(choice["tier"], choice["personalTop"]) for choice in network["presets"]] == [
-        (1, 0), (2, 1), (3, 5), (4, 20),
+        (0, 0), (1, 0), (2, 1), (3, 5), (4, 20),
     ]
-    assert network["recommendedOptions"] == dict(personalTop=0, memberScope="all", memberValue=1)
+    assert network["recommendedOptions"] == dict(
+        personalTop=0, memberScope="all", memberValue=1, groupImages=True)
+    assert network["presets"][0]["selectedCount"] == 0
     assert "risk" not in network["presets"][0]
-    assert all(preset["risk"] == plan.NETWORK_RISK_NOTE for preset in network["presets"][1:])
     # The warning must name the vendor and admit what is unknown.
     assert "腾讯" in plan.NETWORK_RISK_NOTE and "未知" in plan.NETWORK_RISK_NOTE
+    assert all(preset["risk"] == plan.NETWORK_RISK_NOTE for preset in network["presets"][2:])
+    assert all(preset["riskLevel"] == "strong" for preset in network["presets"][2:])
+
+
+def test_network_provider_states_the_group_page_count_without_the_unknown_risk():
+    snapshot = analysis([[f"{p}-{i}" for i in range(4)] for p in range(30)])
+    personal = {**PERSONAL, "personalImageLimit": 1}
+    group = {"scenes": [{"modules": [{
+        "source": "pack.top::main", "options": {"visibleCount": 9},
+        "payload": {"rows": [{"key": f"g{i}"} for i in range(40)]}}]}]}
+    result = demand(snapshot, group, personal, {"personalTop": 1}, network=True)
+    tier0, tier1 = result["presets"][0], result["presets"][1]
+    assert tier0["selectedCount"] == 0 and "risk" not in tier0
+    assert tier1["selectedCount"] == 9
+    assert tier1["risk"] == plan.NETWORK_LIGHT_NOTE.format(count=9)
+    assert tier1["riskLevel"] == "light"
+    assert result["recommendedOptions"] == dict(
+        personalTop=0, memberScope="all", memberValue=1, groupImages=True)
 
 
 def test_network_provider_flags_a_ranked_prefix_tier():
@@ -478,36 +501,21 @@ def test_network_provider_flags_a_ranked_prefix_tier():
     personal = {**PERSONAL, "personalImageLimit": 1}
     budget = MediaBudget(bytes=40 * 96 * 1024, files=40, file_bytes=1024 * 1024)
     result = demand(snapshot, {}, personal, {"personalTop": 1}, budget=budget, network=True)
-    assert [preset["tier"] for preset in result["presets"]] == [1, 2]
-    assert result["recommendedOptions"] == dict(personalTop=0, memberScope="all", memberValue=1)
-    assert result["presets"][1]["risk"] == plan.NETWORK_RISK_NOTE
+    assert [preset["tier"] for preset in result["presets"]] == [0, 1, 2]
+    assert result["recommendedOptions"] == dict(
+        personalTop=0, memberScope="all", memberValue=1, groupImages=True)
+    assert result["presets"][2]["risk"] == plan.NETWORK_RISK_NOTE
 
 
-def test_network_provider_recommends_the_smallest_tier_and_flags_the_rest():
-    """WeChat pictures only come from the vendor, so more tiers mean more requests."""
-    snapshot = analysis([[f"{p}-{i}" for i in range(24)] for p in range(6)])
-    personal = {**PERSONAL, "personalImageLimit": 20}
-    local = demand(snapshot, {}, personal, {"personalTop": 20})
-    assert local["recommendedOptions"]["personalTop"] == 5
-    assert all("risk" not in preset for preset in local["presets"])
-
-    network = demand(snapshot, {}, personal, {"personalTop": 20}, network=True)
-    # Same tiers, but the smallest one is now the recommendation.
-    assert [(choice["tier"], choice["personalTop"]) for choice in network["presets"]] == [
-        (1, 0), (2, 1), (3, 5), (4, 20),
-    ]
-    assert network["recommendedOptions"] == dict(personalTop=0, memberScope="all", memberValue=1)
-    assert "risk" not in network["presets"][0]
-    assert all(preset["risk"] == plan.NETWORK_RISK_NOTE for preset in network["presets"][1:])
-    # The warning must name the vendor and admit what is unknown.
-    assert "腾讯" in plan.NETWORK_RISK_NOTE and "未知" in plan.NETWORK_RISK_NOTE
-
-
-def test_network_provider_flags_a_ranked_prefix_tier():
+def test_group_images_can_be_switched_off_for_a_provider_that_downloads():
     snapshot = analysis([[f"{p}-{i}" for i in range(4)] for p in range(30)])
-    personal = {**PERSONAL, "personalImageLimit": 1}
-    budget = MediaBudget(bytes=40 * 96 * 1024, files=40, file_bytes=1024 * 1024)
-    result = demand(snapshot, {}, personal, {"personalTop": 1}, budget=budget, network=True)
-    assert [preset["tier"] for preset in result["presets"]] == [1, 2]
-    assert result["recommendedOptions"] == dict(personalTop=0, memberScope="all", memberValue=1)
-    assert result["presets"][1]["risk"] == plan.NETWORK_RISK_NOTE
+    personal = {**PERSONAL, "personalImageLimit": 4}
+    group = {"scenes": [{"modules": [{
+        "source": "pack.top::main", "options": {"visibleCount": 9},
+        "payload": {"rows": [{"key": f"g{i}"} for i in range(40)]}}]}]}
+    result = demand(snapshot, group, personal, {"personalTop": 0, "groupImages": False})
+    assert result["selected"] == []
+    assert result["resources"] == []
+    assert result["groupDistinct"] == 9
+    # The presets still describe what the layout wants, so the choice can be undone.
+    assert result["presets"][1]["selectedCount"] == 9

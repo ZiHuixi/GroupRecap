@@ -19,6 +19,11 @@ def sticker_key(resource):
                             if resource.url.startswith(("https://", "http://")) else "")
 
 
+def is_sticker(resource):
+    """QQ marks stickers as an image subtype; WeChat gives them their own kind."""
+    return resource.kind == "sticker" or (resource.kind == "image" and resource.subtype == "sticker")
+
+
 @dataclass(frozen=True, slots=True)
 class ResourceRecord:
     key: str
@@ -71,7 +76,7 @@ class ResourceDataset:
                 kind_counts[resource.kind] += 1
                 if person:
                     person_bytes[person] += size
-                if resource.kind == "image" and resource.subtype == "sticker" and (token := sticker_key(resource)):
+                if is_sticker(resource) and (token := sticker_key(resource)):
                     sticker_events.append((token, person, message.timestamp_ms, size))
                     sticker = stickers.setdefault(token, {"count": 0, "people": set(), "size": 0, "first_ts": message.timestamp_ms, "urls": set()})
                     sticker["count"] += 1
