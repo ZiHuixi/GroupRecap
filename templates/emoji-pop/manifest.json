@@ -1175,6 +1175,7 @@
       "sharedAssets": [
         {
           "collection": "qq-faces",
+          "collectionFrom": "facts.collection",
           "idField": "faceId",
           "source": "face.top::main",
           "input": "faces",
@@ -1588,6 +1589,7 @@
       "sharedAssets": [
         {
           "collection": "qq-faces",
+          "collectionFrom": "provider.faceCollection",
           "idField": "faceId",
           "source": "face.top::personal",
           "personalChoices": true,

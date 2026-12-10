@@ -83,7 +83,9 @@ def copy_tasks(snapshot, manifest, layout, *, member=None, projection=None, cont
                     "fresh": entry.get("fingerprint") == digest and slot.get("minChars", 1) <= len(entry.get("text", "").strip()) <= slot["maxChars"],
                     "label": instance["options"].get("title") or instance.get("name") or definition.get("name", ""),
                     "templateContext": {"module": definition.get("name", ""),
-                                        "section": manifest.get("groups", {}).get(scene.get("group"), {}).get("name", "")},
+                                        "section": manifest.get("groups", {}).get(scene.get("group"), {}).get("name", ""),
+                                        **({"platform": snapshot["provenance"]["providerName"]}
+                                           if snapshot.get("provenance", {}).get("providerName") else {})},
                     "writingStyle": deepcopy(manifest.get("aiStyle", {})),
                     "eligible": any(f["hasEvidence"] for f in facts) or bool(report),
                     "contentEvidence": semantics, "_imageKeys": list(dict.fromkeys(image_keys)), "_imageUsage": image_counts,

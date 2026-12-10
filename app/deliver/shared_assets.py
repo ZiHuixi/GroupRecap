@@ -87,6 +87,11 @@ def _resolve_collection(data, layout, key, rule):
     path_expr = rule.get('collectionFrom')
     if not path_expr:
         return default
+    if path_expr == 'provider.faceCollection':
+        from .. import providers
+        provider_id = (data.get('provenance') or {}).get('provider')
+        collection = providers.get(provider_id).face_collection
+        return collection or default
     for scene in layout.get('scenes', []):
         for module in scene.get('modules', []):
             if module.get('module') != key:

@@ -437,6 +437,12 @@ METRICS = MappingProxyType(
                 "一次聚合图片身份、发送者、卡片来源、域名、标题、扩展名、逐月体积与个人最大资源",
             ),
             MetricDecl(
+                "share.summary",
+                "share_facts",
+                "次",
+                "聚合结构化分享（小程序、视频动态、文章来源）与群活动（接龙、红包转账、音视频通话）计数",
+            ),
+            MetricDecl(
                 "activity.calendar",
                 "temporal",
                 "条/人/天",

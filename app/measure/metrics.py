@@ -209,6 +209,7 @@ METRIC_EVALUATORS = MappingProxyType(
         "resource.stickers": stickers,
         "resource.stickerSpread": sticker_spread,
         "resource.media": media,
+        "share.summary": lambda dataset: dataset,
         "activity.calendar": calendar_summary,
         "activity.silence": silence,
         "activity.rhythm": rhythm,

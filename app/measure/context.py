@@ -254,6 +254,7 @@ class InsightContext:
         "repeats",
         "repeat_facts",
         "resource_facts",
+        "share_facts",
         "memes",
         "short_memes",
         "numerics",
