@@ -911,6 +911,14 @@ def test_render_escapes_a_closing_script_in_the_data(theme_root: Path, board) ->
     assert "<\\/script>" in html
 
 
+def test_render_allows_markup_text_from_chat(theme_root: Path, board) -> None:
+    """聊天原文里的 HTML 文本只是数据，不该被当成页面的外链。"""
+
+    text = '<link rel="icon" href="%PUBLIC_URL%/favicon.ico" />'
+    html = render("mini", {"meta": {"group": text}}, board, root=theme_root)
+    assert _embedded(html, "__REPORT_DATA__")["meta"]["group"] == text
+
+
 def test_render_escapes_the_line_separators(theme_root: Path, board) -> None:
     """U+2028 / U+2029 在 JSON 里合法、在 JS 字符串字面量里是行终止符。"""
 
