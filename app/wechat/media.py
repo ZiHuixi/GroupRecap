@@ -4,6 +4,10 @@ WeChat keeps no local copy of a received sticker, so the only source is the
 locator carried in the archived message. The locator never enters the analysis
 model; it is read back from the archive only while a download is running.
 
+A sticker states two addresses. The plain one is preferred; the encrypted one
+is the fallback and is decrypted here. Either way the picture is accepted only
+when its MD5 equals the digest WeChat recorded for it.
+
 Requests stay serial and are never retried in parallel: the report asks for a
 handful of pictures, and a burst is the one thing that would make this look
 unlike a person opening a sticker.
@@ -19,6 +23,7 @@ from urllib.parse import urlparse
 
 import httpx
 import zstandard
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from PIL import Image
 
 from ..corpus.store import Corpus
@@ -43,11 +48,31 @@ REFUSED_STATUS = {401, 403, 429}
 #: A transient failure gets one more attempt after a pause, never more.
 MAX_ATTEMPTS = 2
 BACKOFF = 2.0
-SEALED_REASON = '这张表情包只提供加密地址，当前版本无法解密'
 
 
 class Refused(Exception):
     """The vendor stopped serving this client. No further request is worth making."""
+
+
+def decrypt(blob, aeskey):
+    """Undo the vendor's sticker encryption.
+
+    Verified against live data: AES-128-CBC over the whole body, with the key
+    and the IV both taken from the stated `aeskey`, and PKCS#7 padding. The
+    padding is checked strictly, so a wrong key fails here rather than
+    producing a plausible-looking picture.
+    """
+    if not re.fullmatch(r'[0-9a-f]{32}', aeskey or ''):
+        raise ValueError('表情包缺少可用的解密密钥')
+    key = bytes.fromhex(aeskey)
+    if not blob or len(blob) % 16:
+        raise ValueError('加密表情包长度无效')
+    decryptor = Cipher(algorithms.AES(key), modes.CBC(key)).decryptor()
+    plain = decryptor.update(blob) + decryptor.finalize()
+    pad = plain[-1]
+    if not 1 <= pad <= 16 or plain[-pad:] != bytes([pad]) * pad:
+        raise ValueError('加密表情包填充无效')
+    return plain[:-pad]
 
 
 def allowed(url):
@@ -62,25 +87,25 @@ def allowed(url):
 
 
 def locators(path, dataset_id, keys, stopped=lambda: False):
-    """Map each wanted sticker digest to one archived locator.
+    """Map each wanted sticker digest to one archived (address, aeskey) pair.
 
-    Returns the usable addresses and the digests that only state an encrypted
-    one, so the caller can tell "we cannot read this" apart from "this record
-    has no address at all".
+    An empty aeskey means the address serves the picture itself. When a record
+    states both addresses the plain one wins, so the encrypted path is only
+    used where nothing else is on offer.
 
     Only sticker rows are read, and the scan stops as soon as every wanted
     digest is accounted for, so a large report does not pay for rows it never
     uses.
     """
     wanted = {key for key in keys if re.fullmatch(r'[0-9a-f]{32}', key)}
-    found, sealed = {}, set()
+    found = {}
     if not wanted:
-        return found, sealed
+        return found
     with Corpus(path, readonly=True) as store:
         row = store.db.execute('SELECT snapshot_id FROM datasets WHERE dataset_id=?',
                                (dataset_id,)).fetchone()
         if row is None:
-            return found, sealed
+            return found
         cursor = store.db.execute('''SELECT r.row_key,r.data FROM wechat_rows r
             JOIN messages m ON m.id=r.message_id
             JOIN message_versions v ON v.mid=m.mid AND v.valid_to IS NULL
@@ -89,20 +114,18 @@ def locators(path, dataset_id, keys, stopped=lambda: False):
         for row_key, value in cursor:
             if stopped():
                 raise InterruptedError()
-            if len(found) + len(sealed) >= len(wanted):
+            if len(found) >= len(wanted):
                 break
             data = zstandard.ZstdDecompressor().decompress(value)
             if sha256(data).hexdigest() != row_key.hex():
                 raise ValueError('微信归档记录校验失败')
-            for digest, url, encrypted in sticker_locators(json.loads(data)):
-                if digest not in wanted:
+            for digest, url, aeskey in sticker_locators(json.loads(data)):
+                if digest not in wanted or not allowed(url):
                     continue
-                if encrypted:
-                    sealed.add(digest)
-                elif digest not in found and allowed(url):
-                    found[digest] = url
-                    sealed.discard(digest)
-    return found, sealed
+                current = found.get(digest)
+                if current is None or (current[1] and not aeskey):
+                    found[digest] = (url, aeskey)
+    return found
 
 
 class Client:
@@ -141,10 +164,12 @@ class Client:
                 return bytes(data)
         raise ValueError('表情包地址重定向次数过多')
 
-    def acquire(self, key, url, cancel=None, *, deadline=None):
+    def acquire(self, key, url, cancel=None, *, deadline=None, aeskey=''):
         """Return the exact bytes, or raise. The digest is the only acceptance."""
         deadline = min(time.monotonic() + 20, deadline) if deadline is not None else time.monotonic() + 20
         data = self._read(url, deadline, cancel)
+        if aeskey:
+            data = decrypt(data, aeskey)
         if md5(data).hexdigest() != key:
             raise ValueError('表情包内容校验未通过')
         with Image.open(BytesIO(data)) as image:
@@ -221,12 +246,12 @@ def fetch(paths, snapshot, selected, export, job):
         else:
             pending.append(key)
 
-    def acquire(key, url, cancel):
+    def acquire(key, url, aeskey, cancel):
         """Fetch one sticker, retrying a transient failure exactly once."""
         failure = None
         for attempt in range(MAX_ATTEMPTS):
             try:
-                return client.acquire(key, url, cancel, deadline=time.monotonic() + 15)
+                return client.acquire(key, url, cancel, deadline=time.monotonic() + 15, aeskey=aeskey)
             except httpx.HTTPStatusError as error:
                 status = error.response.status_code
                 if status in REFUSED_STATUS:
@@ -243,8 +268,7 @@ def fetch(paths, snapshot, selected, export, job):
         raise ValueError(failure + '，可重试')
 
     progress.start('正在查找表情包下载地址')
-    addresses, sealed = (locators(export.messages.path, dataset['datasetId'], pending, cancel.is_set)
-                         if pending else ({}, set()))
+    addresses = locators(export.messages.path, dataset['datasetId'], pending, cancel.is_set) if pending else {}
 
     client = Client()
     halted = None
@@ -257,13 +281,12 @@ def fetch(paths, snapshot, selected, export, job):
             if (data := _cached(cache, key)) is not None:
                 save_image(key, data)
                 continue
-            url = addresses.get(key)
-            if not url:
-                persist(key, dict(status='missing', reason=SEALED_REASON if key in sealed
-                                  else '归档记录里没有这张表情包的下载地址'))
+            address = addresses.get(key)
+            if not address:
+                persist(key, dict(status='missing', reason='归档记录里没有这张表情包的下载地址'))
                 continue
             try:
-                data = acquire(key, url, cancel)
+                data = acquire(key, address[0], address[1], cancel)
             except InterruptedError:
                 raise
             except Refused as error:

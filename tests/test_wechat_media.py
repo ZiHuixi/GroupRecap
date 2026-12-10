@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from PIL import Image
 
 from app.corpus.snapshot import open_export
@@ -21,6 +22,8 @@ from tests.test_wechat_native import END, GROUP, START, message, write_shard
 HOST = "vweixinf.tc.qq.com"
 URL = f"http://{HOST}/110/20401/stodownload?m=abc&filekey=3044&bizid=1022"
 OPTIONS = {"personalTop": 0, "edge": 256, "memberScope": "all", "memberValue": 1}
+AESKEY = "686bcbe5f2dc8344a77e117a5218c3ac"
+AESKEY = "686bcbe5f2dc8344a77e117a5218c3ac"
 
 
 def gif(color="red"):
@@ -36,9 +39,18 @@ def sticker_xml(digest, url, size=1234):
     return f'<msg><emoji md5="{digest}" len="{size}" cdnurl="{url.replace("&", "&amp;")}"/></msg>'
 
 
-def sealed_xml(digest, url):
+def sealed_xml(digest, url, aeskey=AESKEY):
     return (f'<msg><emoji md5="{digest}" len="99" encrypturl="{url.replace("&", "&amp;")}" '
-            'aeskey="0123456789abcdef0123456789abcdef"/></msg>')
+            f'aeskey="{aeskey}"/></msg>')
+
+
+def encrypt(data, aeskey=AESKEY):
+    """The vendor's scheme, used here to build a fixture the reader must undo."""
+    key = bytes.fromhex(aeskey)
+    pad = 16 - len(data) % 16
+    body = data + bytes([pad]) * pad
+    encryptor = Cipher(algorithms.AES(key), modes.CBC(key)).encryptor()
+    return encryptor.update(body) + encryptor.finalize()
 
 
 def make_input(folder, digest, url):
@@ -114,31 +126,59 @@ def test_locator_scan_reads_only_sticker_rows_and_stops_early(tmp_path):
     result = archive.acquire(tmp_path / "corpus", snapshot, group, START, END, coverage)
     export = open_export(tmp_path / "corpus", result["dataset"])
 
-    assert media.locators(export.messages.path, result["dataset"]["datasetId"], [digest]) == ({digest: URL}, set())
+    assert media.locators(export.messages.path, result["dataset"]["datasetId"], [digest]) == {digest: (URL, "")}
     # An unknown digest and a malformed key both yield nothing rather than an error.
     assert media.locators(export.messages.path, result["dataset"]["datasetId"],
-                          ["c" * 32, "not-a-digest"]) == ({}, set())
+                          ["c" * 32, "not-a-digest"]) == {}
 
 
 def test_locator_scan_strips_the_sender_prefix(tmp_path):
     """A group message puts the sender in front of its payload; the parser cannot skip it."""
     digest = md5(gif("green")).hexdigest()
     export, dataset = prepare_export(tmp_path, ["test_a:\n" + sticker_xml(digest, URL)])
-    assert media.locators(export.messages.path, dataset["datasetId"], [digest]) == ({digest: URL}, set())
+    assert media.locators(export.messages.path, dataset["datasetId"], [digest]) == {digest: (URL, "")}
 
 
-def test_a_sealed_sticker_is_told_apart_from_a_missing_address(tmp_path, monkeypatch):
-    digest = md5(gif("green")).hexdigest()
+def test_an_encrypted_address_is_decrypted_and_still_verified(tmp_path, monkeypatch):
+    data = gif("green")
+    digest = md5(data).hexdigest()
     export, dataset = prepare_export(tmp_path, [sealed_xml(digest, URL)])
-    assert media.locators(export.messages.path, dataset["datasetId"], [digest]) == ({}, {digest})
+    assert media.locators(export.messages.path, dataset["datasetId"], [digest]) == {digest: (URL, AESKEY)}
 
     calls = []
     result, assets, _ = run_fetch(tmp_path, export, [digest],
-                                  lambda request: calls.append(request) or httpx.Response(200, content=gif("green")),
+                                  lambda request: calls.append(request) or httpx.Response(200, content=encrypt(data)),
                                   monkeypatch)
-    assert not calls
+    assert len(calls) == 1
+    assert result["ready"] == 1 and assets[digest]["status"] == "ready"
+
+
+def test_a_wrong_key_is_rejected_by_the_padding(tmp_path, monkeypatch):
+    data = gif("green")
+    digest = md5(data).hexdigest()
+    export, _ = prepare_export(tmp_path, [sealed_xml(digest, URL, "0" * 32)])
+    result, assets, _ = run_fetch(tmp_path, export, [digest],
+                                  lambda request: httpx.Response(200, content=encrypt(data)), monkeypatch)
     assert result["ready"] == 0
-    assert assets[digest]["reason"] == media.SEALED_REASON
+    assert assets[digest]["reason"] in ("加密表情包填充无效", "表情包内容校验未通过")
+
+
+def test_the_plain_address_wins_over_the_encrypted_one(tmp_path):
+    data = gif("green")
+    digest = md5(data).hexdigest()
+    both = (f'<msg><emoji md5="{digest}" len="99" cdnurl="{URL.replace("&", "&amp;")}" '
+            f'encrypturl="{URL.replace("&", "&amp;")}&amp;x=1" aeskey="{AESKEY}"/></msg>')
+    export, dataset = prepare_export(tmp_path, [both])
+    assert media.locators(export.messages.path, dataset["datasetId"], [digest]) == {digest: (URL, "")}
+
+
+def test_decrypt_refuses_a_malformed_key_or_body():
+    with pytest.raises(ValueError, match="密钥"):
+        media.decrypt(b"\x00" * 16, "not-hex")
+    with pytest.raises(ValueError, match="长度"):
+        media.decrypt(b"\x00" * 17, AESKEY)
+    with pytest.raises(ValueError, match="填充"):
+        media.decrypt(b"\x00" * 32, AESKEY)
 
 
 def test_a_refusal_stops_the_run_without_asking_again(tmp_path, monkeypatch):
