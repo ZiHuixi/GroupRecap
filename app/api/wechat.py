@@ -119,11 +119,14 @@ def connect_client(request: Request, body: dict = Body(default={})):
 
 @router.post('/prepare', status_code=202)
 def prepare_group(request: Request, body: dict = Body(...)):
-    """Decrypt and narrow the shards down to one group, then return its manifest."""
+    """Decrypt and narrow the shards down to one group and one date range."""
     workspace = request.app.state.wechat
     group_id = body.get('group')
     if not isinstance(group_id, str) or not group_id.endswith('@chatroom') or len(group_id) > 256:
         raise HTTPException(400, '请选择有效的群聊')
+    # The range is mandatory: a copy without one would put the group's whole history
+    # on disk for a report that only reads part of it.
+    start, end = _dates(body)
     selection = workspace.selection
     if not selection:
         raise HTTPException(409, '请先连接微信并读取群列表')
@@ -136,12 +139,12 @@ def prepare_group(request: Request, body: dict = Body(...)):
             job.stage = 'prepare'
             job.message = message
         try:
-            info = native.prepare(selection, group_id, target, stopped=job.cancel_flag.is_set,
-                                  progress=progress)
+            info = native.prepare(selection, group_id, target, start=start, end=end,
+                                  stopped=job.cancel_flag.is_set, progress=progress)
         except (SnapshotError, KeyRecoveryError, OSError, sqlite3.Error) as error:
             raise TaskFailure(_snapshot_error(error)) from None
         return dict(manifest=info['manifest'], decryptedShards=info['decryptedShards'],
-                    plaintextBytes=info['plaintextBytes'])
+                    plaintextBytes=info['plaintextBytes'], avatars=info['avatars'])
 
     with workspace.lock:
         if any(not job.done for job in workspace.jobs.all()):
@@ -156,10 +159,11 @@ def plaintext_usage(request: Request):
     root = _live_root(request)
     total = 0
     files = 0
-    for path in root.rglob('*.db') if root.is_dir() else ():
+    for path in root.rglob('*') if root.is_dir() else ():
         try:
-            total += path.stat().st_size
-            files += 1
+            if path.is_file():
+                total += path.stat().st_size
+                files += 1
         except OSError:
             continue
     return dict(bytes=total, files=files)

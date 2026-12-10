@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 import sqlite3
 from contextlib import closing, contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 FORMAT = 'grouprecap-wechat-sqlite-v1'
 MAX_TIME = 253402271999  # Last timestamp supported by Python dates in UTC+8.
@@ -117,6 +117,9 @@ class Snapshot:
     observed_at: int | None
     groups: tuple[Group, ...]
     shards: tuple[Shard, ...]
+    #: The window the plaintext copies were narrowed to, when the producer states
+    #: one. Reads outside it must be refused rather than silently returning less.
+    scope: tuple[int, int] | None = None
 
     def group(self, group_id):
         for group in self.groups:
@@ -209,6 +212,13 @@ def load(manifest):
             observed_at = int(observed.timestamp() * 1000)
         if not isinstance(spec.get('groups'), list) or not isinstance(spec.get('shards'), list):
             raise SnapshotError('快照须声明群聊和分片')
+        scope = spec.get('scope')
+        if scope is not None:
+            if (not isinstance(scope, dict) or type(scope.get('start')) is not int
+                    or type(scope.get('end')) is not int
+                    or not 0 <= scope['start'] <= scope['end'] <= MAX_TIME):
+                raise SnapshotError('快照范围声明无效')
+            scope = (scope['start'], scope['end'])
         groups = []
         for group in spec['groups']:
             if not isinstance(group, dict) or not _string(group.get('id')) or not group['id'].endswith('@chatroom'):
@@ -236,7 +246,7 @@ def load(manifest):
                 or len({shard.path for shard in shards}) != len(shards)):
             raise SnapshotError('快照清单有重复的群聊或分片')
         return Snapshot(path, stamp, account, version, observed_at, tuple(groups),
-                        tuple(sorted(shards, key=lambda shard: shard.id)))
+                        tuple(sorted(shards, key=lambda shard: shard.id)), scope)
     except SnapshotError:
         raise
     except (OSError, ValueError, TypeError, AttributeError, OverflowError):
@@ -248,8 +258,15 @@ def stable_member(group_id, member):
     return 'wx-' + token
 
 
+def _day(stamp):
+    return datetime.fromtimestamp(stamp, timezone(timedelta(hours=8))).date().isoformat()
+
+
 def records(snapshot, group, start, end, coverage):
     """Yield selected rows in deterministic shard order. Unplaced rows are always retained."""
+    if snapshot.scope and (start < snapshot.scope[0] or end > snapshot.scope[1]):
+        raise SnapshotError(f'当前明文副本只覆盖 {_day(snapshot.scope[0])} 至 {_day(snapshot.scope[1])}，'
+                            '请重新提取该范围后再预览')
     snapshot.check()
     for shard in snapshot.shards:
         try:

@@ -23,7 +23,7 @@ export type WechatJob = { done: boolean; message: string; progress: number; erro
   cancelling?: boolean; result?: WechatArchive }
 export type WechatAccount = { wxid: string; folder: string }
 export type WechatConnected = { wechatVersion: string; archiveKey: string; groups: { id: string; name: string }[] }
-export type WechatPrepared = { manifest: string; decryptedShards: number; plaintextBytes: number }
+export type WechatPrepared = { manifest: string; decryptedShards: number; plaintextBytes: number; avatars: number }
 export type WechatConnectJob = { done: boolean; message: string; progress: number; error?: string
   cancelled?: boolean; cancelling?: boolean; result?: WechatConnected | WechatPrepared }
 
@@ -35,7 +35,8 @@ function post<T>(path: string, body?: unknown) {
 export const wechatAccounts = () =>
   requestJSON<{ accounts: WechatAccount[]; version: string }>('/wechat/accounts')
 export const connectWechat = (folder?: string) => post<{ jobId: string }>('/connect', { folder })
-export const prepareWechat = (group: string) => post<{ jobId: string }>('/prepare', { group })
+export const prepareWechat = (group: string, start: string, end: string) =>
+  post<{ jobId: string }>('/prepare', { group, start, end })
 export const wechatConnectJob = (id: string) => requestJSON<WechatConnectJob>(`/wechat/connect-jobs/${id}`)
 export const cancelWechatConnect = (id: string) => post<WechatConnectJob>(`/connect-jobs/${id}/cancel`)
 export const wechatPlaintext = () => requestJSON<{ bytes: number; files: number }>('/wechat/plaintext')
