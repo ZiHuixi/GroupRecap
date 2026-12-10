@@ -42550,6 +42550,56 @@
         {
           "id": "details-media",
           "module": "recap-details-media"
+        },
+        {
+          "id": "voice-rank",
+          "module": "media-voice",
+          "source": "media.voice::main",
+          "when": {
+            "notCapabilities": [
+              "identity.name_history"
+            ]
+          }
+        },
+        {
+          "id": "share-miniapp",
+          "module": "share-miniApp",
+          "source": "share.miniApp::main",
+          "when": {
+            "allCapabilities": [
+              "share.mini_app"
+            ]
+          }
+        },
+        {
+          "id": "share-videofeed",
+          "module": "share-videoFeed",
+          "source": "share.videoFeed::main",
+          "when": {
+            "allCapabilities": [
+              "share.video_feed"
+            ]
+          }
+        },
+        {
+          "id": "play-solitaire",
+          "module": "play-solitaire",
+          "source": "play.solitaire::main",
+          "when": {
+            "allCapabilities": [
+              "activity.solitaire"
+            ]
+          }
+        },
+        {
+          "id": "play-wallet",
+          "module": "play-wallet",
+          "source": "play.wallet::main",
+          "when": {
+            "allCapabilities": [
+              "activity.wallet"
+            ]
+          }
         }
       ]
     },

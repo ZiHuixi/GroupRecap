@@ -269,6 +269,7 @@ def _module_row(module_id: str, spec: Any) -> Dict[str, Any]:
         "scope": spec.get("scope", "group"),
         "review": spec.get("review", "primary"),
         "inputs": inputs,
+        "optionalInputs": list(spec.get("optionalInputs") or ()),
         "accepts": accepts,
         "options": {
             str(key): dict(value)
