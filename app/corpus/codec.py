@@ -34,6 +34,8 @@ DETAIL_FIELDS = tuple(field.name for field in fields(NormalizedMessage)
 def split_message(message):
     scalars = {key: getattr(message, key) for key in SCALARS}
     detail = {key: getattr(message, key) for key in DETAIL_FIELDS}
+    if not message.source_details:
+        del detail['source_details']
     return dumps(asdict(message.sender)), scalars, json.dumps(
         detail, ensure_ascii=False, separators=(',', ':'), sort_keys=True, default=asdict)
 

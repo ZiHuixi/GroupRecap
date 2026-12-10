@@ -1017,7 +1017,7 @@ async function applyCopies(rows:CopyResult[]) {
 <button class="btn btn-sm btn-ghost" :disabled="!touched" @click="resetAll">恢复当前版式</button>
 </div>
 </div>
-        <LibraryPane v-else-if="catalog" :catalog="catalog" :report-id="reportId" :context="previewContext" :template="templateId" :blocks="blocks" :available-items="candidates.availableItems" :dragging="dragging" @dragstart="onLibraryDragstart" @dragend="onLibraryDragend" @pick="onLibraryPick"/>
+        <LibraryPane v-else-if="catalog" :catalog="catalog" :report-id="reportId" :context="previewContext" :template="templateId" :blocks="blocks" :available-items="candidates.availableItems" :skipped-items="candidates.skippedItems" :dragging="dragging" @dragstart="onLibraryDragstart" @dragend="onLibraryDragend" @pick="onLibraryPick"/>
         <div v-if="catalogError || blocksError || addHint" class="workspace-message row" role="status">
           {{ catalogError || blocksError || addHint }}
           <button v-if="catalogError" class="btn btn-sm" @click="loadCatalog(templateId)">重试内容库</button>

@@ -220,11 +220,12 @@ class MessageSequence(Sequence):
         table = 'scoped_messages' if self.scope_column == 'scope_id' else 'dataset_messages'
         source = f' FROM {table} d JOIN message_versions v ON v.mvid=d.mvid '
         where = f' WHERE d.{self.scope_column}=? '
-        query = ("SELECT s.value,o.joined,o.interact,o.source_uid,o.target_uid,o.mentions,o.reply FROM ("
+        query = ("SELECT s.value,o.joined,o.interact,o.source_uid,o.target_uid,o.mentions,o.reply_uin,o.reply_uid FROM ("
                  "SELECT DISTINCT v.sender_id,json_extract(v.detail,'$.joined_members') joined,"
                  "json_type(v.detail,'$.interact') interact,json_extract(v.detail,'$.interact.from_uid') source_uid,"
                  "json_extract(v.detail,'$.interact.to_uid') target_uid,json_extract(v.detail,'$.mentions') mentions,"
-                 "json_extract(v.detail,'$.reply_to.sender_uin') reply" + source + where
+                 "json_extract(v.detail,'$.reply_to.sender_uin') reply_uin,"
+                 "json_extract(v.detail,'$.reply_to.sender_uid') reply_uid" + source + where
                  + ') o JOIN senders s ON s.sender_id=o.sender_id')
         participants = set()
         self._check_selection()
@@ -234,7 +235,7 @@ class MessageSequence(Sequence):
                 for index, row in enumerate(store.db.execute(query, (self.scope_id,))):
                     if index % 256 == 0:
                         self._check_selection()
-                    sender, joined, interact, source_uid, target_uid, mentions, reply = row
+                    sender, joined, interact, source_uid, target_uid, mentions, reply_uin, reply_uid = row
                     participants.update(identity.participant_key(SenderRef(**target))
                                         for target in json.loads(joined or '[]'))
                     if interact == 'object':
@@ -245,8 +246,10 @@ class MessageSequence(Sequence):
                         mention = Mention(**value)
                         if mention.at_type != 1:
                             participants.add(identity.key_of_mention(mention))
-                    if reply:
-                        participants.add(identity.key_of_uin(reply))
+                    if reply_uin:
+                        participants.add(identity.key_of_uin(reply_uin))
+                    elif reply_uid:
+                        participants.add(identity.uid_to_key.get(reply_uid))
             except sqlite3.OperationalError as error:
                 if self._selection_stopped():
                     raise InterruptedError() from error
@@ -466,7 +469,6 @@ class MessageSequence(Sequence):
     def select_default_filter(self, signature, identity):
         """Apply the default scope to frozen versions without decoding each row."""
         from .codec import dumps
-        from dataclasses import asdict
         from ..ingest.filters import detect_bots, FilterStats
         from ..ingest.identity import is_system_sender
         from ..ingest.models import SenderRef
@@ -493,30 +495,41 @@ class MessageSequence(Sequence):
                     system_senders = [(sid,) for sid, ref in refs if is_system_sender(ref)]
                     unknown_senders = [(sid,) for sid, ref in refs
                                        if not (str(ref.uin or '').strip() or str(ref.uid or '').strip())]
-                    if system_senders or unknown_senders:
+                    separate_unknown = identity.separate_unknown_senders
+                    if not separate_unknown:
+                        system_senders.extend(unknown_senders)
+                    if system_senders:
                         db.execute('CREATE TEMP TABLE filter_system_senders(id INTEGER PRIMARY KEY)')
                         db.executemany('INSERT INTO filter_system_senders VALUES(?)',
-                                       [(sid,) for sid in {sid for sid, in system_senders + unknown_senders}])
+                                       set(system_senders))
                     system = "(COALESCE(v.is_system,0) OR v.kind='system'" + (
                         " OR v.sender_id IN (SELECT id FROM filter_system_senders)"
-                        if system_senders or unknown_senders else ""
+                        if system_senders else ""
                     ) + ")"
-                    kept = f'NOT ({system} OR {recalled} OR {bot})'
+                    unknown = '0'
+                    if separate_unknown and unknown_senders:
+                        db.execute('CREATE TEMP TABLE filter_unknown_senders(id INTEGER PRIMARY KEY)')
+                        db.executemany('INSERT INTO filter_unknown_senders VALUES(?)', unknown_senders)
+                        unknown = 'v.sender_id IN (SELECT id FROM filter_unknown_senders)'
+                    kept = f'NOT ({system} OR {unknown} OR {recalled} OR {bot})'
                     if bots:
                         db.execute('CREATE TEMP TABLE filter_bots(id INTEGER PRIMARY KEY)')
                         db.executemany('INSERT INTO filter_bots VALUES(?)',
                             ((sid,) for sid, ref in refs if identity.key_of(ref) in bot_keys))
-                    stats.total_input, stats.dropped_system, stats.dropped_recalled, stats.dropped_bot, stats.text_messages = db.execute(f'''
+                    (stats.total_input, stats.dropped_system, stats.dropped_unknown_sender,
+                     stats.dropped_recalled, stats.dropped_bot, stats.text_messages) = db.execute(f'''
                         SELECT count(*),count(*) FILTER(WHERE {system}),
-                        count(*) FILTER(WHERE NOT {system} AND {recalled}),
-                        count(*) FILTER(WHERE NOT {system} AND NOT {recalled} AND {bot}),
+                        count(*) FILTER(WHERE NOT {system} AND {unknown}),
+                        count(*) FILTER(WHERE NOT {system} AND NOT {unknown} AND {recalled}),
+                        count(*) FILTER(WHERE NOT {system} AND NOT {unknown} AND NOT {recalled} AND {bot}),
                         count(*) FILTER(WHERE {kept} AND b.original_text<>'')
                         {source} CROSS JOIN message_bodies b ON b.body_id=v.body_id {scope_filter}''',
                         (self.scope_id,)).fetchone()
-                    stats.kept = stats.total_input-stats.dropped_system-stats.dropped_recalled-stats.dropped_bot
+                    stats.kept = (stats.total_input-stats.dropped_system-stats.dropped_unknown_sender
+                                  -stats.dropped_recalled-stats.dropped_bot)
                     stats.textless_kept = stats.kept-stats.text_messages
                     cursor = db.execute('INSERT OR IGNORE INTO message_scopes(dataset_id,signature,metadata) VALUES(?,?,?)',
-                        (self.dataset.dataset_id, signature, dumps(asdict(stats))))
+                        (self.dataset.dataset_id, signature, dumps(stats.scope_metadata())))
                     if not cursor.rowcount:
                         scope_id = db.execute('SELECT scope_id FROM message_scopes WHERE signature=?',
                                              (signature,)).fetchone()[0]
@@ -736,7 +749,12 @@ def open_export(root, reference):
         if dataset.as_dict() != reference:
             raise ValueError('数据集引用不匹配')
         row = store.db.execute('SELECT name,diagnostics FROM datasets WHERE dataset_id=?', (dataset.dataset_id,)).fetchone()
+        from .. import providers
+        provider_id = store.meta.get('provider')
+        spec = providers.get(provider_id)
         meta = dict(source='corpus', account=store.meta['account'], dataset=reference,diagnostics=json.loads(row['diagnostics']))
+        if provider_id:
+            meta['provider'] = provider_id
         return CorpusExport(ChatInfo(name=row['name'], group_id=store.meta['group']),
-                            ExportMeta(exporter='GroupRecap / NapCat', raw=meta),
+                            ExportMeta(exporter=spec.exporter_name, raw=meta),
                             {}, MessageSequence(path, dataset), str(path), path.stat().st_size)

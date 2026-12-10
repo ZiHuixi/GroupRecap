@@ -59,6 +59,8 @@ class ReportDataset:
             backfilled=int(identity.name_backfilled or 0),
             no_identity=int(identity.no_identity_messages or 0),
         )
+        if not identity.has_name_history:
+            identity_data['has_name_history'] = False
         return cls(
             freeze(selected),
             freeze(chat_data),

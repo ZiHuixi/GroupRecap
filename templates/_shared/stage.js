@@ -97,6 +97,7 @@
     var value = U.s((data.avatars || {})[key]);
     if (DATA_URL.test(value)) return value;
     if (/^\.\/assets\/[a-f0-9]{24}\.(webp|png|jpg|gif|svg)$/.test(value)) return value;
+    if (/^\/api\/analysis\/[A-Za-z0-9_-]+\/assets\/[a-f0-9]{64}$/.test(value)) return value;
     if (/^https:\/\/q1\.qlogo\.cn\/g\?b=qq&nk=[0-9]{5,12}&s=140$/.test(value)) return value;
     return "";
   }

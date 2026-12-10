@@ -1112,23 +1112,26 @@
   }
 
   function faces(box, p, input, data, kind, source, context) {
+    const facePayload = input.faces || (source === 'face.top::main' ? p : null);
+    const faceTitle = facePayload?.faceLabel || facePayload?.facts?.faceLabel || '自带表情';
+    const faceCollection = facePayload?.collection || facePayload?.facts?.collection || 'qq-faces';
     const panels = [
-      ['QQ 表情', input.faces || (source === 'face.top::main' ? p : null), 'face.top::personal'],
-      ['Unicode Emoji', input.emoji || (source === 'emoji.top::main' ? p : null), 'emoji.top::personal']
+      [faceTitle, facePayload, 'face.top::personal', faceCollection],
+      ['Unicode Emoji', input.emoji || (source === 'emoji.top::main' ? p : null), 'emoji.top::personal', '']
     ].filter(([, payload]) => rows(payload).length);
     const labels = [];
     if (panels.length === 1) {
-      const [title, payload] = panels[0];
+      const [title, payload, , collection] = panels[0];
       const top = rows(payload)[0];
-      add(box, posterCounter(title === 'QQ 表情' ? 'upside' : 'sparkles', title + ' · 使用最多',
+      add(box, posterCounter(collection ? 'upside' : 'sparkles', title + ' · 使用最多',
         label(top).replace(/^\//, ''), display(top, payload.unit)));
-      if (title === 'QQ 表情') note(box, '这段聊天里没有统计到 Unicode Emoji。');
+      if (collection) note(box, '这段聊天里没有统计到 Unicode Emoji。');
     }
     function focusMetric(source, title, control) {
       context?.personalResult?.select([source, '常用 ' + title, '使用次数']);
       labels.forEach(label => label.setAttribute('aria-pressed', String(label === control)));
     }
-    const groups = panels.map(([title, payload, metric]) => {
+    const groups = panels.map(([title, payload, metric, collection]) => {
       const entries = rows(payload);
       const head = el('h3', 'story-subhead');
       const control = context?.personalResult && button(title, () => focusMetric(metric, title, control), 'face-metric');
@@ -1137,12 +1140,12 @@
         labels.push(control);
       }
       add(head, control || title);
-      return {entries, title, head, unit: payload.unit};
+      return {entries, title, head, unit: payload.unit, collection};
     });
-    const makeKey = (r, title, unit) => {
+    const makeKey = (r, title, unit, collection = '') => {
       const key = el('div', 'face-key');
       const value = label(r);
-      const url = title === 'QQ 表情' && window.REPORT_SHARED_ASSETS.image('qq-faces', r.faceId || value);
+      const url = collection && window.REPORT_SHARED_ASSETS.image(collection, r.faceId || value);
       if (url) {
         const image = el('img');
         image.src = url;
@@ -1157,10 +1160,10 @@
     batch(box, Array.from({length: total}, (_, i) => i), 5, null, {
       wall: el('div', 'face-batches'), minSize: 2,
       paintPage: (wall, _visible, {index, size}) => {
-        for (const {entries, title, head, unit} of groups) {
+        for (const {entries, title, head, unit, collection} of groups) {
           const start = Math.min(index, Math.ceil(entries.length / size) - 1) * size;
           const grid = el('div', 'face-keys');
-          entries.slice(start, start + size).forEach(row => add(grid, makeKey(row, title, unit)));
+          entries.slice(start, start + size).forEach(row => add(grid, makeKey(row, title, unit, collection)));
           add(wall, head, grid);
         }
       }

@@ -32,6 +32,7 @@ const props = defineProps<{
   /** 分析项目录（GET /api/blocks）；还没加载完时是 null */
   blocks: BlockCatalog | null
   availableItems: string[]
+  skippedItems?: string[]
   /** 父组件维护的「正在拖的那一项」；非空时对应项压暗 */
   dragging: string
 }>()
@@ -81,13 +82,28 @@ interface ModuleGroup {
   items: ThemeModule[]
 }
 
+const skippedSet = computed(() => new Set(props.skippedItems ?? []))
+
+function moduleSupported(module: ThemeModule): boolean {
+  const skipped = skippedSet.value
+  if (!skipped.size) return true
+  const inputs = module.inputs ?? {}
+  const optional = new Set(module.optionalInputs ?? [])
+  for (const [alias, ref] of Object.entries(inputs)) {
+    if (optional.has(alias)) continue
+    const itemId = ref.split('::')[0]
+    if (itemId && skipped.has(itemId)) return false
+  }
+  return true
+}
+
 /** 三档固定这个顺序（整屏 → 二分 → 三分，由宽到窄），组内按 id 排，空档不出现。 */
 const moduleGroups = computed<ModuleGroup[]>(() => {
   const groups: ModuleGroup[] = []
   for (const tier of TIER_ORDER) {
     //: filter 出来的是新数组，后面 sort 不会动到 props.catalog.modules。
     const items = props.catalog.modules
-      .filter((module) => !module.accepts.length)
+      .filter((module) => !module.accepts.length && moduleSupported(module))
       .filter((module) => module.tier === tier)
       .sort((a, b) => a.id.localeCompare(b.id))
     if (items.length) groups.push({ tier, label: TIER_LABEL[tier], items })
@@ -95,7 +111,7 @@ const moduleGroups = computed<ModuleGroup[]>(() => {
   return groups
 })
 
-const moduleCount = computed(() => props.catalog.modules.filter((module) => !module.accepts.length).length)
+const moduleCount = computed(() => props.catalog.modules.filter((module) => !module.accepts.length && moduleSupported(module)).length)
 
 const slotGroups = computed(() => (['half', 'third'] as const).map((tier) => ({
   tier,

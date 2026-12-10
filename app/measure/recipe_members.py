@@ -7,6 +7,9 @@ from ..declare.analysis import fingerprint
 
 
 def member_recipe(op, m, ctx, out):
+    if op == "rename" and not ctx.identity.has_name_history:
+        out.facts("main", note="此微信快照提供名称观测，缺少成员改名事件。")
+        return write_unavailable(ctx, out)
     if op == "twin":
         minimum = ctx.param("threshold.person.twin_min_messages")
         ctx.declare_floor(minimum)

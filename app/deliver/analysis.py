@@ -29,8 +29,21 @@ def render_analysis(analysis, layout, *, root=None, avatars=None, preview=False,
                     avatar_cache=None, review_expressions=None, deferred_scenes=False):
     data = {key: deepcopy(analysis[key]) for key in
             ("analysisId", "group", "roster", "addressing", "privacy") if key in analysis}
+    provider_id = (analysis.get("provenance") or {}).get("provider")
+    if provider_id:
+        from .. import providers
+        spec = providers.get(provider_id)
+        data["provider"] = spec.id
+        if spec.face_collection:
+            data["faceCollection"] = spec.face_collection
+        if spec.face_label:
+            data["faceLabel"] = spec.face_label
     hide = set(analysis.get("privacy", {}).get("hide", []))
-    data["avatars"] = {} if "avatar" in hide else deepcopy(avatars or {})
+    raw_avatars = {} if "avatar" in hide else deepcopy(avatars or {})
+    group_avatar_uri = raw_avatars.pop("__group__", "")
+    if group_avatar_uri and isinstance(data.get("group"), dict) and not hide.intersection({"group_name", "group_id", "avatar"}):
+        data["group"]["avatarUrl"] = group_avatar_uri
+    data["avatars"] = raw_avatars
     data["media"] = deepcopy(media or {"images": {}, "personal": {}, "summary": {}})
     if analysis.get("addressing") == "uin" and not {"uin", "avatar"}.intersection(analysis.get("privacy", {}).get("hide", [])):
         for row in analysis.get("roster", []):

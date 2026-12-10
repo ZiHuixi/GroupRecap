@@ -89,12 +89,14 @@ def _clean(text: str) -> str:
 def _media_resource(kind: str, data: Dict[str, Any]) -> Resource:
     """读取附件的名称、体积、摘要与时长。"""
 
+    duration = max(0, _as_int(data.get("duration")))
     return Resource(
         kind=kind,
         filename=str(data.get("filename") or ""),
         size=_as_int(data.get("size")),
         md5=str(data.get("md5") or ""),
         subtype=str(data.get("duration") or ""),
+        duration=duration,
     )
 
 

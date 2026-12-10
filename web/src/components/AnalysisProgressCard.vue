@@ -54,6 +54,7 @@ const remaining = computed(() => {
 })
 const source = computed(() => {
   if (props.job.source === 'history') return { name: 'history', query: { task: props.job.task } }
+  if (props.job.source === 'wechat') return { name: 'wechat' }
   if (props.job.parent) return { name: 'editor', params: { id: props.job.parent } }
   return null
 })

@@ -43,8 +43,15 @@ def _own_top(metric: Inventory, key: str):
     return count, '/' + label, dict(label=label, distinct=len(counts), top=top, **_artwork(ids, label))
 
 
+def _face_meta(ctx: InsightContext):
+    provider = getattr(ctx, "provider", None)
+    collection = getattr(provider, "face_collection", "") or "qq-faces"
+    label = getattr(provider, "face_label", "") or "自带表情"
+    return collection, label
+
+
 def _count(metric, ctx: InsightContext, out) -> None:
-    """按自带表情次数：谁发的 QQ 小黄脸最多。"""
+    """按自带表情次数：谁发的平台自带表情最多。"""
     scored: Dict[str, float] = {}
     for key, counts in metric.dataset.personal_kinds.items():
         if counts["face"] > 0:
@@ -54,10 +61,13 @@ def _count(metric, ctx: InsightContext, out) -> None:
     if not positive_count:
         return None
     total = int(sum(scored.values()))
+    collection, label = _face_meta(ctx)
     out.facts(
         "main",
-        note="全群 %d 次 QQ 自带表情，%d 种" % (total, len(_face_counts(metric))),
+        note="全群 %d 次%s，%d 种" % (total, label, len(_face_counts(metric))),
         total=positive_count,
+        collection=collection,
+        faceLabel=label,
     )
 
 
@@ -67,8 +77,11 @@ def _top(metric, ctx: InsightContext, out) -> None:
     for label, count in counts.items():
         out.group("main", label, v=count, x={"label": "/" + label, "users": people.get(label, 0), **_artwork(metric.dataset.face_ids, label)})
     if counts:
+        collection, face_label = _face_meta(ctx)
         out.facts(
             "main",
-            note="共 %d 种自带表情、%d 次" % (len(counts), sum(counts.values())),
+            note="共 %d 种%s、%d 次" % (len(counts), face_label, sum(counts.values())),
             total=len(counts),
+            collection=collection,
+            faceLabel=face_label,
         )

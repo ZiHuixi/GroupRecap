@@ -51,6 +51,8 @@ def test_default_filter_matches_order_and_reason_precedence(tmp_path, scoped):
         assert stats.dropped_bot == 6
         assert actual_stats == stats
         assert list(actual) == expected
+        stored = corpus.db.execute("SELECT metadata FROM message_scopes WHERE signature='default-filter'").fetchone()[0]
+        assert 'dropped_unknown_sender' not in stored
 
 
 @pytest.mark.parametrize('scoped', (False, True))

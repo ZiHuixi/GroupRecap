@@ -88,6 +88,8 @@ class IdentityIndex:
     name_backfilled: int
     #: 缺 uin 且缺 uid 的消息数
     no_identity_messages: int
+    has_name_history: bool = True
+    separate_unknown_senders: bool = False
 
     def get(self, key: str) -> Optional[Sender]:
         return self.senders.get(key)
@@ -144,6 +146,19 @@ class IdentityIndex:
             uin = self.name_to_uin.get(name)
             if uin:
                 return self.uin_to_key.get(uin)
+        return None
+
+    def key_of_reply(self, reply) -> Optional[str]:
+        """引用回复目标发送者 -> 归并主键。先按 uin，再按 uid。"""
+
+        if reply is None:
+            return None
+        key = self.key_of_uin(getattr(reply, "sender_uin", None))
+        if key:
+            return key
+        uid = (getattr(reply, "sender_uid", "") or "").strip()
+        if uid:
+            return self.uid_to_key.get(uid)
         return None
 
     def sort_key(self, key: str) -> str:

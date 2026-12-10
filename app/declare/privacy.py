@@ -31,7 +31,7 @@ class PrivacySchema:
             return "account"
         if field == "imageUrl":
             return "remote_media"
-        if field in ("pid", "topSenderPid", "sourcePid", "targetPid", "partnerPid", "sender_key",
+        if field in ("pid", "topSenderPid", "sourcePid", "targetPid", "partnerPid", "longestPid", "sender_key",
                      "like", "partner", "target", "to", "from", "a", "b", "topSender", "with", "key", "examples", "members"):
             return "person_ref"
         if field == "id" and self.graph_person_keys:

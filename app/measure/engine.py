@@ -144,8 +144,10 @@ class Engine:
             params[item].update(shared)
 
     @timed('pipeline', 'engine.run')
-    def run(self, *, input_fingerprint, roster, previous=None, changes=None, item_ids=None, progress=None, should_stop=None):
+    def run(self, *, input_fingerprint, roster, previous=None, changes=None, item_ids=None,
+            capabilities=None, progress=None, should_stop=None):
         previous, changes = previous or {}, changes or {}
+        caps = frozenset(capabilities) if capabilities is not None else None
         self.graph.should_stop = should_stop
         if self.graph.artifacts:
             self.graph.artifacts.should_stop = should_stop or (lambda:False)
@@ -171,9 +173,11 @@ class Engine:
                 if key not in self.computations:
                     continue
                 item = self.catalog[key]
+                if caps is not None and not set(item.requires) <= caps:
+                    continue
                 try:
                     signatures = self.graph.signatures(item.sources, params[key], input_fingerprint)
-                    signature = self._signature(key, item, params[key], signatures, input_fingerprint, roster)
+                    signature = self._signature(key, item, params[key], signatures, input_fingerprint, roster, caps)
                     old = previous.get('results', {}).get(key, {})
                     if (old.get('status') == 'ok' and old.get('signature') == signature
                             and self._complete(item, previous, key, roster)):
@@ -195,9 +199,12 @@ class Engine:
             item = self.catalog[key]
             revisions = {name: output.schemaRevision for name, output in item.outputs.items()}
             result = {"computeRevision": item.computeRevision, "outputRevisions": revisions}
+            if caps is not None and not set(item.requires) <= caps:
+                results[key] = dict(result, status="skipped", reasonCode="unsupported_capability")
+                continue
             try:
                 signatures = self.graph.signatures(item.sources, params[key], input_fingerprint)
-                signature = self._signature(key, item, params[key], signatures, input_fingerprint, roster)
+                signature = self._signature(key, item, params[key], signatures, input_fingerprint, roster, caps)
                 result["signature"] = signature
                 old = previous.get("results", {}).get(key, {})
                 if reusable.get(key) == signature or (old.get("status") == "ok" and old.get("signature") == signature and self._complete(item, previous, key, roster)):
@@ -253,14 +260,18 @@ class Engine:
             return writer.commit()
 
     @staticmethod
-    def _signature(key, item, params, signatures, input_fingerprint, roster):
+    def _signature(key, item, params, signatures, input_fingerprint, roster, capabilities=None):
         recipe = RECIPES.get(key)
-        return fingerprint({'item': key, 'revision': item.computeRevision,
+        payload = {'item': key, 'revision': item.computeRevision,
             'recipe': asdict(recipe) if recipe else None,
             'metric': asdict(METRICS[recipe.metric]) if recipe else None,
             'outputs': {name: output.schemaRevision for name, output in item.outputs.items()},
             'input': input_fingerprint, 'params': params,
-            'sources': {name: signatures[name] for name in item.sources}, 'roster': roster})
+            'sources': {name: signatures[name] for name in item.sources}, 'roster': roster}
+        if capabilities is not None and (item.requires or item.optional):
+            relevant = set(item.requires) | set(item.optional)
+            payload['capabilities'] = sorted(capabilities & relevant)
+        return fingerprint(payload)
 
     @staticmethod
     def _complete(item, previous, key, roster):

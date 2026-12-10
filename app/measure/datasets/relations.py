@@ -116,7 +116,7 @@ class RelationDataset:
                     reply_references[pid] += 1
                 if pid:
                     sent[pid] += 1
-                target = identity.key_of_uin(reply.sender_uin) if reply.sender_uin else ""
+                target = identity.key_of_reply(reply) or ""
                 ref = ids.get(reply.message_id) if reply.message_id else None
                 if not target and ref is not None:
                     target = keys[ref]
@@ -129,7 +129,7 @@ class RelationDataset:
                             reply_chain[pid] += 1
                             chain_targets[pid][target] += 1
                         last = pid, target
-                if pid and reply.sender_uin and identity.key_of_uin(reply.sender_uin) == pid:
+                if pid and target == pid:
                     self_reply[pid] += 1
                 if ref is not None:
                     source = keys[ref]

@@ -95,11 +95,17 @@ def test_表情包_id_用稳定哈希而不是内置_hash():
 
 
 def test_数据包覆盖全部当前配方():
-    """当前每个分析配方都有 payload，否则主题开发看不出画法对不对。"""
+    """当前每个分析配方都有结果记录（受当前数据源能力支持的全部 ok，不支持的显式 skipped）。"""
 
     if not REPORT.exists():
         pytest.skip("数据包不在")
     data = json.loads(REPORT.read_text(encoding="utf-8"))
+    from app import providers
     from app.declare.registry import ITEMS_BY_ID
+    caps = providers.get((data.get("provenance") or {}).get("provider")).static_capabilities
     assert len(data["results"]) == len(ITEMS_BY_ID)
-    assert all(row["status"] == "ok" for row in data["results"].values())
+    for item_id, row in data["results"].items():
+        if set(ITEMS_BY_ID[item_id].requires) <= caps:
+            assert row["status"] == "ok", item_id
+        else:
+            assert row["status"] == "skipped" and row.get("reasonCode") == "unsupported_capability", item_id

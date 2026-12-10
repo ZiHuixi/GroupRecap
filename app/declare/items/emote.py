@@ -3,8 +3,8 @@
 from ..item import ItemDecl, OutputDecl
 
 ITEMS = (
-    ItemDecl(id='emote.overview', name='表情四类账本', desc='QQ 自带表情 / 商城表情 / 表情包 / Unicode 表情符号，四类各多少条、多少人、多少种', domain='emote', grade='一档', cost='<1ms', layer='stats', sources=('emote_facts',), params=(), outputs={'main': OutputDecl(subject='group', prim='stat', schema='emote.overview/main', schemaRevision=3, format={'unit': '次', 'details': (('people', {'unit': ' 人用过'}), ('share', {'style': 'percent'}))}, rule={'rank': 'none', 'filter': 'all'})}, computeRevision=2),
-    ItemDecl(id='emote.count', name='按表情总数', desc='把四类加起来，谁发得最多', domain='emote', grade='一档', cost='<1ms', layer='stats', sources=('emote_facts',), params=(), computeRevision=3, outputs={'main': OutputDecl(subject='person', prim='rank', schema='emote.count/main', schemaRevision=3, format={'unit': '次'}, rule={'rank': 'desc', 'filter': 'nonzero'})}),
+    ItemDecl(id='emote.overview', name='表情分类账本', desc='按当前信息源支持的表情类别统计各多少条、多少人、多少种', domain='emote', grade='一档', cost='<1ms', layer='stats', sources=('emote_facts',), params=(), optional=('emote.builtin_face', 'emote.market_face', 'emote.sticker'), outputs={'main': OutputDecl(subject='group', prim='stat', schema='emote.overview/main', schemaRevision=3, format={'unit': '次', 'details': (('people', {'unit': ' 人用过'}), ('share', {'style': 'percent'}))}, rule={'rank': 'none', 'filter': 'all'})}, computeRevision=2),
+    ItemDecl(id='emote.count', name='按表情总数', desc='把所有表情类别加起来，谁发得最多', domain='emote', grade='一档', cost='<1ms', layer='stats', sources=('emote_facts',), params=(), optional=('emote.builtin_face', 'emote.market_face', 'emote.sticker'), computeRevision=3, outputs={'main': OutputDecl(subject='person', prim='rank', schema='emote.count/main', schemaRevision=3, format={'unit': '次'}, rule={'rank': 'desc', 'filter': 'nonzero'})}),
     ItemDecl(
         id="emote.byHour",
         computeRevision=2,

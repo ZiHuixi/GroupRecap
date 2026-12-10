@@ -145,12 +145,14 @@ def normalize_manifest(raw):
         if not isinstance(shared, list):
             raise LayoutError('模块 sharedAssets 必须为数组')
         for rule in shared:
-            fields = {'collection', 'source', 'input', 'field', 'idField', 'limit',
+            fields = {'collection', 'collectionFrom', 'source', 'input', 'field', 'idField', 'limit',
                       'limitOption', 'minimumOption', 'enabledOption', 'personalChoices'}
             if (not isinstance(rule, dict) or set(rule) - fields
                     or not isinstance(rule.get('collection'), str)
                     or not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,31}', rule['collection'])):
                 raise LayoutError('模块 sharedAssets 需要有效的共享集合')
+            if 'collectionFrom' in rule and (not isinstance(rule['collectionFrom'], str) or not rule['collectionFrom'].strip()):
+                raise LayoutError('模块 sharedAssets.collectionFrom 必须是非空路径')
             if 'source' in rule:
                 source_ref(rule['source'])
             if 'input' in rule and rule['input'] not in module.get('inputs', {}):

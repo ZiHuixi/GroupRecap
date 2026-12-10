@@ -1,0 +1,96 @@
+"""分享内容：纯声明，无计算导入。"""
+
+from ..item import ItemDecl, OutputDecl
+
+ITEMS = (
+    ItemDecl(
+        id="share.miniApp",
+        name="常分享的小程序",
+        desc="群里分享最多的小程序以及谁最爱发小程序",
+        domain="share",
+        grade="二档",
+        cost="<10ms",
+        layer="stats",
+        sources=("messages", "share_facts"),
+        params=(),
+        requires=("share.mini_app",),
+        outputs={
+            "main": OutputDecl(
+                subject="group",
+                prim="rank",
+                schema="share.miniApp/main",
+                schemaRevision=1,
+                format={"unit": "次", "details": (("people", {"unit": " 人分享过"}),)},
+                rule={"rank": "desc", "filter": "nonzero"},
+            ),
+            "personal": OutputDecl(
+                subject="person",
+                prim="person",
+                schema="share.miniApp/personal",
+                schemaRevision=1,
+                format={"unit": "次"},
+                rule={"rank": "desc", "filter": "all"},
+            ),
+        },
+    ),
+    ItemDecl(
+        id="share.videoFeed",
+        name="视频动态与直播",
+        desc="群里转发最多的视频号/频道作者及搬运排行",
+        domain="share",
+        grade="二档",
+        cost="<10ms",
+        layer="stats",
+        sources=("messages", "share_facts"),
+        params=(),
+        requires=("share.video_feed",),
+        outputs={
+            "main": OutputDecl(
+                subject="group",
+                prim="rank",
+                schema="share.videoFeed/main",
+                schemaRevision=1,
+                format={"unit": "次", "details": (("people", {"unit": " 人转发过"}),)},
+                rule={"rank": "desc", "filter": "nonzero"},
+            ),
+            "personal": OutputDecl(
+                subject="person",
+                prim="person",
+                schema="share.videoFeed/personal",
+                schemaRevision=1,
+                format={"unit": "次"},
+                rule={"rank": "desc", "filter": "all"},
+            ),
+        },
+    ),
+    ItemDecl(
+        id="share.article",
+        name="文章与公众号来源",
+        desc="群里分享最多的文章/公众号来源及分享者排行",
+        domain="share",
+        grade="二档",
+        cost="<10ms",
+        layer="stats",
+        sources=("messages", "share_facts"),
+        params=(),
+        requires=("share.article",),
+        outputs={
+            "main": OutputDecl(
+                subject="group",
+                prim="rank",
+                schema="share.article/main",
+                schemaRevision=1,
+                format={"unit": "次", "details": (("people", {"unit": " 人分享过"}),)},
+                rule={"rank": "desc", "filter": "nonzero"},
+            ),
+            "personal": OutputDecl(
+                subject="person",
+                prim="person",
+                schema="share.article/personal",
+                schemaRevision=1,
+                format={"unit": "次"},
+                rule={"rank": "desc", "filter": "all"},
+            ),
+        },
+    ),
+)

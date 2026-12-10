@@ -106,12 +106,26 @@ def manifest(request: Request, analysis_id: str, body: dict = Body(...)):
         request, analysis_id, body, export_privacy(request, analysis_id), export_limits(request.app.state.db),
     )
     budget = MediaBudget.from_site(baseline)
-    result = store.selection(request.app.state.paths, snapshot, group, personal, budget=budget)
+    export = _optional_source_export(request, snapshot)
+    from .. import providers
+    spec = providers.for_export(export) if export is not None else providers.get(snapshot.get("provenance", {}).get("provider"))
+    result = store.selection(request.app.state.paths, snapshot, group, personal, budget=budget, export=export)
     result["capacity"] = dict(bytes=budget.bytes, files=budget.files, fileBytes=budget.file_bytes,
                               baseline=baseline)
+    result["provider"] = spec.id
+    result["providerName"] = spec.display_name
+    result["connectionRequired"] = spec.media.connection_state(request.app.state, export).required if export is not None else (spec.id == providers.DEFAULT_PROVIDER)
     active = active_job(request, analysis_id)
     result["activeJob"] = active.analysis_id if active else None
     return result
+
+
+def _optional_source_export(request, snapshot):
+    """Best-effort source lookup; a missing store must not block the manifest."""
+    try:
+        return _source_export(request, snapshot)
+    except HTTPException:
+        return None
 
 
 def _source_export(request, snapshot):
@@ -128,23 +142,9 @@ def _source_export(request, snapshot):
 @router.get("/analysis/{analysis_id}/media/connection")
 def media_connection(request: Request, analysis_id: str):
     _require_local_origin(request)
+    from .. import providers
     export = _source_export(request, _load(request, analysis_id))
-    status = request.app.state.napcat.status()
-    if not status['connected']:
-        if status['running']:
-            return dict(state='starting', message=status['message'])
-        if not status['prepared']:
-            return dict(state='unprepared', message='请先准备 NapCat 运行环境')
-        return dict(state='stopped', message='NapCat 未连接')
-    account = status.get('account') or {}
-    uin = str(account.get('uin') or '')
-    if uin in {'', '0'} or account.get('online') is False:
-        return dict(state='login', message='请在 QQ 窗口登录或完成账号验证')
-    if uin != str(export.meta.raw['account']):
-        return dict(state='wrongAccount', message='请切换到此报告的原 QQ 账号')
-    if status.get('busy'):
-        return dict(state='busy', message='QQ 正在处理其他查询')
-    return dict(state='ready', message='NapCat 已连接，原 QQ 账号在线')
+    return providers.for_export(export).media.connection_state(request.app.state, export).as_dict()
 
 
 def active_job(request, analysis_id):
@@ -181,7 +181,8 @@ def fetch(request: Request, analysis_id: str, body: dict = Body(...)):
     privacy, limits = export_privacy(request, analysis_id), export_limits(request.app.state.db)
     snapshot, group, personal, baseline = layouts(request, analysis_id, body, privacy, limits)
     budget = MediaBudget.from_site(baseline)
-    selected = store.selection(request.app.state.paths, snapshot, group, personal, budget=budget)
+    export = _optional_source_export(request, snapshot)
+    selected = store.selection(request.app.state.paths, snapshot, group, personal, budget=budget, export=export)
     if body.get("keys") != selected["selected"]:
         raise HTTPException(409, "素材需求已变化，请刷新清单后重新获取")
     if not selected["selected"] and not selected["resources"]:
@@ -203,7 +204,7 @@ def fetch(request: Request, analysis_id: str, body: dict = Body(...)):
             raise HTTPException(409, "导出隐私设置已变化，请刷新清单")
         if export_limits(request.app.state.db) != limits:
             raise HTTPException(409, "导出容量设置已变化，请刷新清单")
-        current = store.selection(request.app.state.paths, snapshot, group, personal, budget=budget)
+        current = store.selection(request.app.state.paths, snapshot, group, personal, budget=budget, export=export)
         if current["selected"] != selected["selected"] or current["options"] != selected["options"]:
             raise HTTPException(409, "素材需求已变化，请刷新清单")
         saved = store.state(request.app.state.paths, analysis_id)
