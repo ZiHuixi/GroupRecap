@@ -215,7 +215,7 @@ def _counted_word_search(source, pattern, word, expected, resolver, values, prog
             if target not in word_key(text):
                 continue
             if not prep._merge_pattern:
-                text = strip_urls(raw)
+                text = prep.clean_text(raw)
             base_tokens = segmenter.cut(text)
             tokens = segmenter.filter_stopwords(base_tokens)
             protected = prep.protected_split_token_spans([text], [tokens])
@@ -784,7 +784,7 @@ def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress
         else:
             highlights = [{'start': match.start(), 'end': match.end()} for match in _hits(redacted, pattern)]
         excerpt = redacted
-        analysis_text = prep.lexical_text(excerpt) if domain == 'word' else strip_urls(excerpt)
+        analysis_text = prep.lexical_text(excerpt) if domain == 'word' else prep.clean_text(excerpt)
         instant = datetime.fromtimestamp(message.timestamp_ms / 1000, timezone(timedelta(hours=8)))
         result['examples'].append({'id': 'message-' + str(index), 'name': member_name(message),
             'time': instant.strftime('%Y-%m-%d' if 'precise_time' in hide else '%Y-%m-%d %H:%M:%S'),

@@ -118,6 +118,7 @@ NAPCAT_PROVIDER = ProviderSpec(
         cap.IDENTITY_JOIN_EVENTS,
         cap.EMOTE_BUILTIN_FACE,
         cap.EMOTE_MARKET_FACE,
+        cap.MEDIA_BATCH_LOCAL_FETCH,
         cap.EMOTE_STICKER,
         cap.MESSAGE_INTERACT,
         cap.MESSAGE_RECALL,

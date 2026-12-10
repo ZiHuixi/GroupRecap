@@ -14,6 +14,8 @@
   --accent-contrast: #fff;
   --accent-hover: #3546cf;
   --accent-soft: #eef0ff;
+  --chat-color: var(--accent);
+  --wechat-color: #16734b;
   --ring: #4255ed24;
   --danger: #a33025;
   --danger-bg: #fff2f0;

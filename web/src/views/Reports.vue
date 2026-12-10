@@ -5,7 +5,9 @@ import { deleteAnalysis, fetchActiveAnalyses, fetchAnalyses, fetchReportCompatib
 import { qqGroupAvatar } from '../api/napcat'
 import type { ActiveAnalysis } from '../api/analysis'
 import AnalysisProgressCard from '../components/AnalysisProgressCard.vue'
+import ChatSource from '../components/ChatSource.vue'
 import DeleteListAction from '../components/DeleteListAction.vue'
+import GroupAvatar from '../components/GroupAvatar.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { bytes, dateRange } from '../lib/format'
 import { forgetAnalysis, pendingAnalyses } from '../lib/report-workflow'
@@ -21,23 +23,52 @@ const checking = ref('')
 const recovering = ref('')
 const compatibility = ref<Record<string, ReportCompatibility>>({})
 const query = ref('')
+const sourceFilter = ref<'all' | string>('all')
 const jobs = ref<ActiveAnalysis[]>(pendingAnalyses())
 let taskPoll: number | undefined
 let closed = false
 let checkingJobs = false
 const selectedId = computed(() => typeof route.query.analysis === 'string' ? route.query.analysis : '')
-const filtered = computed(() => {
-  const needle = query.value.trim().toLowerCase()
-  return reports.value.filter(row => [row.group.name, row.group.id, row.analysisId].some(value => String(value ?? '').toLowerCase().includes(needle)))
+
+function rowProvider(row: AnalysisSummary): string {
+  if (row.provider) return row.provider
+  return row.group.id?.endsWith('@chatroom') || row.addressing === 'uid' ? 'wechat' : 'napcat'
+}
+
+function rowProviderLabel(row: AnalysisSummary): string {
+  if (row.providerName) return row.providerName
+  return rowProvider(row) === 'wechat' ? '微信' : 'QQ'
+}
+
+const sourceOptions = computed(() => {
+  const counts = new Map<string, { id: string; label: string; count: number }>()
+  for (const row of reports.value) {
+    const id = rowProvider(row)
+    const entry = counts.get(id)
+    if (entry) entry.count += 1
+    else counts.set(id, { id, label: rowProviderLabel(row), count: 1 })
+  }
+  return [...counts.values()]
 })
 
-const failedAvatars = ref(new Set<string>())
+const filtered = computed(() => {
+  const needle = query.value.trim().toLowerCase()
+  return reports.value.filter(row => {
+    if (sourceFilter.value !== 'all' && rowProvider(row) !== sourceFilter.value) return false
+    if (!needle) return true
+    return [row.group.name, row.group.id, row.analysisId, rowProviderLabel(row)]
+      .some(value => String(value ?? '').toLowerCase().includes(needle))
+  })
+})
 
 function groupAvatar(row: AnalysisSummary) {
   const id = row.group.id
   const hide = row.privacy?.hide ?? (row.privacy?.mode === 'public' ? ['avatar', 'group_id'] : [])
-  return /^[0-9]{5,12}$/.test(id) && !hide.includes('avatar') && !hide.includes('group_id') && !failedAvatars.value.has(id)
-    ? qqGroupAvatar(id) : undefined
+  if (hide.includes('avatar')) return undefined
+  if (rowProvider(row) !== 'napcat') {
+    return row.exists ? `/api/analysis/${encodeURIComponent(row.analysisId)}/group-avatar` : undefined
+  }
+  return /^[0-9]{5,12}$/.test(id) && !hide.includes('group_id') ? qqGroupAvatar(id) : undefined
 }
 
 function reportPeriod(row: AnalysisSummary) {
@@ -148,13 +179,20 @@ onBeforeUnmount(() => {
 
     <section class="report-library" aria-label="本机报告" :aria-busy="loading">
       <div class="reports-controls">
-        <span class="report-count num" aria-live="polite">
-          <template v-if="!loading && !error"><strong>{{ filtered.length }}</strong><template v-if="query.trim()"> / {{ reports.length }}</template> 份报告</template>
-        </span>
+        <div class="source-bar">
+          <span class="report-count num" aria-live="polite">
+            <template v-if="!loading && !error"><strong>{{ filtered.length }}</strong><template v-if="query.trim() || sourceFilter !== 'all'"> / {{ reports.length }}</template> 份报告</template>
+          </span>
+          <div v-if="sourceOptions.length > 1" class="source-tabs" role="group" aria-label="按来源筛选报告">
+            <button type="button" class="source-tab" :aria-pressed="sourceFilter === 'all'" @click="sourceFilter = 'all'">全部 <span class="num">{{ reports.length }}</span></button>
+            <button v-for="opt in sourceOptions" :key="opt.id" type="button" class="source-tab" :data-provider="opt.id"
+              :aria-pressed="sourceFilter === opt.id" @click="sourceFilter = opt.id">{{ opt.label }} <span class="num">{{ opt.count }}</span></button>
+          </div>
+        </div>
         <div class="library-tools">
           <div class="report-search">
             <WorkspaceIcon name="search" :size="17" />
-            <input v-model="query" class="input" type="search" placeholder="搜索群名、群号或报告编号" aria-label="搜索报告" />
+            <input v-model="query" class="input" type="search" placeholder="搜索群名、群号、来源或报告编号" aria-label="搜索报告" />
           </div>
           <button class="btn" :disabled="loading || !!deleting" @click="load">刷新</button>
         </div>
@@ -164,23 +202,23 @@ onBeforeUnmount(() => {
       <p v-if="deleteNotice" class="desk-note" role="status">{{ deleteNotice }}</p>
       <p v-if="loading" class="library-state muted" role="status">正在读取报告…</p>
       <div v-else-if="!error && !filtered.length" class="library-state" role="status">
-        <span class="empty-symbol"><WorkspaceIcon :name="query.trim() ? 'search' : 'reports'" :size="25" /></span>
-        <h2>{{ query.trim() ? '没有匹配的报告' : '还没有报告' }}</h2>
-        <button v-if="query.trim()" class="btn" @click="query = ''">清除搜索</button>
+        <span class="empty-symbol"><WorkspaceIcon :name="query.trim() || sourceFilter !== 'all' ? 'search' : 'reports'" :size="25" /></span>
+        <h2>{{ query.trim() || sourceFilter !== 'all' ? '没有匹配的报告' : '还没有报告' }}</h2>
+        <button v-if="query.trim() || sourceFilter !== 'all'" class="btn" @click="query = ''; sourceFilter = 'all'">显示全部报告</button>
       </div>
       <table v-else-if="filtered.length" class="desk-table report-table" aria-label="本机报告">
         <thead><tr><th scope="col">报告</th><th scope="col">统计时段</th><th scope="col">已分析消息</th><th scope="col">创建时间</th><th scope="col">操作</th></tr></thead>
         <tbody>
-          <tr v-for="row in filtered" :key="row.analysisId">
+          <tr v-for="row in filtered" :key="row.analysisId" :data-provider="rowProvider(row)">
             <td><div class="report-identity">
-              <span class="report-avatar" aria-hidden="true">
-                {{ row.group.name?.trim().match(/^./u)?.[0] || '群' }}
-                <img v-if="groupAvatar(row)" :src="groupAvatar(row)" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" @error="failedAvatars.add(row.group.id)" />
-              </span>
+              <GroupAvatar :name="row.group.name || ''" :src="groupAvatar(row)" :provider="rowProvider(row)" />
               <div class="report-name">
-                <strong>{{ row.group.name || '群聊报告' }}</strong>
+                <div class="report-title-line">
+                  <strong>{{ row.group.name || '群聊报告' }}</strong>
+                  <ChatSource :provider="rowProvider(row)" :label="rowProviderLabel(row)" />
+                </div>
                 <small class="muted num">
-                  <span v-if="row.group.id">群 {{ row.group.id }}</span>
+                  <span v-if="row.group.id && rowProvider(row) === 'napcat'">群 {{ row.group.id }}</span>
                   <span :title="row.analysisId">编号 {{ row.analysisId.slice(-6) }}</span>
                   <span v-if="row.versions?.appVersion">创建于 v{{ row.versions.appVersion }}</span>
                   <span v-if="row.versions?.plan">模板 v{{ row.versions.plan.templateVersion }}</span>
@@ -215,8 +253,13 @@ onBeforeUnmount(() => {
 .reports-heading { align-items: center; border: 0; padding-bottom: 0; }
 .analysis-jobs { display: grid; gap: 12px; }
 .report-library { display: grid; min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
-.reports-controls, .library-tools { display: flex; align-items: center; gap: 10px; }
+.reports-controls, .library-tools, .source-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .reports-controls { justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+.source-tabs { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.source-tab { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel-2); color: var(--muted); font-size: var(--text-sm); font-weight: 550; }
+.source-tab:hover { border-color: var(--accent); color: var(--fg); }
+.source-tab[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.source-tab[data-provider='wechat'][aria-pressed='true'] { border-color: var(--wechat-color); background: color-mix(in srgb, var(--wechat-color) 11%, var(--panel)); color: var(--wechat-color); }
 .report-count { font-size: var(--text-sm); color: var(--muted); }
 .report-count strong { font-size: var(--text-label); color: var(--fg); margin-right: 2px; }
 .report-search { position: relative; width: 270px; }
@@ -228,11 +271,13 @@ onBeforeUnmount(() => {
 }
 .empty-symbol { display: grid; place-items: center; width: 48px; height: 48px; background: var(--accent-soft); color: var(--accent); border-radius: var(--radius); }
 .report-table td { padding-block: 13px; }
+.report-table tbody tr { --row-tint: var(--accent); }
+.report-table tbody tr[data-provider='wechat'] { --row-tint: var(--wechat-color); }
+.report-table tbody td:first-child { border-inline-start: 4px solid var(--row-tint); }
 .report-table tbody tr:last-child td { border-bottom: 0; }
 .report-library > .desk-alert { margin: 12px 16px; }
-.report-identity { display: flex; align-items: center; gap: 11px; }
-.report-avatar { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; overflow: hidden; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-weight: 650; }
-.report-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.report-identity { display: flex; align-items: center; gap: 12px; }
+.report-title-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .report-name { min-width: 0; overflow-wrap: anywhere; }
 .report-name small { display: flex; flex-wrap: wrap; gap: 2px 9px; margin-top: 3px; }
 .report-table td:nth-child(2), .report-table td:nth-child(4) { white-space: nowrap; }

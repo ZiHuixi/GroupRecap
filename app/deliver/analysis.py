@@ -39,7 +39,11 @@ def render_analysis(analysis, layout, *, root=None, avatars=None, preview=False,
         if spec.face_label:
             data["faceLabel"] = spec.face_label
     hide = set(analysis.get("privacy", {}).get("hide", []))
-    data["avatars"] = {} if "avatar" in hide else deepcopy(avatars or {})
+    raw_avatars = {} if "avatar" in hide else deepcopy(avatars or {})
+    group_avatar_uri = raw_avatars.pop("__group__", "")
+    if group_avatar_uri and isinstance(data.get("group"), dict) and not hide.intersection({"group_name", "group_id", "avatar"}):
+        data["group"]["avatarUrl"] = group_avatar_uri
+    data["avatars"] = raw_avatars
     data["media"] = deepcopy(media or {"images": {}, "personal": {}, "summary": {}})
     if analysis.get("addressing") == "uin" and not {"uin", "avatar"}.intersection(analysis.get("privacy", {}).get("hide", [])):
         for row in analysis.get("roster", []):

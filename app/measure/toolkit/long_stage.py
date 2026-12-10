@@ -171,12 +171,14 @@ def stage_documents(_label, pairs):
     return docs, LongTokens(docs)
 
 @timed('long', 'stage1.native')
-def stage_frozen_messages(messages, *, key_of, cut, options):
+def stage_frozen_messages(messages, *, key_of, cut, options, clean_input=None):
     """Normalize each eligible frozen body, then attach its message positions."""
     from ...corpus.projections import PURE_TEXT_SQL, TIMESTAMP_SQL
     from ...ingest.models import SenderRef
     from .memes import MemeStage1, STAGE1_MIN_LEN, clean_text, normalize_text
     from .text_clean import strip_urls
+
+    clean_fn = clean_input or strip_urls
 
     if options.min_len < STAGE1_MIN_LEN:
         raise ValueError(f'MemeStage1 requires min_len >= {STAGE1_MIN_LEN}')
@@ -210,7 +212,7 @@ def stage_frozen_messages(messages, *, key_of, cut, options):
         for index, (raw, original, weight) in enumerate(bodies):
             if index % 256 == 0 and store.should_stop():
                 raise InterruptedError()
-            normalized = normalize_text(clean_text(strip_urls(original)))
+            normalized = normalize_text(clean_text(clean_fn(original)))
             size = len(normalized)
             if not options.min_len <= size <= options.doc_cap:
                 continue

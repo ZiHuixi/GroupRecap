@@ -132,6 +132,12 @@ def validate_analysis(analysis: dict, *, catalog=None) -> None:
                 raise ValueError("Invalid remote avatar address")
         if "avatarRef" in row and (not isinstance(row["avatarRef"], str) or not re.fullmatch(r"[a-f0-9]{64}", row["avatarRef"])):
             raise ValueError("Invalid avatar resource identity")
+    group = analysis.get("group")
+    if isinstance(group, dict) and "avatarRef" in group:
+        if not isinstance(group["avatarRef"], str) or not re.fullmatch(r"[a-f0-9]{64}", group["avatarRef"]):
+            raise ValueError("Invalid group avatar resource identity")
+        if "avatar" in analysis.get("privacy", {}).get("hide", []):
+            raise ValueError("Hidden avatars must not contain resource references")
     if "avatar" in analysis.get("privacy", {}).get("hide", []) and any("avatarRef" in row or "avatarUrl" in row for row in roster):
         raise ValueError("Hidden avatars must not contain resource references")
     for field in ("measures", "results", "params"):

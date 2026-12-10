@@ -42431,7 +42431,19 @@
         },
         {
           "id": "stickers",
-          "module": "recap-stickers"
+          "module": "recap-stickers",
+          "optionOverrides": [
+            {
+              "when": {
+                "notCapabilities": [
+                  "media.batch_local_fetch"
+                ]
+              },
+              "options": {
+                "visibleCount": 8
+              }
+            }
+          ]
         },
         {
           "id": "cloud",

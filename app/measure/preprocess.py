@@ -31,7 +31,7 @@ from .toolkit.meme_storage import phrase_working_set
 from .artifacts import CURRENT_BUILD
 from .toolkit.repeat import RepeatOptions, detect_repeats
 from .toolkit.segment import SegmentOptions, Segmenter, load_stopwords
-from .toolkit.text_clean import strip_urls
+from .toolkit.text_clean import build_text_cleaner, is_chain
 from .toolkit.shortmeme import (
     ShortMemeOptions,
     NumericOptions,
@@ -82,7 +82,18 @@ class Mining:
 class Preprocessing:
     @timed('pipeline', 'preprocessing.init')
     def __init__(self, export, identity, *, resources=None, input_settings=None, prepared=None):
+        from .. import providers
+
         self.export, self.identity = export, identity
+        self.provider = providers.for_export(export)
+        self._inline_syntax = bool(self.provider.identity.inline_text_syntax)
+        member_names = []
+        if self._inline_syntax and identity is not None:
+            for sender in getattr(identity, "senders", {}).values():
+                if getattr(sender, "display_name", ""):
+                    member_names.append(sender.display_name)
+                member_names.extend(getattr(sender, "aliases", ()))
+        self._text_cleaner = build_text_cleaner(inline_syntax=self._inline_syntax, member_names=member_names)
         self.input_settings = normalize_input_settings(input_settings)
         from ..corpus.snapshot import MessageSequence
         from .artifacts import ArtifactStore
@@ -173,22 +184,27 @@ class Preprocessing:
                 (fact_rows(messages, ('index', *fields)) if fields else messages) if predicate(m)))
         return [m for m in messages if predicate(m)]
 
+    def clean_text(self, text):
+        return self._text_cleaner(text)
+
     def lexical_text(self, text):
         """Report-specific corrections affect linguistic inputs, never source records."""
-        cleaned = strip_urls(text)
+        cleaned = self.clean_text(text)
         if self._merge_pattern:
             cleaned = self._merge_pattern.sub(lambda match: self._lexical_merges[word_key(match.group())], cleaned)
         return cleaned
 
     def lexical_source_offsets(self, raw):
         """Map lexical characters to the source, including manually merged spellings."""
-        from .toolkit.text_clean import URL_RE
-
-        cleaned = strip_urls(raw)
+        cleaned = self.clean_text(raw)
         offsets = [(index, index + 1) for index in range(len(raw))]
-        if raw != cleaned:
-            for match in reversed(list(URL_RE.finditer(raw))):
-                offsets[match.start():match.end()] = [(match.start(), match.end())]
+        spans = self._text_cleaner.spans(raw)
+        if spans:
+            if len(spans) == 1 and spans[0] == (0, len(raw)) and cleaned == "":
+                offsets = []
+            else:
+                for start, end in reversed(spans):
+                    offsets[start:end] = [(start, end)]
         if self._merge_pattern:
             for match in reversed(list(self._merge_pattern.finditer(cleaned))):
                 target = self._lexical_merges[word_key(match.group())]
@@ -197,13 +213,13 @@ class Preprocessing:
         return offsets
 
     def culture_messages(self, parents, values):
-        # Meme attribution shares URL cleaning, never word-specific corrections.
+        # Meme attribution shares lexical cleaning, never word-specific corrections.
         from ..corpus.projections import fact_rows
         messages = parents['messages'].kept
         source = fact_rows(messages, ('sender', 'timestamp_ms', 'char_count', 'text', 'image_count'))
         return self.rows('culture-message-rows', (
             (self.identity.key_of(message.sender), message.timestamp_ms, message.char_count,
-             strip_urls(message.text), message.image_count)
+             self.clean_text(message.text), message.image_count)
             for message in source), plain=True)
 
     def word_messages(self, dataset):
@@ -419,11 +435,11 @@ class Preprocessing:
         from ..corpus.snapshot import MessageSequence
         if CURRENT_BUILD.get() and isinstance(messages, MessageSequence):
             from .datasets.lexical_rows import project_text
-            rows = project_text(messages, self.identity.key_of)
+            rows = project_text(messages, self.identity.key_of, clean=self.clean_text)
         else:
             source = fact_rows(messages, ('text', 'sender', 'has_link', 'timestamp_ms'))
             rows = self.rows('clean-text-rows', (
-                (strip_urls(m.text), self.identity.key_of(m.sender), bool(m.has_link), m.timestamp_ms, index)
+                (self.clean_text(m.text), self.identity.key_of(m.sender), bool(m.has_link), m.timestamp_ms, index)
                 for index, m in enumerate(source) if m.text), plain=True)
         return CleanCorpus(ColumnSequence(rows, 0), ColumnSequence(rows, 1),
                            ColumnSequence(rows, 2), messages, ColumnSequence(rows, 3), ColumnSequence(rows, 4))
@@ -594,6 +610,7 @@ class Preprocessing:
             key_of=self.identity.key_of,
             name_of=self.identity.name_of,
             retain_all=True,
+            excluded=is_chain if self._inline_syntax else None,
         )
 
     def repeat_facts(self, parents, values):
@@ -610,7 +627,7 @@ class Preprocessing:
         from .toolkit.meme_storage import PHRASE_WORKSPACE
         if PHRASE_WORKSPACE.get() is not None and isinstance(messages, MessageSequence):
             stage = stage_frozen_messages(messages, key_of=self.identity.key_of,
-                                          cut=segmenter.cut, options=options)
+                                          cut=segmenter.cut, options=options, clean_input=self.clean_text)
         else:
             fields = ('sender', 'text', 'timestamp_ms')
             if options.pure_text_only:
@@ -620,7 +637,7 @@ class Preprocessing:
             stage = build_stage1(
                 fact_rows(messages, fields), key_of=self.identity.key_of, cut=segmenter.cut,
                 options=options, pair_factory=stage_documents if PHRASE_WORKSPACE.get() is not None else None,
-                strip_input_urls=True, narrow=True,
+                clean_input=self.clean_text, narrow=True,
             )
         return self.filter_candidates(mine_memes_cached(
             stage,

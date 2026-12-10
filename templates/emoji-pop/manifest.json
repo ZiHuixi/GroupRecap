@@ -1933,7 +1933,19 @@
     {
       "id": "stickers",
       "module": "stickers",
-      "source": "pack.top::main"
+      "source": "pack.top::main",
+      "optionOverrides": [
+        {
+          "when": {
+            "notCapabilities": [
+              "media.batch_local_fetch"
+            ]
+          },
+          "options": {
+            "visibleCount": 9
+          }
+        }
+      ]
     },
     {
       "id": "hours",

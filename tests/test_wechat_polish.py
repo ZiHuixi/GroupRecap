@@ -1,0 +1,247 @@
+"""Targeted tests for WeChat text cleaning, group/member avatars, adaptive sticker defaults, and media maxTotal."""
+from __future__ import annotations
+
+from hashlib import md5
+import io
+import json
+import sqlite3
+
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from app.compose.expand import expand
+from app.corpus.identity import identity_index
+from app.corpus.snapshot import open_export
+from app.declare.analysis import fingerprint, validate_analysis
+from app.deliver.analysis import render_analysis
+from app.deliver.html import installed_manifest, template_dir
+from app.ingest.analysis_privacy import PrivacyPolicy, apply_analysis_privacy
+from app.declare.privacy import schemas_for_analysis
+from app.server import create_app
+from app.measure.analysis import AnalysisSession
+from app.measure.toolkit.text_clean import build_text_cleaner
+from app.media.plan import demand
+from app.wechat.archive import acquire, archive_group_avatar, preview
+from app.wechat.native import _avatar_urls, _head_images
+from app.wechat.source import load
+
+
+def _png_bytes(color=(30, 140, 80)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (32, 32), color).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_text_cleaner_strips_wechat_faces_mentions_chains_but_keeps_emails():
+    cleaner = build_text_cleaner(inline_syntax=True, member_names=["王 小 明", "张三"])
+
+    raw1 = "@王 小 明\u2005哈哈 [捂脸][旺柴] 联系 alice@example.com 吧"
+    cleaned1 = cleaner(raw1)
+    assert "王 小 明" not in cleaned1
+    assert "捂脸" not in cleaned1
+    assert "旺柴" not in cleaned1
+    assert "哈哈" in cleaned1
+    assert "alice@example.com" in cleaned1
+
+    raw2 = "@张三 你好 [动画表情] @所有人 @改名后的群友 周末聚餐"
+    cleaned2 = cleaner(raw2)
+    assert "张三" not in cleaned2
+    assert "动画表情" not in cleaned2
+    assert "所有人" not in cleaned2
+    assert "改名后的群友" not in cleaned2
+    assert "周末聚餐" in cleaned2
+
+    assert cleaner("#接龙\n1. 张三\n2. 李四") == ""
+    assert "重要通知" in cleaner("[重要通知] 今天下午开会")
+
+    # Plain (QQ) mode keeps ordinary text and only strips URLs
+    qq_cleaner = build_text_cleaner(inline_syntax=False)
+    assert "[捂脸]" in qq_cleaner("[捂脸] 看看 https://example.com/a")
+    assert "https://example.com/a" not in qq_cleaner("[捂脸] 看看 https://example.com/a")
+
+
+def test_wechat_analysis_excludes_faces_and_mentions_from_words_and_adapts_sticker_defaults(tmp_path):
+    group_id = "polish@chatroom"
+    table = "Msg_" + md5(group_id.encode()).hexdigest()
+    shard = tmp_path / "message_0.db"
+    db = sqlite3.connect(shard)
+    db.execute("CREATE TABLE Name2Id(user_name TEXT PRIMARY KEY, is_session INTEGER)")
+    db.executemany("INSERT INTO Name2Id(rowid, user_name, is_session) VALUES(?,?,0)", [(1, "wx_a"), (2, "wx_b")])
+    db.execute(
+        f'CREATE TABLE "{table}"(local_id INTEGER, server_id INTEGER, local_type INTEGER, sort_seq INTEGER, '
+        "real_sender_id INTEGER, create_time INTEGER, message_content TEXT, compress_content BLOB, source TEXT)"
+    )
+    t0 = 1767225600
+    rows = []
+    for i in range(1, 7):
+        rows.append((
+            i, 100 + i, 1, i, 1, t0 + i * 60,
+            "wx_a:\n@特别昵称乙\u2005[捂脸][旺柴] 今晚一起吃火锅呀",
+            None,
+            "<msgsource><atuserlist>wx_b</atuserlist></msgsource>",
+        ))
+    for i in range(7, 19):
+        md5_hex = f"{i:032x}"
+        rows.append((
+            i, 100 + i, 47, i, 2, t0 + i * 60,
+            f'wx_b:\n<msg><emoji md5="{md5_hex}" len="12000" cdnurl="https://vweixinf.tc.qq.com/110/20401/stodownload?m={md5_hex}"/></msg>',
+            None,
+            None,
+        ))
+    db.executemany(f'INSERT INTO "{table}" VALUES(?,?,?,?,?,?,?,?,?)', rows)
+    db.commit()
+    db.close()
+
+    avatar_dir = tmp_path / "avatars"
+    avatar_dir.mkdir()
+    (avatar_dir / "group.png").write_bytes(_png_bytes((20, 120, 70)))
+    (avatar_dir / "member_a.png").write_bytes(_png_bytes((60, 80, 200)))
+
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "format": "grouprecap-wechat-sqlite-v1",
+                "archiveKey": "polish-wx",
+                "wechatVersion": "4.2.0.53",
+                "observedAt": "2026-12-10T12:00:00+08:00",
+                "groups": [
+                    {
+                        "id": group_id,
+                        "name": "测试微信群",
+                        "members": {
+                            "wx_a": {"groupNickname": {"value": "特别昵称甲", "source": "群成员资料"}},
+                            "wx_b": {"groupNickname": {"value": "特别昵称乙", "source": "群成员资料"}},
+                        },
+                        "groupAvatar": {"source": "微信头像缓存", "path": "avatars/group.png"},
+                        "avatars": {
+                            "wx_a": {"source": "微信头像缓存", "path": "avatars/member_a.png"},
+                        },
+                    }
+                ],
+                "shards": [{"id": "message-0", "path": "message_0.db"}],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    snap = load(manifest_path)
+    grp = snap.group(group_id)
+    cov = preview(snap, grp, t0 - 60, t0 + 3600)
+    data_root = tmp_path / "data"
+    corpora_root = data_root / "napcat"
+    archived = acquire(corpora_root, snap, grp, t0 - 60, t0 + 3600, cov)
+    export = open_export(corpora_root, archived["dataset"])
+    session = AnalysisSession(export, identity_index(export), fingerprint(archived["dataset"]))
+    analysis = session.run("polish-wx-analysis")
+
+    # 1. Word cloud must NOT contain face names or mentioned usernames
+    words = set(analysis["measures"]["word.cloud"]["main"]["rows"])
+    assert "捂脸" not in words
+    assert "旺柴" not in words
+    assert "特别昵称乙" not in words
+    assert any("火锅" in w for w in words)
+
+    # 2. Sticker default visibleCount adapts to minimum full-screen batch on WeChat
+    std_layout = expand(installed_manifest(template_dir("standard")), analysis, scope="group")
+    std_stickers = next(s for s in std_layout["scenes"] if s["id"].endswith("stickers"))
+    assert std_stickers["modules"][0]["options"]["visibleCount"] == 8
+
+    pop_layout = expand(installed_manifest(template_dir("emoji-pop")), analysis, scope="group")
+    pop_stickers = next(s for s in pop_layout["scenes"] if s["id"] == "stickers")
+    assert pop_stickers["modules"][0]["options"]["visibleCount"] == 9
+
+    # 3. Group avatar is archived and readable from corpus
+    group_webp = archive_group_avatar(export.messages.path, archived["dataset"]["datasetId"])
+    assert group_webp and group_webp[:4] == b"RIFF" and group_webp[8:12] == b"WEBP"
+
+    # 4. Group avatar API + privacy stripping + HTML icon embedding
+    app = create_app(str(data_root))
+    with TestClient(app) as client:
+        res = client.get(
+            f"/api/wechat/archives/{archived['dataset']['corpusId']}/{archived['dataset']['datasetId']}/group-avatar"
+        )
+        assert res.status_code == 200
+        assert res.headers["content-type"].startswith("image/webp")
+
+    # 5. HTML render embeds group avatar when provided and hides it when avatar is hidden
+    html_with_icon = render_analysis(analysis, std_layout, avatars={"__group__": "data:image/webp;base64,UklGRg=="})
+    assert 'rel="icon" href="data:image/webp;base64,UklGRg=="' in html_with_icon
+
+    analysis_with_ref = json.loads(json.dumps(analysis))
+    analysis_with_ref["group"]["avatarRef"] = "a" * 64
+    validate_analysis(analysis_with_ref)
+    redacted = apply_analysis_privacy(
+        analysis_with_ref,
+        PrivacyPolicy.from_mode("public"),
+        schemas_for_analysis(analysis_with_ref),
+    )
+    assert "avatarRef" not in redacted["group"]
+    validate_analysis(redacted)
+
+
+def test_head_images_and_contact_avatar_url_extraction(tmp_path):
+    account = tmp_path / "wxid_demo"
+    head_dir = account / "db_storage" / "head_image"
+    head_dir.mkdir(parents=True)
+    head_db = head_dir / "head_image.db"
+    db = sqlite3.connect(head_db)
+    db.execute("CREATE TABLE head_image(username TEXT PRIMARY KEY, image_buffer BLOB)")
+    db.execute("INSERT INTO head_image VALUES(?, ?)", ("demo@chatroom", _png_bytes((10, 20, 30))))
+    db.execute("INSERT INTO head_image VALUES(?, ?)", ("wx_a", _png_bytes((40, 50, 60))))
+    db.commit()
+    db.close()
+
+    out = tmp_path / "live"
+    found = _head_images(account, out, {}, {"demo@chatroom", "wx_a"}, stopped=lambda: False, progress=lambda _: None)
+    assert set(found) == {"demo@chatroom", "wx_a"}
+
+    contact_db = tmp_path / "contact.db"
+    cdb = sqlite3.connect(contact_db)
+    cdb.execute("CREATE TABLE contact(username TEXT, small_head_url TEXT, big_head_url TEXT)")
+    cdb.execute("INSERT INTO contact VALUES(?, ?, ?)", ("wx_b", "http://wx.qlogo.cn/mmhead/ver_1/abc/132", ""))
+    cdb.execute("INSERT INTO contact VALUES(?, ?, ?)", ("wx_bad", "https://evil.example.com/a.jpg", ""))
+    cdb.commit()
+    cdb.close()
+
+    urls = _avatar_urls(contact_db, {"wx_b", "wx_bad"})
+    assert urls == {"wx_b": "https://wx.qlogo.cn/mmhead/ver_1/abc/132"}
+
+
+def test_media_plan_custom_max_total_caps_selected_images():
+    analysis = {
+        "roster": [{"pid": "p1", "messages": 100}, {"pid": "p2", "messages": 80}],
+        "measures": {
+            "pack.top": {
+                "personal": {
+                    "rows": {
+                        "p1": {"x": {"top": [{"md5": f"{i:032x}"} for i in range(1, 8)]}},
+                        "p2": {"x": {"top": [{"md5": f"{i:032x}"} for i in range(20, 28)]}},
+                    }
+                }
+            }
+        },
+    }
+    group_layout = {
+        "scenes": [{
+            "modules": [{
+                "source": "pack.top::main",
+                "payload": {"rows": [{"md5": f"{i:032x}", "value": 10} for i in range(1, 10)]},
+                "options": {"visibleCount": 8},
+                "reportImages": [{"limitOption": "visibleCount", "primary": True}],
+            }]
+        }]
+    }
+    personal_layout = {
+        "personalImageLimit": 10,
+        "scenes": [{"modules": [{"source": "pack.top::personal"}]}],
+    }
+
+    capped = demand(
+        analysis, group_layout, personal_layout,
+        options={"groupImages": True, "personalTop": 3, "memberScope": "all", "memberValue": 1, "edge": 256, "maxTotal": 5},
+    )
+    assert len(capped["selected"]) == 5
+    # Group images are prioritized first
+    assert capped["selected"] == [f"{i:032x}" for i in range(1, 6)]

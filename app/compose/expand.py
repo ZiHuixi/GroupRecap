@@ -92,6 +92,19 @@ def _matches_when(when, caps):
     return True
 
 
+def _apply_option_overrides(base_node, caps):
+    rules = base_node.get("optionOverrides")
+    if not rules:
+        return base_node
+    merged = dict(base_node.get("options", {}))
+    changed = False
+    for rule in rules:
+        if isinstance(rule, dict) and _matches_when(rule.get("when"), caps) and isinstance(rule.get("options"), dict):
+            merged.update(deepcopy(rule["options"]))
+            changed = True
+    return {**base_node, "options": merged} if changed else base_node
+
+
 def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", member=None, view_cache=None):
     if scope not in ("group", "person"):
         raise LayoutError("报告 scope 必须是 group 或 person")
@@ -122,7 +135,7 @@ def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", mem
 
     scenes = []
     for entry in entries:
-        base_node = entry["node"]
+        base_node = _apply_option_overrides(entry["node"], analysis_caps)
         node = patch(dict(base_node), entry["id"])
         if node.get("hidden") or not _matches_when(node.get("when"), analysis_caps):
             continue
@@ -147,7 +160,7 @@ def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", mem
                     scene["modules"].append({"module": "", "tier": scene["tier"], "source": "", "payload": None})
                     if not isinstance(child, dict) or not child.get("module"):
                         continue
-                    base_child = child
+                    base_child = _apply_option_overrides(child, analysis_caps)
                     child = patch(dict(base_child), entry["id"] + "." + str(index))
                     if not child.get("hidden") and _matches_when(child.get("when"), analysis_caps):
                         try:

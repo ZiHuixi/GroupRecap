@@ -36,9 +36,10 @@ ACTIVITY_SOLITAIRE = "activity.solitaire"
 ACTIVITY_WALLET = "activity.wallet"
 ACTIVITY_CALL = "activity.call"
 
-# Media metadata
+# Media metadata & acquisition traits
 MEDIA_VOICE_DURATION = "media.voice_duration"
 MEDIA_VIDEO_DURATION = "media.video_duration"
+MEDIA_BATCH_LOCAL_FETCH = "media.batch_local_fetch"
 
 # Avatar transport characteristics
 AVATAR_LOCAL_BLOB = "avatar.local_blob"
@@ -65,6 +66,7 @@ KNOWN_CAPABILITIES: frozenset[str] = frozenset({
     ACTIVITY_CALL,
     MEDIA_VOICE_DURATION,
     MEDIA_VIDEO_DURATION,
+    MEDIA_BATCH_LOCAL_FETCH,
     AVATAR_LOCAL_BLOB,
     AVATAR_REMOTE_ACCOUNT_URL,
 })

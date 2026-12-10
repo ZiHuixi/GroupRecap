@@ -5,6 +5,7 @@ from collections import Counter
 from dataclasses import dataclass
 from hashlib import sha256
 import json
+from pathlib import Path
 
 import zstandard
 
@@ -120,16 +121,23 @@ def _verify_attachments(group, matches, *, store=None, stopped):
     return dict(counts)
 
 
+GROUP_AVATAR_UID = '__group__'
+
+
 def _verify_avatars(group, observed_at, *, store=None, stopped):
     counts = Counter()
     target = store.path.parent / 'wechat-media' if store else None
-    for member, source, path, stamp in group.avatars:
+    entries = list(group.avatars)
+    if group.group_avatar is not None:
+        g_source, g_path, g_stamp = group.group_avatar
+        entries.append((GROUP_AVATAR_UID, g_source, g_path, g_stamp))
+    for member, source, path, stamp in entries:
         if stopped():
             raise InterruptedError
         status, digest, _ = verify(path, stamp, 'avatar', 'original', destination=target, stopped=stopped)
         counts[status] += 1
         if store:
-            uid = stable_member(group.id, member)
+            uid = GROUP_AVATAR_UID if member == GROUP_AVATAR_UID else stable_member(group.id, member)
             with store.db:
                 added = store.db.execute('INSERT OR IGNORE INTO wechat_avatars VALUES(?,?,?,?,?)',
                                          (uid, observed_at, source, digest, status)).rowcount
@@ -345,22 +353,57 @@ def acquire(root, snapshot, group, start, end, expected, *, stopped=lambda: Fals
         lease.release()
 
 
-def report_avatars(export, wanted):
-    """Yield only avatars bound to this frozen dataset and its visible members."""
+def _encode_archived_avatar(corpus_path, digest):
     from ..deliver.assets import AVATAR_MAX_BYTES, _encode_image
     from ..media.local import read_image
+
+    try:
+        data = read_image(corpus_path.parent / 'wechat-media' / (digest + '.bin'))
+        if sha256(data).hexdigest() == digest and (encoded := _encode_image(data)):
+            if len(encoded[0]) <= AVATAR_MAX_BYTES:
+                return encoded[0]
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def report_avatars(export, wanted):
+    """Yield only member avatars bound to this frozen dataset and its visible members."""
     reference = export.meta.raw['dataset']
     path = export.messages.path
     with Corpus(path, readonly=True) as store:
         for uid, digest in store.db.execute('SELECT uid,digest FROM wechat_dataset_avatars WHERE dataset_id=?',
                                            (reference['datasetId'],)):
+            if uid == GROUP_AVATAR_UID:
+                continue
             pid = 'uid:' + uid
             if pid not in wanted:
                 continue
-            try:
-                data = read_image(path.parent / 'wechat-media' / (digest + '.bin'))
-                if sha256(data).hexdigest() == digest and (encoded := _encode_image(data)):
-                    if len(encoded[0]) <= AVATAR_MAX_BYTES:
-                        yield pid, encoded[0]
-            except (OSError, ValueError):
-                continue
+            if encoded := _encode_archived_avatar(path, digest):
+                yield pid, encoded
+
+
+def report_group_avatar(export):
+    """Return encoded WebP group avatar bound to this frozen dataset, if available."""
+    reference = export.meta.raw['dataset']
+    return archive_group_avatar(export.messages.path, reference['datasetId'])
+
+
+def archive_group_avatar(corpus_path, dataset_id=None):
+    """Return encoded WebP group avatar for a corpus/dataset, if archived."""
+    path = Path(corpus_path)
+    with Corpus(path, readonly=True) as store:
+        row = None
+        if dataset_id:
+            row = store.db.execute(
+                'SELECT digest FROM wechat_dataset_avatars WHERE dataset_id=? AND uid=?',
+                (dataset_id, GROUP_AVATAR_UID),
+            ).fetchone()
+        if row is None:
+            row = store.db.execute(
+                "SELECT digest FROM wechat_avatars WHERE uid=? AND status='original' ORDER BY observed DESC LIMIT 1",
+                (GROUP_AVATAR_UID,),
+            ).fetchone()
+        if row is None:
+            return None
+        return _encode_archived_avatar(path, row[0])
