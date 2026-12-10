@@ -21,7 +21,10 @@ from .projection import describe, integer, server_key
 from .source import MAX_TIME, SnapshotError, records, stable_member
 
 PROVIDER = 'wechat'
-PROJECTION_REVISION = 1
+#: Bumped when a projection change alters stored facts. Revision 2 reads a
+#: sticker's `len` as its size; corpora archived before that keep size 0 until
+#: the next acquire re-projects them.
+PROJECTION_REVISION = 2
 BATCH_ROWS = 256
 BATCH_BYTES = 4 * 1024 * 1024
 DDL = '''
