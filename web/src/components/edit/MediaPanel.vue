@@ -11,7 +11,7 @@ type MemberScope = 'all' | 'top' | 'minMessages'
 type Options = {personalTop:number; edge:number; memberScope:MemberScope; memberValue:number}
 type Choice = {personalTop:number; distinct:number; selectedCount:number; estimatedBytes:number;
   unknown:number; coveredMembers:number; fits:boolean}
-type Preset = Choice & {tier:number; memberScope:MemberScope; memberValue:number}
+type Preset = Choice & {tier:number; memberScope:MemberScope; memberValue:number; risk?:string}
 type MediaConnection = {state:'unprepared'|'stopped'|'starting'|'login'|'wrongAccount'|'busy'|'ready'|'localSnapshot'; message:string}
 type MediaProgress = {total:number; processed:number; ready:number; failed:number;
   phaseTotal:number; phaseCompleted:number; phaseRemainingSeconds:number|null}
@@ -214,6 +214,7 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
                   <span v-else-if="preset.personalTop">每人最多 {{ preset.personalTop }} 张</span>
                   <strong>{{ preset.selectedCount }} 张 · <span class="scheme-amount">{{ preset.unknown ? '约 ' : '' }}{{ mb(preset.estimatedBytes) }}</span></strong>
                   <span v-if="preset.personalTop">覆盖 {{ preset.coveredMembers }}<template v-if="preset.coveredMembers < manifest.personalMembers"> / {{ manifest.personalMembers }}</template> 人</span>
+                  <span v-if="preset.risk" class="scheme-risk">{{ preset.risk }}</span>
                 </span>
               </label>
               <label class="scheme-card">
@@ -332,6 +333,7 @@ header h1 { font-size: var(--text-section); }
 .scheme-title { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .scheme-title input { margin: 0; }
 .scheme-recommended { border-radius: 4px; padding: 1px 5px; background: var(--panel); color: var(--accent); font-weight: 650; }
+.scheme-risk { margin-top: 2px; padding: 6px 8px; border: 1px solid var(--danger); border-radius: var(--radius-sm); background: var(--danger-bg); color: var(--danger); font-size: var(--text-sm); line-height: 1.5; }
 .scheme-details { display: grid; gap: 4px; color: var(--muted); font-size: var(--text-sm); }
 .scheme-details strong { color: var(--fg); font-size: var(--text-base, 15px); font-variant-numeric: tabular-nums; }
 .scheme-amount { display: inline-block; }
