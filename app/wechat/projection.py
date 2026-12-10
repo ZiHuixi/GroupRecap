@@ -137,6 +137,8 @@ def sticker_locators(record):
     treat it as unavailable rather than as a missing record.
     """
     columns = record['columns']
+    sender = record.get('sender') or ''
+    prefix = sender + ':\n'
     for key in ('message_content', 'compress_content'):
         try:
             text = _text(columns.get(key))
@@ -144,6 +146,10 @@ def sticker_locators(record):
             continue
         if not text:
             continue
+        # A group message carries the sender in front of its payload. describe()
+        # strips it the same way, and an XML parser cannot step over it.
+        if sender and text.startswith(prefix):
+            text = text[len(prefix):]
         try:
             root = _xml(text)
         except (ValueError, ElementTree.ParseError):
