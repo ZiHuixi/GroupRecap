@@ -1814,7 +1814,7 @@
     const search = el('input', 'person-picker-search');
     search.type = 'search';
     search.dataset.memberPicker = 'search';
-    search.placeholder = data.addressing === 'uin' && !(data.privacy?.hide || []).includes('uin') ? '搜索群友昵称或 QQ 号' : '搜索群友昵称';
+    search.placeholder = data.addressing === 'uin' && (!data.provider || data.provider === 'napcat') && !(data.privacy?.hide || []).includes('uin') ? '搜索群友昵称或 QQ 号' : '搜索群友昵称';
     search.setAttribute('aria-label', '搜索群友');
     const results = el('div', 'person-picker-list');
     const status = el('p', 'person-picker-status');
@@ -1865,7 +1865,7 @@
     function draw() {
       clear(results);
       const query = search.value.trim().toLowerCase();
-      const matchNumber = data.addressing === 'uin' && !(data.privacy?.hide || []).includes('uin');
+      const matchNumber = data.addressing === 'uin' && (!data.provider || data.provider === 'napcat') && !(data.privacy?.hide || []).includes('uin');
       const numberOf = person => String(person.address || person.pid || '');
       const numericQuery = matchNumber && /^\d+$/.test(query);
       matches = data.roster.filter(person => String(person.name || '').toLowerCase().includes(query)

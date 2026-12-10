@@ -86,7 +86,7 @@ WECHAT_PROVIDER = ProviderSpec(
     identity=IdentityPolicy(
         has_name_history=False,
         separate_unknown_senders=True,
-        identity_cache_tag="identity-wechat-v2",
+        identity_cache_tag="identity-wechat-v3",
         filter_cache_tag="filtered-wechat-v2",
         inline_text_syntax=True,
     ),

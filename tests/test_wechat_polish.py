@@ -136,6 +136,8 @@ def test_wechat_analysis_excludes_faces_and_mentions_from_words_and_adapts_stick
     session = AnalysisSession(export, identity_index(export), fingerprint(archived["dataset"]))
     analysis = session.run("polish-wx-analysis")
 
+    assert analysis["addressing"] == "uid"
+
     # 1. Word cloud must NOT contain face names or mentioned usernames
     words = set(analysis["measures"]["word.cloud"]["main"]["rows"])
     assert "捂脸" not in words
@@ -207,6 +209,63 @@ def test_head_images_and_contact_avatar_url_extraction(tmp_path):
 
     urls = _avatar_urls(contact_db, {"wx_b", "wx_bad"})
     assert urls == {"wx_b": "https://wx.qlogo.cn/mmhead/ver_1/abc/132"}
+
+
+def test_group_cards_are_isolated_per_room_and_skip_protobuf_varints(tmp_path):
+    from app.wechat.native import _groups
+
+    def _pb_str(field_no: int, text: str) -> bytes:
+        raw = text.encode("utf-8")
+        return bytes([(field_no << 3) | 2, len(raw)]) + raw
+
+    def _pb_varint(field_no: int, value: int) -> bytes:
+        return bytes([(field_no << 3) | 0, value])
+
+    def _pb_msg(field_no: int, payload: bytes) -> bytes:
+        return bytes([(field_no << 3) | 2, len(payload)]) + payload
+
+    # Room A: wx_a has NO group card (empty field 2), wx_b has state varint BEFORE field 2!
+    room_a_blob = (
+        _pb_msg(1, _pb_str(1, "wx_a") + _pb_varint(3, 1))
+        + _pb_msg(1, _pb_str(1, "wx_b") + _pb_varint(3, 2) + _pb_str(2, "乙的A群昵称"))
+    )
+    # Room B: wx_a has a group card ONLY in Room B (must NOT leak into Room A!)
+    room_b_blob = _pb_msg(1, _pb_str(1, "wx_a") + _pb_str(2, "甲的B群昵称"))
+
+    session_db = tmp_path / "session.db"
+    sdb = sqlite3.connect(session_db)
+    sdb.execute("CREATE TABLE SessionTable(username TEXT, sort_timestamp INTEGER)")
+    sdb.executemany("INSERT INTO SessionTable VALUES(?, ?)", [("roomA@chatroom", 200), ("roomB@chatroom", 100)])
+    sdb.commit()
+    sdb.close()
+
+    contact_db = tmp_path / "contact.db"
+    cdb = sqlite3.connect(contact_db)
+    cdb.execute("CREATE TABLE chat_room(id INTEGER PRIMARY KEY, username TEXT, ext_buffer BLOB)")
+    cdb.execute("CREATE TABLE contact(id INTEGER PRIMARY KEY, username TEXT, nick_name TEXT, remark TEXT)")
+    cdb.execute("CREATE TABLE chatroom_member(room_id INTEGER, member_id INTEGER)")
+    cdb.executemany("INSERT INTO chat_room VALUES(?, ?, ?)", [(1, "roomA@chatroom", room_a_blob), (2, "roomB@chatroom", room_b_blob)])
+    cdb.executemany(
+        "INSERT INTO contact VALUES(?, ?, ?, ?)",
+        [
+            (10, "wx_a", "甲微信名", "私人备注甲"),
+            (11, "wx_b", "乙微信名", "私人备注乙"),
+            (12, "roomA@chatroom", "A群", ""),
+            (13, "roomB@chatroom", "B群", ""),
+        ],
+    )
+    cdb.executemany("INSERT INTO chatroom_member VALUES(?, ?)", [(1, 10), (1, 11), (2, 10)])
+    cdb.commit()
+    cdb.close()
+
+    groups = _groups(session_db, contact_db)
+    by_id = {g["id"]: g for g in groups}
+    # In Room A: wx_a must ONLY have wechatNickname (no Room B leak, no remark); wx_b gets its Room A groupNickname!
+    assert "groupNickname" not in by_id["roomA@chatroom"]["members"]["wx_a"]
+    assert by_id["roomA@chatroom"]["members"]["wx_a"]["wechatNickname"]["value"] == "甲微信名"
+    assert by_id["roomA@chatroom"]["members"]["wx_b"]["groupNickname"]["value"] == "乙的A群昵称"
+    # In Room B: wx_a has its Room B groupNickname
+    assert by_id["roomB@chatroom"]["members"]["wx_a"]["groupNickname"]["value"] == "甲的B群昵称"
 
 
 def test_media_plan_custom_max_total_caps_selected_images():

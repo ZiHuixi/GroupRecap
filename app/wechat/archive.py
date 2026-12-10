@@ -27,7 +27,7 @@ PROVIDER = 'wechat'
 #: locations, transfers and red packets as unknown types or cards; revision 4
 #: extracts links, card URLs, built-in faces, pats, recalls, joins, quote
 #: targets and structured share/activity evidence into `source_details`.
-PROJECTION_REVISION = 4
+PROJECTION_REVISION = 5
 BATCH_ROWS = 256
 BATCH_BYTES = 4 * 1024 * 1024
 DDL = '''
@@ -193,13 +193,38 @@ def _initialize(store):
 
 
 def _observe_names(store, snapshot, group):
+    by_uid = {}
+    for member, field, value, evidence in group.profiles:
+        uid = stable_member(group.id, member)
+        by_uid.setdefault(uid, {})[field] = (value, evidence)
     with store.db:
         store.db.execute('BEGIN IMMEDIATE')
-        for member, field, value, evidence in group.profiles:
-            uid = stable_member(group.id, member)
-            changed = store.db.execute('INSERT OR IGNORE INTO wechat_names VALUES(?,?,?,?,?)',
-                                       (uid, field, snapshot.observed_at, evidence, value)).rowcount
-            if changed and field != 'contactRemark':
+        for uid, fields in by_uid.items():
+            changed = False
+            for field in ('groupNickname', 'wechatNickname'):
+                if field in fields:
+                    value, evidence = fields[field]
+                    prev = store.db.execute(
+                        'SELECT value FROM wechat_names WHERE uid=? AND field=? ORDER BY observed DESC,evidence DESC,value DESC LIMIT 1',
+                        (uid, field),
+                    ).fetchone()
+                    if prev is None or prev[0] != value:
+                        changed = True
+                    # Replace stale observations (e.g. previous cross-group card pollution) with this clean observation.
+                    store.db.execute('DELETE FROM wechat_names WHERE uid=? AND field=? AND observed<?',
+                                     (uid, field, snapshot.observed_at))
+                    store.db.execute('INSERT OR IGNORE INTO wechat_names VALUES(?,?,?,?,?)',
+                                     (uid, field, snapshot.observed_at, evidence, value))
+                else:
+                    # Member no longer has a groupNickname in this room: clear stale value so fallback to wechatNickname works.
+                    removed = store.db.execute('DELETE FROM wechat_names WHERE uid=? AND field=?', (uid, field)).rowcount
+                    if removed:
+                        changed = True
+            if 'contactRemark' in fields:
+                value, evidence = fields['contactRemark']
+                store.db.execute('INSERT OR IGNORE INTO wechat_names VALUES(?,?,?,?,?)',
+                                 (uid, 'contactRemark', snapshot.observed_at, evidence, value))
+            if changed:
                 store.db.execute(f'''INSERT OR IGNORE INTO projection_pending SELECT mid FROM messages
                     WHERE {alias_field('senderUid')}=?''', (uid,))
 
