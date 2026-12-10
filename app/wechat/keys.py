@@ -27,6 +27,7 @@ CHUNK_SIZE = 2 * 1024 * 1024
 MAX_REGION = 500 * 1024 * 1024
 
 PROCESS_QUERY_INFORMATION = 0x0400
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 PROCESS_VM_READ = 0x0010
 MEM_COMMIT = 0x1000
 READABLE_PROTECT = {0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80}
@@ -148,7 +149,7 @@ def client_processes():
 
 
 def _working_set(pid):
-    handle = _kernel32.OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, False, pid)
+    handle = _kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
     if not handle:
         return 0
     try:
