@@ -8,23 +8,24 @@ import type { Plan } from '../../types'
 const props = defineProps<{reportId:string; template:string; plan:Plan}>()
 const emit = defineEmits<{(e:'close'):void; (e:'updated'):void}>()
 type MemberScope = 'all' | 'top' | 'minMessages'
-type Options = {personalTop:number; edge:number; memberScope:MemberScope; memberValue:number}
+type Options = {personalTop:number; edge:number; memberScope:MemberScope; memberValue:number; groupImages:boolean}
 type Choice = {personalTop:number; distinct:number; selectedCount:number; estimatedBytes:number;
   unknown:number; coveredMembers:number; fits:boolean}
-type Preset = Choice & {tier:number; memberScope:MemberScope; memberValue:number; risk?:string}
+type Preset = Choice & {tier:number; memberScope:MemberScope; memberValue:number; groupImages:boolean;
+  risk?:string; riskLevel?:'light'|'strong'}
 type MediaConnection = {state:'unprepared'|'stopped'|'starting'|'login'|'wrongAccount'|'busy'|'ready'|'localSnapshot'; message:string}
 type MediaProgress = {total:number; processed:number; ready:number; failed:number;
   phaseTotal:number; phaseCompleted:number; phaseRemainingSeconds:number|null}
 type MediaJob = {message:string; done:boolean; error?:string; cancelling?:boolean; elapsedSeconds?:number; mediaProgress?:MediaProgress}
-type Manifest = {activeJob:string|null; options:Options; recommendedOptions:Omit<Options,'edge'>; personalImageLimit:number; requestedDistinct:number; selected:string[];
+type Manifest = {activeJob:string|null; provider:'wechat'|'napcat'; options:Options; recommendedOptions:Omit<Options,'edge'>; personalImageLimit:number; requestedDistinct:number; selected:string[];
   groupDistinct:number; personalMembers:number; omitted:number; ready:number; bytes:number; capacityExcluded:number;
   capacity:{bytes:number; files:number; fileBytes:number; baseline:{deployedBytes:number; zipBytes:number; fileCount:number}};
   choices:Choice[]; presets:Preset[];
   resources:{key:string;status:string;bytes?:number;animated?:boolean;evidence?:string;reason?:string;failed?:boolean}[]}
-const manifest = ref<Manifest|null>(null), options = ref<Options>({personalTop:0, edge:256, memberScope:'all', memberValue:1})
+const manifest = ref<Manifest|null>(null), options = ref<Options>({personalTop:0, edge:256, memberScope:'all', memberValue:1, groupImages:true})
 const scheme = ref<number | 'custom'>()
 const edgeSizes = [128, 192, 256, 384, 512]
-const tierNames = ['仅群聊', '基础', '均衡', '丰富']
+const tierNames = ['不获取', '仅群聊', '基础', '均衡', '丰富']
 const error = ref(''), busy = ref(false), fetching = ref(false), status = ref(''), jobId = ref('')
 const showCalculating = ref(false)
 const resourceFilter = ref<'all'|'ready'|'missing'>('all')
@@ -38,7 +39,7 @@ function sameScope(a: Pick<Options,'memberScope'|'memberValue'>, b: Pick<Options
 }
 
 function samePlan(a: Omit<Options,'edge'>, b: Omit<Options,'edge'>) {
-  return a.personalTop === b.personalTop && sameScope(a, b)
+  return a.personalTop === b.personalTop && a.groupImages === b.groupImages && sameScope(a, b)
 }
 
 const personalLimit = computed(() => manifest.value?.personalImageLimit ?? 0)
@@ -50,6 +51,7 @@ const validOptions = computed(() => Number.isInteger(options.value.personalTop) 
 const customEstimate = computed(() => {
   const current = manifest.value
   if (!current || options.value.edge !== current.options.edge ||
+      options.value.groupImages !== current.options.groupImages ||
       (options.value.personalTop > 0 && !sameScope(options.value, current.options))) return
   return current.choices.find(choice => choice.personalTop === options.value.personalTop)
 })
@@ -62,7 +64,8 @@ let connectionTimer: ReturnType<typeof setTimeout>|undefined
 let calculationTimer: ReturnType<typeof setTimeout>|undefined
 let connectionCheck = 0
 const mediaPath = () => '/analysis/'+props.reportId+'/media'
-const usesNapCat = computed(() => !!manifest.value?.resources.length)
+// WeChat reaches its pictures without any bridge, so it never shows a connection step.
+const usesNapCat = computed(() => !!manifest.value?.resources.length && manifest.value?.provider !== 'wechat')
 const localOnly = computed(() => qq.value && !['ready', 'busy', 'localSnapshot'].includes(qq.value.state))
 const progress = computed(() => active.value?.mediaProgress)
 const failures = computed(() => {
@@ -82,7 +85,7 @@ function choosePreset(preset:Preset) {
   if (!manifest.value) return
   scheme.value = preset.tier
   options.value = {edge:manifest.value.options.edge, personalTop:preset.personalTop,
-    memberScope:preset.memberScope, memberValue:preset.memberValue}
+    memberScope:preset.memberScope, memberValue:preset.memberValue, groupImages:preset.groupImages}
 }
 
 async function refresh(remeasure = false) {
@@ -204,17 +207,14 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
             <div class="scheme-grid">
               <label v-for="preset in manifest.presets" :key="preset.tier" class="scheme-card">
                 <span class="scheme-title">
-                  <input type="radio" name="media-scheme" :checked="scheme === preset.tier" :aria-label="tierNames[preset.tier - 1]"
+                  <input type="radio" name="media-scheme" :checked="scheme === preset.tier" :aria-label="tierNames[preset.tier]"
                          :aria-describedby="'media-scheme-'+preset.tier" @change="choosePreset(preset)" />
-                  <strong>{{ tierNames[preset.tier - 1] }}</strong>
+                  <strong>{{ tierNames[preset.tier] }}</strong>
                   <small v-if="samePlan(preset, manifest.recommendedOptions)" class="scheme-recommended">推荐</small>
                 </span>
                 <span :id="'media-scheme-'+preset.tier" class="scheme-details">
-                  <span v-if="preset.memberScope === 'top'">发言前 {{ preset.memberValue }} 名，每人 1 张</span>
-                  <span v-else-if="preset.personalTop">每人最多 {{ preset.personalTop }} 张</span>
                   <strong>{{ preset.selectedCount }} 张 · <span class="scheme-amount">{{ preset.unknown ? '约 ' : '' }}{{ mb(preset.estimatedBytes) }}</span></strong>
-                  <span v-if="preset.personalTop">覆盖 {{ preset.coveredMembers }}<template v-if="preset.coveredMembers < manifest.personalMembers"> / {{ manifest.personalMembers }}</template> 人</span>
-                  <span v-if="preset.risk" class="scheme-risk">{{ preset.risk }}</span>
+                  <span v-if="preset.risk" :class="preset.riskLevel === 'strong' ? 'scheme-risk' : 'scheme-note'">{{ preset.risk }}</span>
                 </span>
               </label>
               <label class="scheme-card">
@@ -227,6 +227,7 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
               </label>
             </div>
             <div v-if="scheme === 'custom'" class="media-options">
+              <label class="media-check"><input v-model="options.groupImages" type="checkbox" />群聊页配图</label>
               <label v-if="personalLimit">每人最多几张<input v-model.number="options.personalTop" class="input" type="number" min="0" :max="personalLimit" step="1" /></label>
               <label v-if="personalLimit && options.personalTop > 0">个人页配图范围<select v-model="options.memberScope" class="select">
                 <option value="all">所有成员</option><option value="top">按发言量取前几名</option><option value="minMessages">达到发言条数</option>
@@ -262,7 +263,7 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
             <RouterLink v-else-if="qq?.state === 'unprepared'" class="btn btn-sm" :to="{name:'new'}">前往 QQ 连接设置</RouterLink>
           </div>
           <p v-if="qqError" class="warn" role="alert">{{qqError}}</p>
-          <div v-if="(missingImages || fetching) && qq?.state !== 'localSnapshot'" class="media-actions">
+          <div v-if="missingImages || fetching" class="media-actions">
             <button class="btn btn-primary" :disabled="busy || fetching || dirty" @click="fetchImages()">{{ fetching ? '正在获取…' : manifest.ready || failedCount ? '获取缺失图片' : '获取素材' }}</button>
             <button v-if="fetching" class="btn" :disabled="cancelling || active?.cancelling || !jobId" @click="cancel()">停止</button>
           </div>
@@ -334,6 +335,9 @@ header h1 { font-size: var(--text-section); }
 .scheme-title input { margin: 0; }
 .scheme-recommended { border-radius: 4px; padding: 1px 5px; background: var(--panel); color: var(--accent); font-weight: 650; }
 .scheme-risk { margin-top: 2px; padding: 6px 8px; border: 1px solid var(--danger); border-radius: var(--radius-sm); background: var(--danger-bg); color: var(--danger); font-size: var(--text-sm); line-height: 1.5; }
+.scheme-note { margin-top: 2px; color: var(--muted); font-size: var(--text-sm); line-height: 1.5; }
+.media-check { display: flex !important; flex-direction: row; align-items: center; gap: 6px; }
+.media-check input { width: auto; }
 .scheme-details { display: grid; gap: 4px; color: var(--muted); font-size: var(--text-sm); }
 .scheme-details strong { color: var(--fg); font-size: var(--text-base, 15px); font-variant-numeric: tabular-nums; }
 .scheme-amount { display: inline-block; }
