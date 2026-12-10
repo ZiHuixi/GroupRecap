@@ -134,3 +134,18 @@ def test_rich_appmsg_and_call_populate_semantic_source_details():
     assert kind is MessageKind.EMPTY
     assert detail['call'] == {'mode': 'video'}
     assert 'unknownTypes' not in warnings
+
+
+def test_wechat_faces_catalog_aligns_with_bundled_webp_assets():
+    from app.deliver.html import template_root
+    from app.deliver.shared_assets import catalog
+    from app.wechat.faces import extract_faces
+
+    assets = catalog(template_root(), 'wechat-faces')
+    assert len(assets) == 111
+    faces = extract_faces('[捂脸][emm][吐舌][加油加油]')
+    assert [f.name for f in faces] == ['捂脸', 'emm', '吐舌', '加油加油']
+    for face in faces:
+        row = assets[face.face_id]
+        assert row['label'] == face.name
+        assert (template_root() / '_shared' / 'assets' / 'wechat-faces' / row['still']).is_file()

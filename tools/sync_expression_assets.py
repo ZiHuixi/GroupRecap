@@ -28,6 +28,8 @@ def download(url):
 
 QFACE_REVISION = 'f040ba23d94dd43f203ec2da75d6ee78a18b1dc4'
 QFACE_SOURCE = 'https://raw.githubusercontent.com/koishijs/QFace/' + QFACE_REVISION + '/'
+WECHAT_FACE_REVISION = 'a98f50e5cbc5e3a7ff17a5466150824d93e16051'
+WECHAT_FACE_SOURCE = 'https://raw.githubusercontent.com/LinYanZhi/wechat-emoji/' + WECHAT_FACE_REVISION + '/'
 
 
 def sync_faces():
@@ -96,8 +98,55 @@ def sync_faces():
     print('faces', len(catalog), 'bytes', sum(p.stat().st_size for p in assets.glob('*.webp')), flush=True)
 
 
+def sync_wechat_faces():
+    from urllib.parse import quote
+    from PIL import Image
+
+    assets = ROOT / 'templates/_shared/assets/wechat-faces'
+    assets.mkdir(parents=True, exist_ok=True)
+    raw = download(WECHAT_FACE_SOURCE + 'manifest.json')
+    entries = json.loads(raw)
+
+    def fetch(row):
+        key = str(row['order'])
+        label = str(row['name']).lstrip('/').strip('[]')
+        filename = key + '.webp'
+        target = assets / filename
+        if '--refresh' in sys.argv or not target.is_file():
+            source_file = quote(str(row['file']))
+            body = download(WECHAT_FACE_SOURCE + 'assets/' + source_file)
+            if not body.startswith(b'\x89PNG') or len(body) > 3_000_000:
+                raise ValueError('Unexpected WeChat face asset ' + key)
+            with Image.open(BytesIO(body)) as image:
+                frame = image.convert('RGBA')
+                frame.thumbnail((96, 96), Image.Resampling.LANCZOS)
+                buf = BytesIO()
+                frame.save(buf, format='WEBP', quality=82, method=4)
+                target.write_bytes(buf.getvalue())
+        return key, {'label': label, 'still': filename}
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        catalog = dict(pool.map(fetch, entries))
+    (assets / 'index.json').write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
+    tracked = {filename for row in catalog.values() for kind, filename in row.items() if kind != 'label'}
+    for path in assets.glob('*.webp'):
+        if re.fullmatch(r'[0-9]+\.webp', path.name) and path.name not in tracked:
+            path.unlink()
+    (assets / 'NOTICE.md').write_text(
+        'WeChat system emoji. WeChat artwork belongs to Tencent.\n\n'
+        'Source: https://github.com/LinYanZhi/wechat-emoji/tree/' + WECHAT_FACE_REVISION + '\n'
+        'Manifest SHA-256: ' + hashlib.sha256(raw).hexdigest() + '\n',
+        encoding='utf8',
+    )
+    print('wechatFaces', len(catalog), 'bytes', sum(p.stat().st_size for p in assets.glob('*.webp')), flush=True)
+
+
 def main():
+    if '--wechat-only' in sys.argv:
+        sync_wechat_faces()
+        return
     sync_faces()
+    sync_wechat_faces()
     if '--faces-only' in sys.argv:
         return
 
