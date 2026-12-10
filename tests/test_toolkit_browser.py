@@ -248,7 +248,9 @@ def test_emoji_pop_reading_paginates_by_input_and_fits_visual_viewport(tmp_path,
 
     snapshot = theme.load_analysis()
     manifest = theme.html.read_manifest(theme.THEMES / 'emoji-pop')
-    layout = expand(manifest, snapshot)
+    # Exercise pagination with all fixture rows, independent of the source's default display cap.
+    plan = {'theme': manifest['id'], 'overrides': {'stickers': {'options': {'visibleCount': 0}}}}
+    layout = expand(manifest, snapshot, plan)
     sticker_scene = next(scene for scene in layout['scenes'] if scene['id'] == 'stickers')
     sticker_rows = sticker_scene['modules'][0]['payload']['rows']
     assert len(sticker_rows) == 16
@@ -751,7 +753,7 @@ def test_emoji_pop_personal_gallery_handles_missing_art_and_rankings(tmp_path):
             expect(gallery.locator('[data-family="pictures"] dd')).to_have_text('5 次')
 
             for pid, message in ((insufficient, '样本不足，暂时无法展示常用表情。'),
-                                 (zero, '这段时间没有使用表情包、Emoji 或 QQ 表情。'),
+                                 (zero, '这段时间没有使用表情包、Emoji 或QQ 表情。'),
                                  (unknown, '这段时间暂无可展示的表情使用数据。')):
                 enter(pid)
                 expect(gallery.locator('.story-tab')).to_have_count(0)
