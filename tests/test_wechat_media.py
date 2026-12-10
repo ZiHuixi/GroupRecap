@@ -120,6 +120,13 @@ def test_locator_scan_reads_only_sticker_rows_and_stops_early(tmp_path):
                           ["c" * 32, "not-a-digest"]) == ({}, set())
 
 
+def test_locator_scan_strips_the_sender_prefix(tmp_path):
+    """A group message puts the sender in front of its payload; the parser cannot skip it."""
+    digest = md5(gif("green")).hexdigest()
+    export, dataset = prepare_export(tmp_path, ["test_a:\n" + sticker_xml(digest, URL)])
+    assert media.locators(export.messages.path, dataset["datasetId"], [digest]) == ({digest: URL}, set())
+
+
 def test_a_sealed_sticker_is_told_apart_from_a_missing_address(tmp_path, monkeypatch):
     digest = md5(gif("green")).hexdigest()
     export, dataset = prepare_export(tmp_path, [sealed_xml(digest, URL)])
