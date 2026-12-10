@@ -1,0 +1,446 @@
+{
+  "1": {
+    "label": "微笑",
+    "still": "1.webp"
+  },
+  "2": {
+    "label": "撇嘴",
+    "still": "2.webp"
+  },
+  "3": {
+    "label": "色",
+    "still": "3.webp"
+  },
+  "4": {
+    "label": "发呆",
+    "still": "4.webp"
+  },
+  "5": {
+    "label": "得意",
+    "still": "5.webp"
+  },
+  "6": {
+    "label": "流泪",
+    "still": "6.webp"
+  },
+  "7": {
+    "label": "害羞",
+    "still": "7.webp"
+  },
+  "8": {
+    "label": "闭嘴",
+    "still": "8.webp"
+  },
+  "9": {
+    "label": "睡",
+    "still": "9.webp"
+  },
+  "10": {
+    "label": "大哭",
+    "still": "10.webp"
+  },
+  "11": {
+    "label": "尴尬",
+    "still": "11.webp"
+  },
+  "12": {
+    "label": "发怒",
+    "still": "12.webp"
+  },
+  "13": {
+    "label": "调皮",
+    "still": "13.webp"
+  },
+  "14": {
+    "label": "呲牙",
+    "still": "14.webp"
+  },
+  "15": {
+    "label": "惊讶",
+    "still": "15.webp"
+  },
+  "16": {
+    "label": "难过",
+    "still": "16.webp"
+  },
+  "17": {
+    "label": "囧",
+    "still": "17.webp"
+  },
+  "18": {
+    "label": "抓狂",
+    "still": "18.webp"
+  },
+  "19": {
+    "label": "吐",
+    "still": "19.webp"
+  },
+  "20": {
+    "label": "偷笑",
+    "still": "20.webp"
+  },
+  "21": {
+    "label": "愉快",
+    "still": "21.webp"
+  },
+  "22": {
+    "label": "白眼",
+    "still": "22.webp"
+  },
+  "23": {
+    "label": "傲慢",
+    "still": "23.webp"
+  },
+  "24": {
+    "label": "困",
+    "still": "24.webp"
+  },
+  "25": {
+    "label": "惊恐",
+    "still": "25.webp"
+  },
+  "26": {
+    "label": "憨笑",
+    "still": "26.webp"
+  },
+  "27": {
+    "label": "悠闲",
+    "still": "27.webp"
+  },
+  "28": {
+    "label": "咒骂",
+    "still": "28.webp"
+  },
+  "29": {
+    "label": "疑问",
+    "still": "29.webp"
+  },
+  "30": {
+    "label": "嘘",
+    "still": "30.webp"
+  },
+  "31": {
+    "label": "晕",
+    "still": "31.webp"
+  },
+  "32": {
+    "label": "衰",
+    "still": "32.webp"
+  },
+  "33": {
+    "label": "骷髅",
+    "still": "33.webp"
+  },
+  "34": {
+    "label": "敲打",
+    "still": "34.webp"
+  },
+  "35": {
+    "label": "再见",
+    "still": "35.webp"
+  },
+  "36": {
+    "label": "擦汗",
+    "still": "36.webp"
+  },
+  "37": {
+    "label": "抠鼻",
+    "still": "37.webp"
+  },
+  "38": {
+    "label": "鼓掌",
+    "still": "38.webp"
+  },
+  "39": {
+    "label": "坏笑",
+    "still": "39.webp"
+  },
+  "40": {
+    "label": "右哼哼",
+    "still": "40.webp"
+  },
+  "41": {
+    "label": "鄙视",
+    "still": "41.webp"
+  },
+  "42": {
+    "label": "委屈",
+    "still": "42.webp"
+  },
+  "43": {
+    "label": "快哭了",
+    "still": "43.webp"
+  },
+  "44": {
+    "label": "阴险",
+    "still": "44.webp"
+  },
+  "45": {
+    "label": "亲亲",
+    "still": "45.webp"
+  },
+  "46": {
+    "label": "可怜",
+    "still": "46.webp"
+  },
+  "47": {
+    "label": "笑脸",
+    "still": "47.webp"
+  },
+  "48": {
+    "label": "生病",
+    "still": "48.webp"
+  },
+  "49": {
+    "label": "脸红",
+    "still": "49.webp"
+  },
+  "50": {
+    "label": "破涕为笑",
+    "still": "50.webp"
+  },
+  "51": {
+    "label": "恐惧",
+    "still": "51.webp"
+  },
+  "52": {
+    "label": "失望",
+    "still": "52.webp"
+  },
+  "53": {
+    "label": "无语",
+    "still": "53.webp"
+  },
+  "54": {
+    "label": "嘿哈",
+    "still": "54.webp"
+  },
+  "55": {
+    "label": "捂脸",
+    "still": "55.webp"
+  },
+  "56": {
+    "label": "奸笑",
+    "still": "56.webp"
+  },
+  "57": {
+    "label": "机智",
+    "still": "57.webp"
+  },
+  "58": {
+    "label": "皱眉",
+    "still": "58.webp"
+  },
+  "59": {
+    "label": "耶",
+    "still": "59.webp"
+  },
+  "60": {
+    "label": "吃瓜",
+    "still": "60.webp"
+  },
+  "61": {
+    "label": "加油",
+    "still": "61.webp"
+  },
+  "62": {
+    "label": "汗",
+    "still": "62.webp"
+  },
+  "63": {
+    "label": "天啊",
+    "still": "63.webp"
+  },
+  "64": {
+    "label": "emm",
+    "still": "64.webp"
+  },
+  "65": {
+    "label": "社会社会",
+    "still": "65.webp"
+  },
+  "66": {
+    "label": "旺柴",
+    "still": "66.webp"
+  },
+  "67": {
+    "label": "好的",
+    "still": "67.webp"
+  },
+  "68": {
+    "label": "打脸",
+    "still": "68.webp"
+  },
+  "69": {
+    "label": "哇",
+    "still": "69.webp"
+  },
+  "70": {
+    "label": "翻白眼",
+    "still": "70.webp"
+  },
+  "71": {
+    "label": "666",
+    "still": "71.webp"
+  },
+  "72": {
+    "label": "让我看看",
+    "still": "72.webp"
+  },
+  "73": {
+    "label": "叹气",
+    "still": "73.webp"
+  },
+  "74": {
+    "label": "苦涩",
+    "still": "74.webp"
+  },
+  "75": {
+    "label": "裂开",
+    "still": "75.webp"
+  },
+  "76": {
+    "label": "嘴唇",
+    "still": "76.webp"
+  },
+  "77": {
+    "label": "爱心",
+    "still": "77.webp"
+  },
+  "78": {
+    "label": "心碎",
+    "still": "78.webp"
+  },
+  "79": {
+    "label": "拥抱",
+    "still": "79.webp"
+  },
+  "80": {
+    "label": "强",
+    "still": "80.webp"
+  },
+  "81": {
+    "label": "弱",
+    "still": "81.webp"
+  },
+  "82": {
+    "label": "握手",
+    "still": "82.webp"
+  },
+  "83": {
+    "label": "胜利",
+    "still": "83.webp"
+  },
+  "84": {
+    "label": "抱拳",
+    "still": "84.webp"
+  },
+  "85": {
+    "label": "勾引",
+    "still": "85.webp"
+  },
+  "86": {
+    "label": "拳头",
+    "still": "86.webp"
+  },
+  "87": {
+    "label": "OK",
+    "still": "87.webp"
+  },
+  "88": {
+    "label": "合十",
+    "still": "88.webp"
+  },
+  "89": {
+    "label": "啤酒",
+    "still": "89.webp"
+  },
+  "90": {
+    "label": "咖啡",
+    "still": "90.webp"
+  },
+  "91": {
+    "label": "蛋糕",
+    "still": "91.webp"
+  },
+  "92": {
+    "label": "玫瑰",
+    "still": "92.webp"
+  },
+  "93": {
+    "label": "凋谢",
+    "still": "93.webp"
+  },
+  "94": {
+    "label": "菜刀",
+    "still": "94.webp"
+  },
+  "95": {
+    "label": "炸弹",
+    "still": "95.webp"
+  },
+  "96": {
+    "label": "便便",
+    "still": "96.webp"
+  },
+  "97": {
+    "label": "月亮",
+    "still": "97.webp"
+  },
+  "98": {
+    "label": "太阳",
+    "still": "98.webp"
+  },
+  "99": {
+    "label": "庆祝",
+    "still": "99.webp"
+  },
+  "100": {
+    "label": "礼物",
+    "still": "100.webp"
+  },
+  "101": {
+    "label": "红包",
+    "still": "101.webp"
+  },
+  "102": {
+    "label": "發",
+    "still": "102.webp"
+  },
+  "103": {
+    "label": "福",
+    "still": "103.webp"
+  },
+  "104": {
+    "label": "烟花",
+    "still": "104.webp"
+  },
+  "105": {
+    "label": "爆竹",
+    "still": "105.webp"
+  },
+  "106": {
+    "label": "猪头",
+    "still": "106.webp"
+  },
+  "107": {
+    "label": "发抖",
+    "still": "107.webp"
+  },
+  "108": {
+    "label": "跳跳",
+    "still": "108.webp"
+  },
+  "109": {
+    "label": "转圈",
+    "still": "109.webp"
+  },
+  "110": {
+    "label": "吐舌",
+    "still": "110.webp"
+  },
+  "111": {
+    "label": "加油加油",
+    "still": "111.webp"
+  }
+}
