@@ -1820,3 +1820,191 @@ def test_atomic_state_retries_transient_windows_sharing_and_cleans_failure(tmp_p
     with pytest.raises(PermissionError): runtime.atomic_json(target,{'stage':'failed'})
     assert json.loads(target.read_text())=={'stage':'new'}
     assert not list(tmp_path.glob('*.tmp'))
+
+
+def test_validation_diagnostics_report_shape_deltas_counts_and_query_mode(tmp_path):
+    zero_seq = dict(message(1), msgSeq='0', msgType=5, subMsgType=12, sendStatus=3)
+    h = task(tmp_path / 'zero', Fake([zero_seq]))
+    try:
+        state = h.run()
+        assert state['status'] == 'paused'
+        ev = state['diagnostic']['evidence']
+        assert state['diagnostic']['code'] == 'acquire.page.invalid_field'
+        assert ev['field'] == 'msgSeq'
+        assert ev['valueType'] == 'str'
+        assert ev['valueShape'] == 'zero'
+        assert ev['invalidCount'] == 1 and ev['validCount'] == 0
+        assert ev['msgType'] == 5 and ev['subMsgType'] == 12 and ev['sendStatus'] == 3
+        assert ev['queryMode'] == 'initial'
+    finally:
+        h.close()
+
+    ms_time = dict(message(2), msgTime=str((BASE + 10) * 1000))
+    fake2 = Fake()
+    fake2.hook = lambda op, params: dict(result=0, msgList=[ms_time]) if op == 'history' else None
+    h2 = task(tmp_path / 'ms', fake2)
+    try:
+        state = h2.run()
+        assert state['status'] == 'paused'
+        ev = state['diagnostic']['evidence']
+        assert state['diagnostic']['code'] == 'acquire.page.time_out_of_range'
+        assert ev['direction'] == 'after'
+        assert ev['timeDigits'] == 13
+        assert ev['timeDeltaSeconds'] > 0
+        assert ev['invalidCount'] == 1 and ev['validCount'] == 0
+    finally:
+        h2.close()
+
+    wrong_chat = dict(message(3), chatType=1)
+    h3 = task(tmp_path / 'chat', Fake([wrong_chat]))
+    try:
+        state = h3.run()
+        assert state['status'] == 'paused'
+        ev = state['diagnostic']['evidence']
+        assert state['diagnostic']['code'] == 'acquire.page.peer_mismatch'
+        assert ev['field'] == 'chatType'
+        assert ev['valueShape'] == 'mismatch'
+        assert ev['chatType'] == 1
+    finally:
+        h3.close()
+
+
+def test_mixed_unsequenced_local_message_is_skipped_with_warning(tmp_path):
+    real = [message(i) for i in range(1, 6)]
+    local_tip = dict(message(99), msgSeq='0', msgType=5, sendStatus=3)
+    fake = Fake(real)
+
+    def inject_local(op, params):
+        if op == 'history' and not params.get('ascending') and params.get('cursor') == '0':
+            return dict(result=0, msgList=[real[-1], local_tip, *reversed(real[:-1])])
+
+    fake.hook = inject_local
+    h = task(tmp_path, fake)
+    try:
+        state = h.run()
+        assert state['status'] == 'complete_with_warnings'
+        assert state['messages'] == 5
+        assert '无序号本地消息' in state['message']
+        verification = json.loads((h.root / 'verification.json').read_text(encoding='utf-8'))
+        assert verification['anomalies']['skippedUnsequenced'] >= 1
+    finally:
+        h.close()
+
+
+def test_boundary_ignores_stray_out_of_order_record_and_rejects_all_newer_page(tmp_path):
+    m1, m2, stray = message(1), message(2), message(3)
+    fake = Fake([m1, m2])
+
+    def inject_boundary_stray(op, params):
+        if op == 'history' and params.get('cursor') in ('0', '2') and params.get('count') != 10:
+            return dict(result=0, msgList=[m2])
+        if op == 'historyById':
+            return dict(result=0, msgList=[stray, m2, m1])
+
+    fake.hook = inject_boundary_stray
+    h = task(tmp_path / 'stray', fake)
+    try:
+        state = h.run()
+        assert state['status'] == 'complete_with_warnings'
+        assert state['messages'] == 2
+        assert state['anomalies']['skippedOutOfOrder'] >= 1
+    finally:
+        h.close()
+
+    # If every record returned by historyById has seq > cursor, fail with diagnostics.
+    h2 = task(tmp_path / 'all-newer', Fake([m1, m2]))
+    try:
+        with pytest.raises(DiagnosticError) as caught:
+            h2.validate([message(5), message(6)], cursor=2, stage='boundary', query_mode='history_by_id')
+        assert caught.value.code == 'acquire.page.cursor_out_of_range'
+        assert caught.value.stage == 'boundary'
+        assert caught.value.evidence['queryMode'] == 'history_by_id'
+        assert caught.value.evidence['invalidCount'] == 2 and caught.value.evidence['validCount'] == 0
+    finally:
+        h2.close()
+
+
+def test_boundary_falls_back_to_existing_older_seq_when_decremented_cursor_resets(tmp_path):
+    older, newer = message(10), message(20)
+    fake = Fake([older, newer])
+
+    def missing_cursor_fallback(op, params):
+        if op == 'history' and not params.get('ascending') and params.get('count') != 10:
+            if params['cursor'] in ('0', '20'):
+                return dict(result=0, msgList=[newer])
+            if params['cursor'] == '19':
+                # Simulate NTQQ ignoring missing msgSeq=19 and restarting from newest.
+                return dict(result=0, msgList=[newer])
+
+    fake.hook = missing_cursor_fallback
+    h = task(tmp_path, fake)
+    try:
+        state = h.run()
+        assert state['status'] == 'complete'
+        assert state['messages'] == 2
+        assert state['metrics']['boundaryCursorFallbacks'] == 1
+        assert any(op == 'history' and p.get('cursor') == '10' for op, p in fake.calls)
+    finally:
+        h.close()
+
+
+def test_mid_segment_before_start_page_closes_cleanly_while_initial_before_start_fails(tmp_path):
+    before = dict(message(1), msgTime=str(BASE - 10))
+    inside = message(2)
+    fake = Fake([inside])
+
+    def return_before_on_cursor(op, params):
+        if op == 'history' and not params.get('ascending') and params.get('cursor') == '1':
+            return dict(result=0, msgList=[before])
+
+    fake.hook = return_before_on_cursor
+    h = task(tmp_path / 'mid', fake)
+    try:
+        state = h.run()
+        assert state['status'] == 'complete_with_warnings'
+        assert state['messages'] == 1
+    finally:
+        h.close()
+
+    # On cursor=0 (initial page), an all-before-start page must still fail.
+    fake2 = Fake([inside])
+    fake2.hook = lambda op, params: dict(result=0, msgList=[before]) if op == 'history' else None
+    h2 = task(tmp_path / 'initial', fake2)
+    try:
+        state = h2.run()
+        assert state['status'] == 'paused'
+        assert state['diagnostic']['code'] == 'acquire.page.time_out_of_range'
+        assert state['diagnostic']['evidence']['direction'] == 'before'
+        assert state['diagnostic']['evidence']['timeDeltaSeconds'] == 10
+    finally:
+        h2.close()
+
+
+def test_gap_probe_tolerates_small_time_skew_and_skips_non_peer_probe_anomaly(tmp_path):
+    messages = [message(i) for i in range(1, 251)]
+    # Shift one message inside the gap 2 seconds earlier than prev_ts (within GAP_WINDOW_SLACK).
+    skewed = dict(messages[100], msgTime=str(int(messages[78]['msgTime']) - 2))
+    gap_slice = list(reversed([*messages[78:100], skewed, *messages[101:146]]))
+    fake = Fake(messages[:79] + messages[145:])
+    fake.hook = lambda op, p: dict(result=0, msgList=gap_slice) if op == 'history' and p['count'] == 100 else None
+    h = task(tmp_path / 'skew', fake)
+    try:
+        state = h.run()
+        assert state['status'] == 'complete'
+        assert state['messages'] == 250
+    finally:
+        h.close()
+
+    # A gap probe returning only far-out-of-range same-group messages should skip the probe, not pause capture.
+    bad_time = dict(messages[145], msgTime=str(BASE + 10 * 86400))
+    fake2 = Fake(messages[:79] + messages[145:])
+    fake2.hook = lambda op, p: dict(result=0, msgList=[bad_time]) if op == 'history' and p['count'] == 100 else None
+    h2 = task(tmp_path / 'skip', fake2)
+    try:
+        state = h2.run()
+        assert state['status'] == 'complete_with_warnings'
+        assert state['messages'] == 184
+        assert state['anomalies']['skippedGapProbes'] == 1
+        assert '缺口补查' in state['message']
+    finally:
+        h2.close()
