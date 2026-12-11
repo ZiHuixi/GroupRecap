@@ -74,19 +74,26 @@ def test_share_and_activity_items_compute_on_wechat_and_survive_privacy():
 
     assert snapshot["measures"]["share.miniApp"]["main"]["rows"]["美团外卖"]["v"] == 2
     assert snapshot["measures"]["share.miniApp"]["main"]["rows"]["美团外卖"]["x"]["people"] == 2
+    assert snapshot["measures"]["share.miniApp"]["main"]["rows"]["美团外卖"]["x"]["samples"] == ["拼单", "奶茶"]
     assert snapshot["measures"]["share.videoFeed"]["main"]["rows"]["科普君"]["v"] == 1
+    assert snapshot["measures"]["share.videoFeed"]["main"]["rows"]["科普君"]["x"]["live"] == 1
+    assert snapshot["measures"]["share.videoFeed"]["main"]["rows"]["科普君"]["x"]["samples"] == ["直播中"]
     assert snapshot["measures"]["share.videoFeed"]["personal"]["rows"]["uid:wx-a"]["x"]["live"] == 1
     assert snapshot["measures"]["share.article"]["main"]["rows"]["技术周刊"]["v"] == 1
+    assert snapshot["measures"]["share.article"]["main"]["rows"]["技术周刊"]["x"]["samples"] == ["架构演进"]
     assert snapshot["measures"]["play.solitaire"]["main"]["rows"]["uid:wx-a"]["v"] == 1
+    assert snapshot["measures"]["play.solitaire"]["main"]["facts"]["samples"] == ["#接龙"]
     assert snapshot["measures"]["play.wallet"]["main"]["rows"]["uid:wx-a"]["x"]["redPackets"] == 1
     assert snapshot["measures"]["play.wallet"]["main"]["rows"]["uid:wx-b"]["x"]["transfers"] == 1
     assert snapshot["measures"]["media.call"]["main"]["rows"]["uid:wx-b"]["x"]["video"] == 1
     assert snapshot["measures"]["face.top"]["main"]["facts"]["collection"] == "wechat-faces"
     assert snapshot["measures"]["face.top"]["main"]["facts"]["faceLabel"] == "微信表情"
 
-    # Public privacy projection must remain strictly schema-valid
+    # Public privacy projection must strip excerpt samples and remain strictly schema-valid
     public = apply_analysis_privacy(snapshot, PrivacyPolicy.from_mode("public"), schemas_for_analysis(snapshot))
     validate_analysis(public)
+    assert "samples" not in public["measures"]["share.miniApp"]["main"]["rows"]["美团外卖"]["x"]
+    assert "samples" not in public["measures"]["play.solitaire"]["main"]["facts"]
 
 
 def test_share_and_activity_items_are_skipped_on_qq():
@@ -145,7 +152,7 @@ def test_wechat_v4_full_e2e_archive_themes_and_offline_site(tmp_path):
         (7, 107, 49, 7, 1, t0 + 60, 'wx_a:\n<msg><appmsg><type>53</type><title>#接龙\n1. 甲</title></appmsg></msg>', None, None),
         (8, 108, 49, 8, 2, t0 + 70, 'wx_b:\n<msg><appmsg><type>2001</type><title>恭喜发财</title></appmsg></msg>', None, None),
         (9, 109, 50, 9, 2, t0 + 80, "wx_b:\n视频通话", None, None),
-        (10, 110, 10002, 10, 1, t0 + 90, '<sysmsg type="pat"><pat><fromusername>wx_a</fromusername><pattedusername>wx_b</pattedusername><template>"${wx_a}" 拍了拍 "${wx_b}"</template></pat></sysmsg>', None, None),
+        (10, 110, 10002, 10, 1, t0 + 90, '<sysmsg type="pat"><pat><fromusername>wx_a</fromusername><pattedusername>wx_b</pattedusername><template>"${wx_a}" 拍了拍 "${wx_b}" 的小脑袋</template></pat></sysmsg>', None, None),
         (11, 111, 10002, 11, 2, t0 + 100, '<sysmsg type="revokemsg"><revokemsg><replacemsg>乙撤回了一条消息</replacemsg></revokemsg></sysmsg>', None, None),
     ]
     db.executemany(f'INSERT INTO "{table}" VALUES(?,?,?,?,?,?,?,?,?)', rows)
@@ -194,21 +201,35 @@ def test_wechat_v4_full_e2e_archive_themes_and_offline_site(tmp_path):
                   "play.solitaire", "play.wallet", "rel.interact", "rel.selfReply", "msg.recall"):
         assert analysis["results"][ok_id]["status"] == "ok", ok_id
 
+    assert analysis["measures"]["social.interactVerbs"]["main"]["facts"]["tailExamples"] == [
+        {"text": "的小脑袋", "count": 1}
+    ]
+
     for theme_id in ("standard", "emoji-pop"):
         theme_manifest = installed_manifest(template_dir(theme_id))
         group_layout = expand(theme_manifest, analysis, scope="group")
         scene_ids = {scene["id"] for scene in group_layout["scenes"]}
         if theme_id == "standard":
-            assert {"recap-data/voice-rank", "recap-data/share-miniapp", "recap-data/play-solitaire", "recap-data/play-wallet"} <= scene_ids
+            assert "recap-people/names" not in scene_ids
+            assert {
+                "recap-stories/voice",
+                "recap-stories/shares",
+                "recap-stories/videofeed",
+                "recap-stories/wallet",
+                "recap-stories/gatherings",
+            } <= scene_ids
+            actions_scene = next(s for s in group_layout["scenes"] if s["id"] == "recap-people/actions")
+            assert "拍一拍" in actions_scene["modules"][0]["options"]["title"]
         else:
             assert "names" not in scene_ids
-            details_media = next(s for s in group_layout["scenes"] if s["id"] == "details-media")
-            media_inputs = details_media["modules"][0]["inputs"]
-            assert {"语音条数", "常分享小程序", "群接龙", "红包与转账"} <= set(media_inputs)
+            assert {"voice", "shares", "videofeed", "wallet", "gatherings"} <= scene_ids
+            actions_scene = next(s for s in group_layout["scenes"] if s["id"] == "actions")
+            assert actions_scene["modules"][0]["options"]["title"] == "群里的拍一拍"
 
         preview_html = render_analysis(analysis, group_layout, preview=True)
         assert "/api/templates/shared-assets/wechat-faces/" in preview_html
         assert "/api/templates/shared-assets/qq-faces/" not in preview_html
+        assert '"capabilities":' in preview_html
 
         html_doc = render_analysis(analysis, group_layout)
         assert "data:image/webp;base64," in html_doc
