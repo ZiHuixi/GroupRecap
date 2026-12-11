@@ -274,7 +274,7 @@ body:has(.recap-sc) .contents summary{padding:10px 14px;border-radius:99px}
 body:has(.recap-sc) .contents-list{background:#fff;color:#19191d;border:1px solid #e7e7ec}
 body:has(.recap-sc) .contents-list button{color:#19191d;font-size:13px}
 body:has(.recap-sc) .personal-entry{bottom:14px;right:14px;left:auto;width:auto;max-width:160px;border-radius:99px;padding:10px 16px;min-height:40px;line-height:1.5;font-size:12px}
-@media(prefers-reduced-motion:reduce){html:has(.recap-sc){scroll-behavior:auto}.rc-dot,.rc-button{transition:none}}
+@media(prefers-reduced-motion:reduce){html:has(.recap-sc){scroll-behavior:auto}.rc-dot,.rc-button,.rc-share-card,.rc-reel-card{transition:none}}
 @media print{body:has(.rc-print-page)>*:not(#deck),#deck>.sc:not(.rc-print-page){display:none!important}#deck{display:block!important;padding:0!important}.rc-print-page{width:390px!important;height:844px!important;max-height:none!important;break-inside:avoid}.rc-page-foot button{display:none!important}.rc-print-page{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
 
 .rc-card-detail{border:0;background:transparent;font:inherit;font-size:2.5cqw;color:var(--rc-muted);padding:1cqw 0;min-height:6cqw;cursor:pointer}

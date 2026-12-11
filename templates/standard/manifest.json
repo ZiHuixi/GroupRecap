@@ -37927,14 +37927,16 @@
         "volume": "group.volume::main",
         "cloud": "word.cloud::main",
         "stickers": "pack.top::main",
-        "memes": "meme.hot::main"
+        "memes": "meme.hot::main",
+        "faces": "face.top::main"
       },
       "aiSlots": {},
       "optionalInputs": [
         "volume",
         "cloud",
         "stickers",
-        "memes"
+        "memes",
+        "faces"
       ],
       "requiresAnyInput": true,
       "options": {
@@ -37943,7 +37945,17 @@
           "label": "结尾文案",
           "default": "看完了，回群聊两句？"
         }
-      }
+      },
+      "sharedAssets": [
+        {
+          "collection": "qq-faces",
+          "collectionFrom": "provider.faceCollection",
+          "idField": "faceId",
+          "source": "face.top::main",
+          "input": "faces",
+          "limit": 3
+        }
+      ]
     },
     "personal-recap.identity": {
       "name": "你的群聊行为名片",
@@ -38623,7 +38635,15 @@
         "cross.cardCrowd::personal": "cross.cardCrowd::personal",
         "cross.lengthCrowd::personal": "cross.lengthCrowd::personal",
         "cross.botHuman::personal": "cross.botHuman::personal",
-        "life.newcomers::people": "life.newcomers::people"
+        "life.newcomers::people": "life.newcomers::people",
+        "media.voice::main": "media.voice::main",
+        "media.voiceLength::main": "media.voiceLength::main",
+        "media.call::main": "media.call::main",
+        "share.miniApp::personal": "share.miniApp::personal",
+        "share.videoFeed::personal": "share.videoFeed::personal",
+        "share.article::personal": "share.article::personal",
+        "play.solitaire::main": "play.solitaire::main",
+        "play.wallet::main": "play.wallet::main"
       },
       "options": {
         "title": {
@@ -41825,6 +41845,272 @@
           "default": true
         }
       }
+    },
+    "recap-voice": {
+      "name": "开口说话的人",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "duration": "media.voiceLength::main",
+        "count": "media.voice::main"
+      },
+      "optionalInputs": [
+        "duration",
+        "count"
+      ],
+      "requiresAnyInput": true,
+      "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
+        "title": {
+          "type": "longtext",
+          "label": "标题",
+          "default": "开口说话的\n人"
+        },
+        "subtitle": {
+          "type": "longtext",
+          "label": "默认页面说明",
+          "default": "比起打字，有些人更习惯按住说话。",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
+        }
+      },
+      "aiSlots": {
+        "observation": {
+          "label": "数据短评",
+          "position": "after-heading",
+          "purpose": "写一句有角度的群聊行为评价，不复述图上数字。观察群里发语音条数与累计时长的对比，或有人偏爱长语音与按住说话的习惯；不推断原因或评价个人性格。【吐槽落点】像群友顺手损一句，不报幕、不客气总结；涉及人时照顾多人。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "duration",
+            "count"
+          ],
+          "maxRows": 12,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "data": {
+        "limit": 5000
+      }
+    },
+    "recap-shares": {
+      "name": "顺手转发的小程序与文章",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "miniApp": "share.miniApp::main",
+        "article": "share.article::main"
+      },
+      "optionalInputs": [
+        "miniApp",
+        "article"
+      ],
+      "requiresAnyInput": true,
+      "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
+        "title": {
+          "type": "longtext",
+          "label": "标题",
+          "default": "顺手转发的\n小程序与文章"
+        },
+        "subtitle": {
+          "type": "longtext",
+          "label": "默认页面说明",
+          "default": "聊着聊着，顺手丢进群里的页面与好文。",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
+        }
+      },
+      "aiSlots": {
+        "observation": {
+          "label": "数据短评",
+          "position": "after-heading",
+          "purpose": "写一句有角度的群聊行为评价，不复述图上数字。观察群里高频转发的小程序与公众号文章来源，点出大家爱分享什么类型的卡片；不推断成员私下兴趣或编造原因。【吐槽落点】像群友顺手损一句，不报幕、不客气总结。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "miniApp",
+            "article"
+          ],
+          "maxRows": 12,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "data": {
+        "limit": 5000
+      }
+    },
+    "recap-videofeed": {
+      "name": "刷到就转的视频号",
+      "tier": "full",
+      "renderer": "recap",
+      "accepts": [
+        "share.videoFeed::main"
+      ],
+      "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
+        "title": {
+          "type": "longtext",
+          "label": "标题",
+          "default": "刷到就转的\n视频号"
+        },
+        "subtitle": {
+          "type": "longtext",
+          "label": "默认页面说明",
+          "default": "群里共享的短视频与直播间。",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
+        }
+      },
+      "aiSlots": {
+        "observation": {
+          "label": "数据短评",
+          "position": "after-heading",
+          "purpose": "写一句有角度的群聊行为评价，不复述图上数字。观察群里常被搬运的视频号作者与直播分享习惯，不推断偏好原因。【吐槽落点】像群友顺手损一句，不报幕、不客气总结。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "source"
+          ],
+          "maxRows": 12,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "data": {
+        "limit": 5000
+      }
+    },
+    "recap-wallet": {
+      "name": "群里的红包与转账",
+      "tier": "full",
+      "renderer": "recap",
+      "accepts": [
+        "play.wallet::main"
+      ],
+      "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
+        "title": {
+          "type": "longtext",
+          "label": "标题",
+          "default": "群里的\n红包与转账"
+        },
+        "subtitle": {
+          "type": "longtext",
+          "label": "默认页面说明",
+          "default": "只记录发出的次数，不涉及任何具体金额。",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
+        }
+      },
+      "aiSlots": {
+        "observation": {
+          "label": "数据短评",
+          "position": "after-heading",
+          "purpose": "写一句有角度的群聊行为评价，不复述图上数字。只基于红包与转账的发出次数互动来观察，绝不猜测或提及任何金额、收入或经济状况。【吐槽落点】像群友顺手打趣一句，不报幕、不客气总结；涉及人时照顾多人。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "source"
+          ],
+          "maxRows": 12,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "data": {
+        "limit": 5000
+      }
+    },
+    "recap-gatherings": {
+      "name": "群接龙与语音视频通话",
+      "tier": "full",
+      "renderer": "recap",
+      "inputs": {
+        "solitaire": "play.solitaire::main",
+        "call": "media.call::main"
+      },
+      "optionalInputs": [
+        "solitaire",
+        "call"
+      ],
+      "requiresAnyInput": true,
+      "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
+        "title": {
+          "type": "longtext",
+          "label": "标题",
+          "default": "群接龙与\n语音视频通话"
+        },
+        "subtitle": {
+          "type": "longtext",
+          "label": "默认页面说明",
+          "default": "一起排队的接龙，和拉起麦的瞬间。",
+          "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
+        }
+      },
+      "aiSlots": {
+        "observation": {
+          "label": "数据短评",
+          "position": "after-heading",
+          "purpose": "写一句有角度的群聊行为评价，不复述图上数字。观察群里接龙排队与语音/视频通话的参与氛围；不编造具体事件背景。【吐槽落点】像群友顺手损一句，不报幕、不客气总结；涉及人时照顾多人。",
+          "minChars": 8,
+          "maxChars": 32,
+          "inputs": [
+            "solitaire",
+            "call"
+          ],
+          "maxRows": 12,
+          "allowEmpty": true,
+          "targetChars": 26
+        }
+      },
+      "data": {
+        "limit": 5000
+      }
     }
   },
   "slotModules": {
@@ -42465,7 +42751,12 @@
       "items": [
         {
           "id": "names",
-          "module": "recap-names"
+          "module": "recap-names",
+          "when": {
+            "allCapabilities": [
+              "identity.name_history"
+            ]
+          }
         },
         {
           "id": "habits",
@@ -42481,7 +42772,20 @@
         },
         {
           "id": "actions",
-          "module": "recap-actions"
+          "module": "recap-actions",
+          "optionOverrides": [
+            {
+              "when": {
+                "notCapabilities": [
+                  "identity.name_history"
+                ]
+              },
+              "options": {
+                "title": "群里的\n拍一拍",
+                "subtitle": "不用打字，轻轻拍一下也在刷存在感。"
+              }
+            }
+          ]
         },
         {
           "id": "calendar",
@@ -42522,12 +42826,44 @@
           "module": "recap-lengths"
         },
         {
+          "id": "voice",
+          "module": "recap-voice",
+          "when": {
+            "allCapabilities": [
+              "media.voice_duration"
+            ],
+            "notCapabilities": [
+              "identity.name_history"
+            ]
+          }
+        },
+        {
           "id": "shared",
           "module": "recap-shared"
         },
         {
           "id": "links",
           "module": "recap-links"
+        },
+        {
+          "id": "shares",
+          "module": "recap-shares",
+          "when": {
+            "anyCapabilities": [
+              "share.mini_app",
+              "share.article"
+            ]
+          }
+        },
+        {
+          "id": "videofeed",
+          "module": "recap-videofeed",
+          "source": "share.videoFeed::main",
+          "when": {
+            "allCapabilities": [
+              "share.video_feed"
+            ]
+          }
         },
         {
           "id": "faces",
@@ -42544,6 +42880,26 @@
         {
           "id": "forward",
           "module": "recap-forward"
+        },
+        {
+          "id": "wallet",
+          "module": "recap-wallet",
+          "source": "play.wallet::main",
+          "when": {
+            "allCapabilities": [
+              "activity.wallet"
+            ]
+          }
+        },
+        {
+          "id": "gatherings",
+          "module": "recap-gatherings",
+          "when": {
+            "anyCapabilities": [
+              "activity.solitaire",
+              "activity.call"
+            ]
+          }
         }
       ]
     },
@@ -42562,56 +42918,6 @@
         {
           "id": "details-media",
           "module": "recap-details-media"
-        },
-        {
-          "id": "voice-rank",
-          "module": "media-voice",
-          "source": "media.voice::main",
-          "when": {
-            "notCapabilities": [
-              "identity.name_history"
-            ]
-          }
-        },
-        {
-          "id": "share-miniapp",
-          "module": "share-miniApp",
-          "source": "share.miniApp::main",
-          "when": {
-            "allCapabilities": [
-              "share.mini_app"
-            ]
-          }
-        },
-        {
-          "id": "share-videofeed",
-          "module": "share-videoFeed",
-          "source": "share.videoFeed::main",
-          "when": {
-            "allCapabilities": [
-              "share.video_feed"
-            ]
-          }
-        },
-        {
-          "id": "play-solitaire",
-          "module": "play-solitaire",
-          "source": "play.solitaire::main",
-          "when": {
-            "allCapabilities": [
-              "activity.solitaire"
-            ]
-          }
-        },
-        {
-          "id": "play-wallet",
-          "module": "play-wallet",
-          "source": "play.wallet::main",
-          "when": {
-            "allCapabilities": [
-              "activity.wallet"
-            ]
-          }
         }
       ]
     },

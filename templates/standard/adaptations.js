@@ -2,7 +2,7 @@
 window.STANDARD_ADAPTATIONS = {
   "group.profile::main": {
     "title": "群身份",
-    "description": "群名、群号、群主、成员总数——这份报告讲的是哪个群",
+    "description": "群名、群标识、群主、成员总数——这份报告讲的是哪个群",
     "domain": "群级元信息",
     "view": "checks",
     "prim": "meta",
@@ -15,7 +15,7 @@ window.STANDARD_ADAPTATIONS = {
       "rank": "none",
       "filter": "all"
     },
-    "story": "群名、群号、群主、成员总数——这份报告讲的是哪个群"
+    "story": "群名、群标识、群主、成员总数——这份报告讲的是哪个群"
   },
   "group.span::main": {
     "title": "时间跨度",
@@ -2078,8 +2078,8 @@ window.STANDARD_ADAPTATIONS = {
     "story": "图片/视频/文件的扩展名分布"
   },
   "emote.overview::main": {
-    "title": "表情四类账本",
-    "description": "QQ 自带表情 / 商城表情 / 表情包 / Unicode 表情符号，四类各多少条、多少人、多少种",
+    "title": "表情分类账本",
+    "description": "自带表情 / 商城表情 / 表情包 / Unicode 表情符号，各类各多少条、多少人、多少种",
     "domain": "表情总览",
     "view": "composition",
     "prim": "stat",
@@ -2106,11 +2106,11 @@ window.STANDARD_ADAPTATIONS = {
       "rank": "none",
       "filter": "all"
     },
-    "story": "QQ 自带表情 / 商城表情 / 表情包 / Unicode 表情符号，四类各多少条、多少人、多少种"
+    "story": "自带表情 / 商城表情 / 表情包 / Unicode 表情符号，各类各多少条、多少人、多少种"
   },
   "emote.count::main": {
     "title": "按表情总数",
-    "description": "把四类加起来，谁发得最多",
+    "description": "把各类表情加起来，谁发得最多",
     "domain": "表情总览",
     "view": "ranking",
     "prim": "rank",
@@ -2318,8 +2318,8 @@ window.STANDARD_ADAPTATIONS = {
   },
   "face.count::main": {
     "title": "按自带表情次数",
-    "description": "谁发的 QQ 小黄脸最多",
-    "domain": "QQ 自带表情",
+    "description": "谁发的自带表情最多",
+    "domain": "自带表情",
     "view": "ranking",
     "prim": "rank",
     "subject": "person",
@@ -2331,12 +2331,12 @@ window.STANDARD_ADAPTATIONS = {
       "rank": "desc",
       "filter": "nonzero"
     },
-    "story": "谁发的 QQ 小黄脸最多"
+    "story": "谁发的自带表情最多"
   },
   "face.top::main": {
     "title": "最常用自带表情",
-    "description": "哪个小黄脸用得最多",
-    "domain": "QQ 自带表情",
+    "description": "哪个自带表情用得最多",
+    "domain": "自带表情",
     "view": "glyphs",
     "prim": "rank",
     "subject": "group",
@@ -2358,12 +2358,12 @@ window.STANDARD_ADAPTATIONS = {
       "rank": "desc",
       "filter": "nonzero"
     },
-    "story": "哪个小黄脸用得最多"
+    "story": "哪个自带表情用得最多"
   },
   "face.top::personal": {
     "title": "最常用自带表情",
-    "description": "哪个小黄脸用得最多",
-    "domain": "QQ 自带表情",
+    "description": "哪个自带表情用得最多",
+    "domain": "自带表情",
     "view": "profile",
     "prim": "person",
     "subject": "person",
@@ -2377,7 +2377,7 @@ window.STANDARD_ADAPTATIONS = {
       "rank": "desc",
       "filter": "all"
     },
-    "story": "哪个小黄脸用得最多"
+    "story": "哪个自带表情用得最多"
   },
   "market.count::main": {
     "title": "按商城表情次数",
@@ -4494,5 +4494,278 @@ window.STANDARD_ADAPTATIONS = {
       "filter": "all"
     },
     "story": "系统消息占全部消息的比例"
+  },
+  "media.voice::main": {
+    "title": "谁最爱发语音",
+    "description": "每人发了多少条语音、累计多少秒",
+    "domain": "媒体文件",
+    "view": "ranking",
+    "prim": "rank",
+    "subject": "person",
+    "fields": [
+      "seconds",
+      "average"
+    ],
+    "format": {
+      "unit": "条",
+      "details": [
+        [
+          "seconds",
+          {
+            "style": "duration"
+          }
+        ]
+      ]
+    },
+    "rule": {
+      "rank": "desc",
+      "filter": "nonzero"
+    },
+    "story": "每人发了多少条语音、累计多少秒"
+  },
+  "media.voiceLength::main": {
+    "title": "语音时长",
+    "description": "每人语音累计时长与平均每条长度",
+    "domain": "媒体文件",
+    "view": "ranking",
+    "prim": "rank",
+    "subject": "person",
+    "fields": [
+      "count",
+      "average"
+    ],
+    "format": {
+      "unit": "秒",
+      "details": [
+        [
+          "count",
+          {
+            "unit": " 条"
+          }
+        ]
+      ]
+    },
+    "rule": {
+      "rank": "desc",
+      "filter": "nonzero"
+    },
+    "story": "每人语音累计时长与平均每条长度"
+  },
+  "media.call::main": {
+    "title": "群语音与视频通话",
+    "description": "每人发起的语音/视频通话次数统计",
+    "domain": "媒体文件",
+    "view": "ranking",
+    "prim": "rank",
+    "subject": "person",
+    "fields": [
+      "voice",
+      "video"
+    ],
+    "format": {
+      "unit": "次"
+    },
+    "rule": {
+      "rank": "desc",
+      "filter": "nonzero"
+    },
+    "story": "每人发起的语音/视频通话次数统计"
+  },
+  "share.miniApp::main": {
+    "title": "常分享的小程序",
+    "description": "群里分享最多的小程序以及转发人数",
+    "domain": "分享内容",
+    "view": "ranking",
+    "prim": "rank",
+    "subject": "group",
+    "fields": [
+      "people",
+      "samples"
+    ],
+    "format": {
+      "unit": "次",
+      "details": [
+        [
+          "people",
+          {
+            "unit": " 人分享过"
+          }
+        ]
+      ]
+    },
+    "rule": {
+      "rank": "desc",
+      "filter": "nonzero"
+    },
+    "story": "群里分享最多的小程序以及转发人数"
+  },
+  "share.miniApp::personal": {
+    "title": "常分享的小程序",
+    "description": "个人分享的小程序次数与最常转发的小程序",
+    "domain": "分享内容",
+    "view": "profile",
+    "prim": "person",
+    "subject": "person",
+    "fields": [
+      "top",
+      "topCount",
+      "distinct"
+    ],
+    "format": {
+      "unit": "次"
+    },
+    "rule": {
+      "rank": "desc",
+      "filter": "all"
+    },
+    "story": "个人分享的小程序次数与最常转发的小程序"
+  },
+  "share.videoFeed::main": {
+    "title": "视频动态与直播",
+    "description": "群里转发最多的视频号作者与直播分享",
+    "domain": "分享内容",
+    "view": "ranking",
+    "prim": "rank",
+    "subject": "group",
+    "fields": [
+      "people",
+      "live",
+      "samples"
+    ],
+    "format": {
+      "unit": "次",
+      "details": [
+        [
+          "people",
+          {
+            "unit": " 人转发过"
+          }
+        ]
+      ]
+    },
+    "rule": {
+      "rank": "desc",
+      "filter": "nonzero"
+    },
+    "story": "群里转发最多的视频号作者与直播分享"
+  },
+  "share.videoFeed::personal": {
+    "title": "视频动态与直播",
+    "description": "个人转发的视频号次数与常转作者",
+    "domain": "分享内容",
+    "view": "profile",
+    "prim": "person",
+    "subject": "person",
+    "fields": [
+      "top",
+      "topCount",
+      "distinct",
+      "live"
+    ],
+    "format": {
+      "unit": "次"
+    },
+    "rule": {
+      "rank": "desc",
+      "filter": "all"
+    },
+    "story": "个人转发的视频号次数与常转作者"
+  },
+  "share.article::main": {
+    "title": "文章与公众号来源",
+    "description": "群里分享最多的文章与公众号来源",
+    "domain": "分享内容",
+    "view": "ranking",
+    "prim": "rank",
+    "subject": "group",
+    "fields": [
+      "people",
+      "samples"
+    ],
+    "format": {
+      "unit": "次",
+      "details": [
+        [
+          "people",
+          {
+            "unit": " 人分享过"
+          }
+        ]
+      ]
+    },
+    "rule": {
+      "rank": "desc",
+      "filter": "nonzero"
+    },
+    "story": "群里分享最多的文章与公众号来源"
+  },
+  "share.article::personal": {
+    "title": "文章与公众号来源",
+    "description": "个人分享的文章次数与常转公众号",
+    "domain": "分享内容",
+    "view": "profile",
+    "prim": "person",
+    "subject": "person",
+    "fields": [
+      "top",
+      "topCount",
+      "distinct"
+    ],
+    "format": {
+      "unit": "次"
+    },
+    "rule": {
+      "rank": "desc",
+      "filter": "all"
+    },
+    "story": "个人分享的文章次数与常转公众号"
+  },
+  "play.solitaire::main": {
+    "title": "群接龙积极分子",
+    "description": "谁最常发起或参与群接龙",
+    "domain": "趣味玩法",
+    "view": "ranking",
+    "prim": "rank",
+    "subject": "person",
+    "fields": [
+      "count"
+    ],
+    "format": {
+      "unit": "次"
+    },
+    "rule": {
+      "rank": "desc",
+      "filter": "nonzero"
+    },
+    "story": "谁最常发起或参与群接龙"
+  },
+  "play.wallet::main": {
+    "title": "群红包与转账",
+    "description": "每人发红包与转账的次数分布（不统计金额）",
+    "domain": "趣味玩法",
+    "view": "ranking",
+    "prim": "rank",
+    "subject": "person",
+    "fields": [
+      "redPackets",
+      "transfers"
+    ],
+    "format": {
+      "unit": "次",
+      "details": [
+        [
+          "redPackets",
+          {
+            "prefix": "红包 ",
+            "unit": " 次"
+          }
+        ]
+      ]
+    },
+    "rule": {
+      "rank": "desc",
+      "filter": "nonzero"
+    },
+    "story": "每人发红包与转账的次数分布（不统计金额）"
   }
 };
