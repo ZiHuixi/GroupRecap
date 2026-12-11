@@ -6,7 +6,11 @@
 
 | 相对于数据目录 | 用途 |
 | --- | --- |
-| `napcat/corpora/<id>/corpus.sqlite3` | 原始消息压缩块、归一化事实、采集游标、版本和冻结数据集 |
+| `corpora/<id>/corpus.sqlite3` | 通用/微信归档的原始消息压缩块、归一化事实、采集游标、版本和冻结数据集 |
+| `napcat/corpora/<id>/corpus.sqlite3` | 历史 QQ 消息库路径（与 `corpora/` 兼容读取） |
+| `providers/wechat/wechat-keys.bin` | 经 Windows DPAPI 加密、绑定当前 Windows 用户的微信本机密钥缓存 |
+| `providers/wechat/wechat-live/` | 按所选群裁剪的微信临时明文副本，退出应用时自动清理 |
+| `napcat/external-plugin/` | 导出的外部 NapCat 桥接插件、`bridge.json` 与参考配置 |
 | 群库同目录的 `evidence.sqlite3` 与 `identity/` | 审核原文、候选证据和冻结身份 |
 | 群库同目录的 `derived/` | 可重建的分析产物和计算工作表 |
 | `analyses/`、`plans/` | 分析快照，以及分别保存的群聊与个人版式 |
@@ -49,7 +53,7 @@ python tools/corpus_maintenance.py --data 'grouprecap-data' --corpus 群库ID --
 ## 资源与诊断
 
 - 操作失败时，可在页面点「复制诊断」，或在「设置 → 诊断与反馈」按编号查找、预览和下载。剪贴板不可用时，可在文本框里手动复制。应用无法启动时，可从控制台或 Windows 对话框复制诊断编号。数据目录无法写入时，启动器会尝试把诊断保存在系统临时目录的 `grouprecap-diagnostics/`。[反馈字段与错误码](DIAGNOSTICS.md)
-- 设置页「分析性能」可选 1／2／4／8 个计算进程，默认 2。Windows 提交内存预算默认 3 GiB，可选 4／6 GiB，由整个分析进程树共用，入队时固定。诊断报告内存分配失败时，可以在系统有余量的情况下从 3 GiB 调到 4 GiB，再用同一份归档、范围和进程数重新提交任务。已达 6 GiB 时可以减少并行进程或缩小范围。
+- 设置页「分析性能」可选 1／2／4／8 个计算进程，默认 2。Windows 提交内存预算默认 3 GiB，可选 4／6 GiB，由整个分析进程树共用，入队时固定。多进程任务首次遇到明确内存分配失败时，程序会保持内存上限不变自动降级为单进程（`maxWorkers=1`）重试一次；若仍失败，诊断报告会提示内存分配失败，可在系统有余量的情况下从 3 GiB 调到 4 GiB，再用同一份归档、范围和进程数重新提交任务。已达 6 GiB 时可以减少并行进程或缩小范围。
 - 单条原生消息上限 32 MiB。应用会检查磁盘余量，派生缓存空闲保留预算默认 8 GiB，计算工作预算 32 GiB。工作文件位于数据目录内，包含 `cache/worker-temp`、`cache/server-temp` 和群库派生目录。
 - 进度和用量见 `logs/analysis-<id>.performance.jsonl`。优先用 `selfSeconds` 比较互斥阶段，用 `treePeakCommitBytes`、`treeCpuSeconds` 查看 Windows 进程树。任务是否成功以最终报告和任务状态为准。
 

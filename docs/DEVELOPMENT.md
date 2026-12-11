@@ -2,7 +2,7 @@
 
 ## 运行与验证
 
-本项目目前仅支持 Windows。开发需要 Python 3.10+、Node.js 22 和 npm。以下命令从仓库根目录运行。
+Windows 为主要支持与发行平台（提供桌面完整包、托管 NapCat 与 Windows 微信原生读取）；macOS 与 Linux 可从源码运行分析、编辑、导出及外部 NapCat 桥接采集。开发需要 Python 3.10+、Node.js 22 和 npm。以下命令从仓库根目录运行。
 
 ```powershell
 python -m pip install -e ".[dev,lint]"

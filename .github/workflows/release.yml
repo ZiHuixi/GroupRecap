@@ -240,6 +240,8 @@ jobs:
               f"GroupRecap/{UPDATE_KEY_NAME}",
               "GroupRecap/web/dist/index.html",
               "GroupRecap/templates/standard/manifest.json",
+              "GroupRecap/templates/emoji-pop/manifest.json",
+              "GroupRecap/templates/_shared/assets/wechat-faces/NOTICE.md",
               "GroupRecap/napcat-runtime/distribution.json",
               *(f"GroupRecap/napcat-runtime/{name}" for name in CORE_FILES),
           ]
@@ -385,7 +387,7 @@ jobs:
           upgrade_line = (
               "- **应用内一键更新**：已安装签名预发布版的用户，可在「关于与更新」中检查并一键升级到后续预发布版或正式版。"
               if is_prerelease
-              else "- **应用内一键更新**：已安装带验证公钥的签名版（`1.0.1` 及以上）的用户，可在「关于与更新」中检查并直接一键升级。"
+              else "- **应用内一键更新**：已安装带验证公钥的签名版（如 `1.1.0-alpha.1` 及后续签名版本）的用户，可在「关于与更新」中检查并直接一键升级。"
           )
 
           sections = [

@@ -26,7 +26,9 @@ PROVIDER = 'wechat'
 #: sticker's `len` as its size; revision 3 stops counting shared contacts,
 #: locations, transfers and red packets as unknown types or cards; revision 4
 #: extracts links, card URLs, built-in faces, pats, recalls, joins, quote
-#: targets and structured share/activity evidence into `source_details`.
+#: targets and structured share/activity evidence into `source_details`;
+#: revision 5 isolates per-room nickname observations, clears stale cross-group
+#: nickname entries, and uses stable `uid` addressing.
 PROJECTION_REVISION = 5
 BATCH_ROWS = 256
 BATCH_BYTES = 4 * 1024 * 1024
