@@ -1,6 +1,6 @@
 // GroupRecap's original adapter. No QCE runtime or arbitrary-method RPC.
 import http from 'node:http';
-import { readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { timingSafeEqual, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -158,22 +158,55 @@ export function makeHandler(core, token) {
   };
 }
 
+export function resolveBridgeConfig(pluginPath, env = process.env) {
+  const file = join(pluginPath, 'bridge.json');
+  let cfg = {};
+  if (existsSync(file)) {
+    cfg = JSON.parse(readFileSync(file, 'utf8'));
+    if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) fail('invalid_configuration');
+  } else if (!env?.GROUPRECAP_NAPCAT_TOKEN) {
+    fail('invalid_configuration');
+  }
+  const token = String(env?.GROUPRECAP_NAPCAT_TOKEN ?? cfg.token ?? '').trim();
+  if (!/^[a-f0-9]{64}$/.test(token)) fail('invalid_configuration');
+  const host = String(env?.GROUPRECAP_NAPCAT_HOST ?? cfg.host ?? '127.0.0.1').trim() || '127.0.0.1';
+  if (/[\s\0]/.test(host) || host.length > 255) fail('invalid_configuration');
+  const rawPort = env?.GROUPRECAP_NAPCAT_PORT ?? cfg.port ?? 0;
+  let port;
+  if (typeof rawPort === 'number') {
+    port = rawPort;
+  } else if (typeof rawPort === 'string') {
+    const trimmed = rawPort.trim();
+    if (trimmed === '') port = 0;
+    else if (/^[0-9]{1,5}$/.test(trimmed)) port = Number(trimmed);
+    else fail('invalid_configuration');
+  } else {
+    fail('invalid_configuration');
+  }
+  if (!Number.isInteger(port) || port < 0 || port > 65535) fail('invalid_configuration');
+  const endpoint = String(env?.GROUPRECAP_NAPCAT_ENDPOINT ?? cfg.endpoint ?? '').trim();
+  return { token, host, port, endpoint };
+}
+
 export async function plugin_init(ctx) {
-  const cfg = JSON.parse(readFileSync(join(ctx.pluginPath, 'bridge.json'), 'utf8'));
-  if (!/^[a-f0-9]{64}$/.test(cfg.token)) fail('invalid_configuration');
+  const cfg = resolveBridgeConfig(ctx.pluginPath);
   server = http.createServer(makeHandler(ctx.core, cfg.token));
   server.requestTimeout = 15000;
   server.headersTimeout = 10000;
   server.maxConnections = 8;
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolve);
+    server.listen(cfg.port, cfg.host, resolve);
   });
-  const endpoint = { service: 'groupreport-napcat', protocol: 1, port: server.address().port, instance: randomUUID(), pid: process.pid };
-  writeFileSync(cfg.endpoint + '.tmp', JSON.stringify(endpoint), { mode: 0o600 });
-  renameSync(cfg.endpoint + '.tmp', cfg.endpoint);
-  server.on('close', () => { try { unlinkSync(cfg.endpoint); } catch {} });
-  ctx.logger?.info('GroupRecap connection ready');
+  const addr = server.address();
+  const boundPort = typeof addr === 'object' && addr ? addr.port : cfg.port;
+  if (cfg.endpoint) {
+    const endpoint = { service: 'groupreport-napcat', protocol: 1, host: cfg.host, port: boundPort, instance: randomUUID(), pid: process.pid };
+    writeFileSync(cfg.endpoint + '.tmp', JSON.stringify(endpoint), { mode: 0o600 });
+    renameSync(cfg.endpoint + '.tmp', cfg.endpoint);
+    server.on('close', () => { try { unlinkSync(cfg.endpoint); } catch {} });
+  }
+  ctx.logger?.info(`GroupRecap connection ready on ${cfg.host}:${boundPort}`);
 }
 export async function plugin_cleanup() {
   server?.closeAllConnections();

@@ -83,7 +83,8 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
             await run_in_threadpool(history_tasks.recover)
             await run_in_threadpool(app.state.analysis_supervisor.recover)
         bundled = paths_module.program_dir() / 'napcat-runtime'
-        if database.get_setting(AUTO_PREPARE_SETTING, True) and not runtime.configured() and bundled.is_dir():
+        if (runtime.mode() == 'managed' and database.get_setting(AUTO_PREPARE_SETTING, True)
+                and not runtime.configured() and bundled.is_dir()):
             try:
                 await run_in_threadpool(runtime.prepare, bundled)
             except (OSError, ValueError) as error:

@@ -3,7 +3,37 @@ import { requestJSON } from './http'
 import type { StorageRow } from './settings'
 import type { Privacy } from '../types/analysis'
 
+export interface MediaMapping {
+  container: string
+  host: string
+}
+
+export interface ExternalBridgeConfig {
+  mode: 'managed' | 'external'
+  managedSupported: boolean
+  host: string
+  port: number
+  listenHost: string
+  isLoopback: boolean
+  tokenConfigured: boolean
+  tokenPreview: string
+  mediaMappings: MediaMapping[]
+  pluginDir: string
+  pluginExported: boolean
+}
+
+export interface ExternalPluginSetup {
+  pluginDir: string
+  bridgeJson: { token: string; host: string; port: number }
+  envVars: Record<string, string>
+  dockerComposeExample: string
+}
+
 export interface QQConnection {
+  mode?: 'managed' | 'external'
+  managedSupported?: boolean
+  external?: ExternalBridgeConfig
+  externalSetup?: ExternalPluginSetup
   prepared: boolean
   running: boolean
   connected: boolean
@@ -81,6 +111,7 @@ export const historyDate = (seconds: number) => new Date(seconds * 1000).toLocal
 export const qqGroupAvatar = (id: string) => `https://p.qlogo.cn/gh/${id}/${id}/100`
 
 export const fetchQQConnection = () => requestJSON<QQConnection>('/napcat/status')
+export const fetchExternalPluginSetup = () => requestJSON<ExternalPluginSetup>('/napcat/external/plugin')
 export const fetchQQGroups = (cached = false) => requestJSON<QQGroup[]>(`/napcat/groups${cached ? '?cached=true' : ''}`)
 export const fetchHistory = () => requestJSON<HistoryTask[]>('/napcat/tasks')
 export const historyTaskPath = (id: string) => `/tasks/${encodeURIComponent(id)}`

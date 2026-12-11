@@ -62,21 +62,26 @@ def _list_napcat_archives(request: Any) -> list[dict[str, Any]]:
 class NapCatMediaAdapter:
     def connection_state(self, app_state: Any, export: Any) -> MediaConnectionState:
         status = app_state.napcat.status()
+        external = status.get("mode") == "external"
         if not status["connected"]:
             if status["running"]:
                 return MediaConnectionState(True, "starting", status["message"], "/qq", "前往 QQ 连接设置")
             if not status["prepared"]:
-                return MediaConnectionState(True, "unprepared", "请先准备 NapCat 运行环境", "/qq", "前往 QQ 连接设置")
-            return MediaConnectionState(True, "stopped", "NapCat 未连接", "/qq", "前往 QQ 连接设置")
+                msg = "请先配置外部 NapCat 桥接" if external else "请先准备 NapCat 运行环境"
+                return MediaConnectionState(True, "unprepared", msg, "/qq", "前往 QQ 连接设置")
+            msg = "外部 NapCat 未连接" if external else "NapCat 未连接"
+            return MediaConnectionState(True, "stopped", msg, "/qq", "前往 QQ 连接设置")
         account = status.get("account") or {}
         uin = str(account.get("uin") or "")
         if uin in {"", "0"} or account.get("online") is False:
-            return MediaConnectionState(True, "login", "请在 QQ 窗口登录或完成账号验证", "/qq", "前往 QQ 连接设置")
+            msg = "请在外部 NapCat / QQ 中完成登录或账号验证" if external else "请在 QQ 窗口登录或完成账号验证"
+            return MediaConnectionState(True, "login", msg, "/qq", "前往 QQ 连接设置")
         if uin != str(export.meta.raw["account"]):
             return MediaConnectionState(True, "wrongAccount", "请切换到此报告的原 QQ 账号", "/qq", "前往 QQ 连接设置")
         if status.get("busy"):
             return MediaConnectionState(True, "busy", "QQ 正在处理其他查询", "/qq", "前往 QQ 连接设置")
-        return MediaConnectionState(True, "ready", "NapCat 已连接，原 QQ 账号在线", "/qq", "前往 QQ 连接设置")
+        msg = "外部 NapCat 已连接，原 QQ 账号在线" if external else "NapCat 已连接，原 QQ 账号在线"
+        return MediaConnectionState(True, "ready", msg, "/qq", "前往 QQ 连接设置")
 
     def classify_keys(self, export: Any, keys: Sequence[str]) -> Mapping[str, MediaChannel]:
         return {key: MediaChannel.BRIDGE for key in keys}

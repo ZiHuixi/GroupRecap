@@ -75,12 +75,12 @@ def write_export(root: Path, report_id: str, name: str, data: bytes, *, max_byte
 
 
 def reveal_in_explorer(path: Path) -> bool:
-    """在系统文件管理器里选中这个文件（Windows 的 `explorer /select,`）。
+    """在系统文件管理器里选中这个文件（Windows `explorer /select,` / macOS `open -R` / Linux `xdg-open`）。
 
     为什么需要它：导出成功后前端只拿得到一个路径，用户还得自己一层层点进去
     找。这一步把「文件在哪」变成「文件已经在眼前选中了」。
 
-    非 Windows、explorer 起不来、或者文件不在了，一律返回 False —— 这只是个
+    文件管理器起不来、或者文件不在了，一律返回 False —— 这只是个
     锦上添花的动作，失败绝不能变成一个红色错误（路径已经给用户了）。
     """
 
@@ -90,12 +90,37 @@ def reveal_in_explorer(path: Path) -> bool:
     target = Path(path)
     if not target.is_file():
         return False
-    if sys.platform != "win32":
+    try:
+        if sys.platform == "win32":
+            #: explorer 的怪癖：/select, 与路径之间**不能有空格**，且它总以 1 退出码
+            #: 返回（不是失败）。所以这里不看 returncode，只看有没有抛异常。
+            subprocess.Popen(["explorer", "/select,%s" % str(target)], close_fds=True)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", str(target)], close_fds=True)
+        else:
+            subprocess.Popen(["xdg-open", str(target.parent)], close_fds=True)
+    except OSError:
+        return False
+    return True
+
+
+def open_in_file_manager(path: Path) -> bool:
+    """在系统文件管理器里打开目录。"""
+
+    import os
+    import subprocess
+    import sys
+
+    target = Path(path)
+    if not target.is_dir():
         return False
     try:
-        #: explorer 的怪癖：/select, 与路径之间**不能有空格**，且它总以 1 退出码
-        #: 返回（不是失败）。所以这里不看 returncode，只看有没有抛异常。
-        subprocess.Popen(["explorer", "/select,%s" % str(target)], close_fds=True)
-    except OSError:
+        if sys.platform == "win32":
+            os.startfile(target)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(target)], close_fds=True)
+        else:
+            subprocess.Popen(["xdg-open", str(target)], close_fds=True)
+    except (AttributeError, OSError):
         return False
     return True
