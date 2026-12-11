@@ -1080,6 +1080,50 @@
         "long"
       ]
     },
+    "voice": {
+      "name": "按住说话的麦霸",
+      "tier": "full",
+      "renderer": "voice",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "从语音时长、发送条数或单条最长语音里挑一处反差，别猜测语音内容。",
+          "inputs": ["duration", "count"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "按住说话的麦霸"
+        }
+      },
+      "inputs": {
+        "duration": "media.voiceLength::main",
+        "count": "media.voice::main"
+      },
+      "optionalInputs": [
+        "duration",
+        "count"
+      ],
+      "requiresAnyInput": true
+    },
     "shared": {
       "reportImages": [{"limitOption": "displayLimit", "representative": true}],
       "name": "这张图你也用过",
@@ -1169,6 +1213,88 @@
       "optionalInputs": [
         "cards",
         "types"
+      ]
+    },
+    "shares": {
+      "name": "小程序与好文传单",
+      "tier": "full",
+      "renderer": "shares",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "从常分享的小程序或文章公众号来源分布挑一处观察，不猜测点开的内容或动机。",
+          "inputs": ["miniApp", "article"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "小程序与好文传单"
+        }
+      },
+      "inputs": {
+        "miniApp": "share.miniApp::main",
+        "article": "share.article::main"
+      },
+      "optionalInputs": [
+        "miniApp",
+        "article"
+      ],
+      "requiresAnyInput": true
+    },
+    "videofeed": {
+      "name": "视频号放映厅",
+      "tier": "full",
+      "renderer": "videofeed",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "从视频动态与直播转发的来源和次数里挑一处点评，不猜测视频内容。",
+          "inputs": ["source"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "视频号放映厅"
+        }
+      },
+      "accepts": [
+        "share.videoFeed::main"
       ]
     },
     "faces": {
@@ -1374,6 +1500,88 @@
         "people"
       ]
     },
+    "wallet": {
+      "name": "红包与转账播报",
+      "tier": "full",
+      "renderer": "wallet",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "只点评红包与转账的次数或参与人数，绝不提及或猜测金额。",
+          "inputs": ["source"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "红包与转账播报"
+        }
+      },
+      "accepts": [
+        "play.wallet::main"
+      ]
+    },
+    "gatherings": {
+      "name": "接龙与连麦现场",
+      "tier": "full",
+      "renderer": "gatherings",
+      "aiSlots": {
+        "commentary": {
+          "label": "本页旁白",
+          "position": "after-heading",
+          "purpose": "从群接龙次数或音视频通话发起次数挑一处观察，不猜测具体活动或通话内容。",
+          "inputs": ["solitaire", "call"],
+          "maxRows": 8,
+          "minChars": 8,
+          "targetChars": 26,
+          "maxChars": 36,
+          "allowEmpty": true
+        }
+      },
+      "options": {
+        "displayLimit": {
+          "type": "number",
+          "label": "最多展示条数（0 为全部）",
+          "default": 12,
+          "min": 0,
+          "max": 5000,
+          "step": 1,
+          "section": "content",
+          "hint": "0 表示不设上限；每批条数由本屏排版决定。"
+        },
+        "title": {
+          "type": "text",
+          "label": "标题",
+          "default": "接龙与连麦现场"
+        }
+      },
+      "inputs": {
+        "solitaire": "play.solitaire::main",
+        "call": "media.call::main"
+      },
+      "optionalInputs": [
+        "solitaire",
+        "call"
+      ],
+      "requiresAnyInput": true
+    },
     "details-language": {
       "name": "语言说明书",
       "tier": "full",
@@ -1492,15 +1700,7 @@
         "文件类型": "media.fileTypes::main",
         "最大文件": "media.fileSize::main",
         "表情包月趋势": "pack.timeline::main",
-        "资源大小": "media.space::main",
-        "语音条数": "media.voice::main",
-        "语音时长": "media.voiceLength::main",
-        "音视频通话": "media.call::main",
-        "常分享小程序": "share.miniApp::main",
-        "视频动态与直播": "share.videoFeed::main",
-        "文章与公众号": "share.article::main",
-        "群接龙": "play.solitaire::main",
-        "红包与转账": "play.wallet::main"
+        "资源大小": "media.space::main"
       },
       "optionalInputs": [
         "常用图",
@@ -1509,20 +1709,22 @@
         "文件类型",
         "最大文件",
         "表情包月趋势",
-        "资源大小",
-        "语音条数",
-        "语音时长",
-        "音视频通话",
-        "常分享小程序",
-        "视频动态与直播",
-        "文章与公众号",
-        "群接龙",
-        "红包与转账"
+        "资源大小"
       ],
       "requiresAnyInput": true
     },
     "ending": {
       "reportImages": [{"input": "stickers", "limit": 3}],
+      "sharedAssets": [
+        {
+          "collection": "qq-faces",
+          "collectionFrom": "provider.faceCollection",
+          "idField": "faceId",
+          "source": "face.top::main",
+          "input": "faces",
+          "limit": 3
+        }
+      ],
       "name": "散会。等会儿群里见。",
       "tier": "full",
       "renderer": "ending",
@@ -1550,6 +1752,7 @@
         "volume": "group.volume::main",
         "cloud": "word.cloud::main",
         "stickers": "pack.top::main",
+        "faces": "face.top::main",
         "memes": "meme.hot::main",
         "days": "life.curve::main",
         "replies": "social.replySent::main",
@@ -1559,6 +1762,7 @@
         "volume",
         "cloud",
         "stickers",
+        "faces",
         "memes",
         "days",
         "replies",
@@ -1851,6 +2055,14 @@
         "合并转发": "social.forward::main",
         "领用表情包": "pack.people::main",
         "分享链接": "social.linkCount::main",
+        "语音条数": "media.voice::main",
+        "语音时长": "media.voiceLength::main",
+        "音视频通话": "media.call::main",
+        "常发小程序": "share.miniApp::personal",
+        "常发视频号": "share.videoFeed::personal",
+        "常发公众号": "share.article::personal",
+        "群接龙": "play.solitaire::main",
+        "红包与转账": "play.wallet::main",
         "发言": "msg.count::main",
         "字数": "msg.chars::main",
         "作息": "time.hour::personal",
@@ -1877,6 +2089,16 @@
       }
     },
     "my-closing": {
+      "sharedAssets": [
+        {
+          "collection": "qq-faces",
+          "collectionFrom": "provider.faceCollection",
+          "idField": "faceId",
+          "source": "face.top::personal",
+          "personalChoices": true,
+          "limit": 2
+        }
+      ],
       "name": "这一份，是你的。",
       "scope": "person",
       "tier": "full",
@@ -1900,6 +2122,10 @@
         "days": "life.activePeople::personal",
         "words": "word.habit::main",
         "pictures": "pack.top::personal",
+        "face": "face.top::personal",
+        "voiceLength": "media.voiceLength::main",
+        "wallet": "play.wallet::main",
+        "miniApp": "share.miniApp::personal",
         "pairs": "rel.closest::personal",
         "clock": "time.hour::personal",
         "longest": "rec.longest::personal",
@@ -1993,7 +2219,19 @@
     {
       "id": "actions",
       "module": "actions",
-      "source": "rel.interact::main"
+      "source": "rel.interact::main",
+      "optionOverrides": [
+        {
+          "when": {
+            "notCapabilities": [
+              "identity.name_history"
+            ]
+          },
+          "options": {
+            "title": "群里的拍一拍"
+          }
+        }
+      ]
     },
     {
       "id": "calendar",
@@ -2034,6 +2272,18 @@
       "source": "msg.avgChars::main"
     },
     {
+      "id": "voice",
+      "module": "voice",
+      "when": {
+        "allCapabilities": [
+          "media.voice_duration"
+        ],
+        "notCapabilities": [
+          "identity.name_history"
+        ]
+      }
+    },
+    {
       "id": "shared",
       "module": "shared",
       "source": "pack.spread::main"
@@ -2041,6 +2291,26 @@
     {
       "id": "links",
       "module": "links"
+    },
+    {
+      "id": "shares",
+      "module": "shares",
+      "when": {
+        "anyCapabilities": [
+          "share.mini_app",
+          "share.article"
+        ]
+      }
+    },
+    {
+      "id": "videofeed",
+      "module": "videofeed",
+      "source": "share.videoFeed::main",
+      "when": {
+        "allCapabilities": [
+          "share.video_feed"
+        ]
+      }
     },
     {
       "id": "faces",
@@ -2060,6 +2330,26 @@
       "id": "forward",
       "module": "forward",
       "source": "social.forward::summary"
+    },
+    {
+      "id": "wallet",
+      "module": "wallet",
+      "source": "play.wallet::main",
+      "when": {
+        "allCapabilities": [
+          "activity.wallet"
+        ]
+      }
+    },
+    {
+      "id": "gatherings",
+      "module": "gatherings",
+      "when": {
+        "anyCapabilities": [
+          "activity.solitaire",
+          "activity.call"
+        ]
+      }
     },
     {
       "id": "details-language",
