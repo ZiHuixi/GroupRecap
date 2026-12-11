@@ -47,6 +47,11 @@ GAP_LIMIT = 128
 PROBE_LIMIT = 4
 GAP_PROBE_PAGE = 100
 GAP_MERGE_SECONDS = 15 * 60
+GAP_WINDOW_SLACK = 5
+ANOMALY_KEYS = frozenset((
+    'skippedUnsequenced', 'skippedOutOfRange', 'skippedOutOfOrder',
+    'skippedGapProbes', 'boundaryCursorFallbacks',
+))
 FORWARD_QUERY_LIMIT = 120
 FORWARD_TIME_LIMIT = 90
 GAP_QUERY_TIMEOUT = 20
@@ -102,6 +107,7 @@ class History:
         self.overall_fraction = 0.0
         self.active_range = None
         self.estimate_samples = []
+        self.anomalies = {}
         try:
             prior_state = json.loads((self.root / 'state.json').read_text(encoding='utf-8'))
             self.estimate_samples = [
@@ -109,12 +115,19 @@ class History:
                 if isinstance(row, list) and len(row) == 2 and row[0] > 0 and row[1] > 0
             ][-12:]
             self.capture_started = prior_state.get('captureStartedAt') or prior_state.get('captureProgress', {}).get('startedAt')
+            saved_anomalies = prior_state.get('anomalies')
+            if isinstance(saved_anomalies, dict):
+                self.anomalies = {
+                    key: int(val) for key, val in saved_anomalies.items()
+                    if key in ANOMALY_KEYS and type(val) is int and val > 0
+                }
         except (OSError, ValueError, TypeError, AttributeError):
             pass
         self.page_time_bounds = None
         self.operation_id = operation_id()
         self.previous_diagnostic = None
         self.failure_stage = 'page'
+        self._last_boundary_older = None
 
     @classmethod
     def create(cls, root, account, group, name, start, end, *, refresh=False, prefetch_media=False):
@@ -177,6 +190,8 @@ class History:
                      estimateSamples=[list(sample) for sample in self.estimate_samples],
                      captureStartedAt=self.capture_started,
                      metrics={name: round(value, 3) for name, value in self.metrics.items()}, **extra)
+        if self.anomalies:
+            value['anomalies'] = dict(self.anomalies)
         if self.capture_started is not None and status in ('running', 'waiting', 'verifying'):
             progress = self.capture_progress(rows, status, phase=phase, phase_work=phase_work)
             self.overall_fraction = max(self.overall_fraction, progress['overallFraction'])
@@ -390,39 +405,161 @@ class History:
                 self.wait(min(60, 3 * 2 ** attempt) * random.uniform(0.9, 1.1))
         raise NativeError('历史查询重试耗尽')
 
-    def validate(self, messages, row=None, cursor=0, *, stage='page'):
-        result = []
-        for position, raw in enumerate(messages, 1):
-            def fail(reason, field, **evidence):
-                kind = (type(raw[field]).__name__ if isinstance(raw, dict) and field in raw
-                        else type(raw).__name__ if field == 'record' else 'missing')
-                raise DiagnosticError('acquire.page.' + reason, 'acquire', stage,
-                    recovery='checkpoint_preserved', evidence=dict(pageSize=len(messages),
-                        entryIndex=position, field=field, valueType=kind, **evidence)) from None
+    def _note_anomaly(self, key, count=1):
+        if not count or key not in ANOMALY_KEYS:
+            return
+        self.anomalies[key] = self.anomalies.get(key, 0) + count
+        self.metrics[key] = self.metrics.get(key, 0) + count
 
-            if not isinstance(raw, dict):
-                fail('invalid_field', 'record')
-            for field in ('peerUid', 'chatType', 'msgId', 'msgSeq', 'msgTime'):
-                if field not in raw:
-                    fail('invalid_field', field)
-            if str(raw['peerUid']) != self.spec['group']:
-                fail('peer_mismatch', 'peerUid')
-            if raw['chatType'] != 2:
-                fail('peer_mismatch', 'chatType')
-            values = []
-            for field in ('msgId', 'msgSeq', 'msgTime'):
-                value = str(raw[field])
-                if (not value.isascii() or not value.isdigit() or len(value) > 20
-                        or not 0 < int(value) <= (2**64 - 1 if field == 'msgId' else 2**63 - 1)):
-                    fail('invalid_field', field)
-                values.append(int(value))
-            _, seq, stamp = values
-            if row and not row['start'] <= stamp <= row['end']:
-                fail('time_out_of_range', 'msgTime', direction='before' if stamp < row['start'] else 'after')
-            if cursor and seq > cursor:
-                fail('cursor_out_of_range', 'msgSeq', direction='after', sequenceDelta=min(seq - cursor, 1_000_000))
-            result.append((str(raw['msgId']), seq, stamp, raw))
-        return result
+    @staticmethod
+    def _bounded_int(raw, key, low=-1000, high=100_000):
+        if not isinstance(raw, dict) or key not in raw:
+            return None
+        value = raw[key]
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, int):
+            return value if low <= value <= high else None
+        if isinstance(value, str):
+            text = value.strip()
+            if text and ((text.isascii() and text.isdigit())
+                         or (text[0] == '-' and len(text) > 1 and text[1:].isascii() and text[1:].isdigit())):
+                num = int(text)
+                return num if low <= num <= high else None
+        return None
+
+    @staticmethod
+    def _parse_positive_int(raw_val, upper):
+        if isinstance(raw_val, (bool, dict, list, float)):
+            return None, 'wrong_type', None
+        if raw_val is None:
+            return None, 'empty', None
+        text = str(raw_val)
+        if not text:
+            return None, 'empty', None
+        if text[0] == '-' and len(text) > 1 and text[1:].isascii() and text[1:].isdigit():
+            return None, 'negative', min(len(text) - 1, 32)
+        if not text.isascii() or not text.isdigit():
+            return None, 'non_numeric', None
+        digits = min(len(text), 32)
+        if len(text) > 20:
+            return None, 'too_long', digits
+        num = int(text)
+        if num == 0:
+            return None, 'zero', digits
+        if num > upper:
+            return None, 'overflow', digits
+        return num, None, digits
+
+    def _classify_record(self, raw, row=None, cursor=0):
+        if not isinstance(raw, dict):
+            return ('fatal', 'invalid_field', 'record',
+                    dict(valueType=type(raw).__name__, valueShape='wrong_type'))
+        meta = {}
+        for key in ('msgType', 'subMsgType', 'sendStatus'):
+            val = self._bounded_int(raw, key)
+            if val is not None:
+                meta[key] = val
+        for field in ('peerUid', 'chatType', 'msgId', 'msgSeq', 'msgTime'):
+            if field not in raw:
+                return ('fatal', 'invalid_field', field,
+                        dict(valueType='missing', valueShape='missing', **meta))
+        peer = raw['peerUid']
+        if str(peer) != self.spec['group']:
+            shape = 'empty' if peer is None or str(peer) == '' else 'mismatch'
+            return ('fatal', 'peer_mismatch', 'peerUid',
+                    dict(valueType=type(peer).__name__, valueShape=shape, **meta))
+        chat = raw['chatType']
+        if chat != 2 or isinstance(chat, bool):
+            shape = 'wrong_type' if type(chat) is not int else 'mismatch'
+            extra = dict(meta)
+            chat_num = self._bounded_int(raw, 'chatType')
+            if chat_num is not None:
+                extra['chatType'] = chat_num
+            return ('fatal', 'peer_mismatch', 'chatType',
+                    dict(valueType=type(chat).__name__, valueShape=shape, **extra))
+        ident_val, ident_shape, _ = self._parse_positive_int(raw['msgId'], 2**64 - 1)
+        if ident_val is None:
+            return ('fatal', 'invalid_field', 'msgId',
+                    dict(valueType=type(raw['msgId']).__name__, valueShape=ident_shape, **meta))
+        seq, seq_shape, _ = self._parse_positive_int(raw['msgSeq'], 2**63 - 1)
+        if seq is None:
+            category = 'unsequenced' if seq_shape == 'zero' else 'fatal'
+            return (category, 'invalid_field', 'msgSeq',
+                    dict(valueType=type(raw['msgSeq']).__name__, valueShape=seq_shape, **meta))
+        stamp, time_shape, time_digits = self._parse_positive_int(raw['msgTime'], 2**63 - 1)
+        if stamp is None:
+            extra = dict(meta)
+            if time_digits is not None:
+                extra['timeDigits'] = time_digits
+            return ('fatal', 'invalid_field', 'msgTime',
+                    dict(valueType=type(raw['msgTime']).__name__, valueShape=time_shape, **extra))
+        if row and not row['start'] <= stamp <= row['end']:
+            direction = 'before' if stamp < row['start'] else 'after'
+            delta = (row['start'] - stamp) if stamp < row['start'] else (stamp - row['end'])
+            return ('out_of_range', 'time_out_of_range', 'msgTime',
+                    dict(valueType=type(raw['msgTime']).__name__, direction=direction,
+                         timeDeltaSeconds=min(delta, 10_000_000_000), timeDigits=time_digits, **meta))
+        if cursor and seq > cursor:
+            return ('out_of_order', 'cursor_out_of_range', 'msgSeq',
+                    dict(valueType=type(raw['msgSeq']).__name__, direction='after',
+                         sequenceDelta=min(seq - cursor, 1_000_000), **meta))
+        return ('ok', (str(raw['msgId']), seq, stamp, raw))
+
+    def validate(self, messages, row=None, cursor=0, *, stage='page', query_mode=None, allow_before_end=False):
+        result = []
+        issues = []
+        for position, raw in enumerate(messages, 1):
+            outcome = self._classify_record(raw, row, cursor)
+            if outcome[0] == 'ok':
+                result.append(outcome[1])
+            else:
+                issues.append((position, outcome[0], outcome[1], outcome[2], outcome[3]))
+        if not issues:
+            return result
+
+        valid_count = len(result)
+        invalid_count = len(issues)
+
+        def fail_with(candidates):
+            chosen = next((item for item in candidates if item[2] == 'peer_mismatch'), candidates[0])
+            position, _, reason, field, info = chosen
+            evidence = dict(pageSize=len(messages), entryIndex=position, field=field,
+                            invalidCount=invalid_count, validCount=valid_count, **info)
+            if query_mode:
+                evidence['queryMode'] = query_mode
+            raise DiagnosticError('acquire.page.' + reason, 'acquire', stage,
+                                  recovery='checkpoint_preserved', evidence=evidence) from None
+
+        fatal = [item for item in issues if item[1] == 'fatal']
+        if fatal:
+            fail_with(fatal)
+
+        unsequenced = sum(1 for item in issues if item[1] == 'unsequenced')
+        out_of_range = sum(1 for item in issues if item[1] == 'out_of_range')
+        out_of_order = sum(1 for item in issues if item[1] == 'out_of_order')
+
+        if valid_count > 0:
+            self._note_anomaly('skippedUnsequenced', unsequenced)
+            self._note_anomaly('skippedOutOfRange', out_of_range)
+            self._note_anomaly('skippedOutOfOrder', out_of_order)
+            from ..infra.log import get
+            get('history').warning(
+                '聊天获取 %s · %s 阶段已过滤异常条目 · page=%d valid=%d unseq=%d outOfRange=%d outOfOrder=%d mode=%s',
+                self.job_id[:8], stage, len(messages), valid_count, unsequenced, out_of_range, out_of_order,
+                query_mode or stage)
+            return result
+
+        if (allow_before_end and stage == 'page' and out_of_range == invalid_count
+                and all(item[4].get('direction') == 'before' for item in issues)):
+            self._note_anomaly('skippedOutOfRange', out_of_range)
+            from ..infra.log import get
+            get('history').warning(
+                '聊天获取 %s · 分页返回记录均早于区间起点，按段尾收束 · page=%d count=%d mode=%s',
+                self.job_id[:8], len(messages), out_of_range, query_mode or stage)
+            return []
+
+        fail_with(issues)
 
     def save(self, row, records, cursor=None, *, accepted_probe=None):
         started = time.monotonic()
@@ -442,6 +579,7 @@ class History:
             self.last_progress = started
 
     def boundary(self, row, cursor):
+        self._last_boundary_older = None
         seen = {r[0] for r in self.db.execute('SELECT id FROM messages WHERE seq=?', (cursor,))}
         for probe in range(100):
             oldest = self.db.execute('SELECT id FROM messages WHERE seq=? ORDER BY ts,LENGTH(id),id LIMIT 1', (cursor,)).fetchone()
@@ -449,7 +587,7 @@ class History:
                 raise NativeError('分页边界缺少消息 ID')
             page_limit = {'count': BOUNDARY_PROBE_PAGE} if probe == 0 and self.page_size > BOUNDARY_PROBE_PAGE else {}
             messages, exhausted = self.request('historyById', message=oldest[0], **page_limit)
-            records = self.validate(messages, cursor=cursor, stage='boundary')
+            records = self.validate(messages, cursor=cursor, stage='boundary', query_mode='history_by_id')
             same = [r for r in records if r[1] == cursor and row['start'] <= r[2] <= row['end']]
             older = [r for r in records if r[1] < cursor]
             added = {r[0] for r in same} - seen
@@ -457,6 +595,9 @@ class History:
                 self.save(row, same, cursor)
             seen.update(added)
             if older:
+                in_range_older = [r[1] for r in older if row['start'] <= r[2] <= row['end']]
+                if in_range_older:
+                    self._last_boundary_older = max(in_range_older)
                 # The unfiltered ID lookup can establish that the next older
                 # records are already outside the requested dates. An ascending
                 # filtered check still needs to corroborate the boundary.
@@ -466,7 +607,7 @@ class History:
             if not added:
                 if page_limit and len(messages) >= BOUNDARY_PROBE_PAGE:
                     continue
-                if len(messages) == 1 and str(messages[0]['msgId']) == oldest[0]:
+                if len(records) == 1 and records[0][0] == oldest[0]:
                     return False
                 raise NativeError('同序号消息游标没有前进，保留断点而不跳过边界')
         raise NativeError('同序号消息超过补读页数预算')
@@ -474,7 +615,8 @@ class History:
     def read_edge(self, row, ascending):
         messages, _ = self.request('history', phase='edgeCheck', start=row['start'], end=row['end'],
                                    cursor='0', ascending=ascending, count=10)
-        return self.validate(messages, row, stage='edge')
+        return self.validate(messages, row, stage='edge',
+                             query_mode='edge_asc' if ascending else 'edge_desc')
 
     def edge_matches(self, records):
         for ident, seq, stamp, _ in records:
@@ -503,14 +645,35 @@ class History:
         cursor = row['cursor']
         empty = 0
         checked_boundary = None
+        boundary_fallback = None
         tried_oldest_edge = False
         checked_short_page = False
         saw_full_page = False
         oldest_edge = None
         for _ in range(100000):
             page_capacity = self.page_size
+            query_mode = ('initial' if not cursor
+                          else 'after_boundary' if checked_boundary is not None
+                          else 'paged')
             messages, exhausted = self.request('history', start=row['start'], end=row['end'], cursor=str(cursor))
-            records = self.validate(messages, row, cursor)
+            try:
+                records = self.validate(messages, row, cursor, stage='page',
+                                        query_mode=query_mode, allow_before_end=bool(cursor))
+            except DiagnosticError as error:
+                if (error.code == 'acquire.page.cursor_out_of_range'
+                        and boundary_fallback is not None
+                        and 0 < boundary_fallback < cursor):
+                    self._note_anomaly('boundaryCursorFallbacks')
+                    from ..infra.log import get
+                    get('history').warning(
+                        '聊天获取 %s · 边界后游标回退到实存消息序号继续获取 · mode=%s',
+                        self.job_id[:8], query_mode)
+                    cursor = boundary_fallback
+                    boundary_fallback = None
+                    with self.db:
+                        self.db.execute('UPDATE segments SET cursor=? WHERE id=?', (cursor, row['id']))
+                    continue
+                raise
             if not records:
                 if exhausted and cursor:
                     # A terminal result can close a range after a saved page.
@@ -529,6 +692,7 @@ class History:
                 break
             empty = 0
             checked_boundary = None
+            boundary_fallback = None
             tried_oldest_edge = False
             next_cursor = min(r[1] for r in records)
             oldest = min(r[2] for r in records)
@@ -558,6 +722,7 @@ class History:
             if cursor and next_cursor == cursor:
                 older_before_start = self.boundary(row, cursor)
                 checked_boundary = cursor
+                boundary_fallback = self._last_boundary_older
                 next_cursor = cursor - 1
                 with self.db:
                     self.db.execute('UPDATE segments SET cursor=? WHERE id=?', (next_cursor, row['id']))
@@ -751,8 +916,13 @@ class History:
                                 (self.job_id, before, after))
             attempted.add((before,after))
             spent += 1
+            probe_window = dict(
+                start=max(self.spec['start'], window['start'] - GAP_WINDOW_SLACK),
+                end=min(self.spec['end'], window['end'] + GAP_WINDOW_SLACK),
+            )
+            gap_mode = 'gap_same_sec' if window['start'] == window['end'] else 'gap_window'
             try:
-                messages, _ = self.request('history', attempts=1, phase='gapCheck', **window,
+                messages, _ = self.request('history', attempts=1, phase='gapCheck', **probe_window,
                                            cursor=str(after), count=GAP_PROBE_PAGE, request_timeout=GAP_QUERY_TIMEOUT)
             except LoginRequired:
                 raise
@@ -760,7 +930,18 @@ class History:
                 break
             except NativeError:
                 continue
-            facts = self.validate(messages, window, after, stage='coverage')
+            try:
+                facts = self.validate(messages, probe_window, after, stage='coverage', query_mode=gap_mode)
+            except DiagnosticError as error:
+                if (error.code == 'acquire.page.peer_mismatch'
+                        or (error.evidence or {}).get('field') in ('record', 'peerUid', 'chatType', 'msgId')):
+                    raise
+                self._note_anomaly('skippedGapProbes')
+                from ..infra.log import get
+                get('history').warning('聊天获取 %s · 缺口补查响应异常已跳过 · code=%s evidence=%s',
+                                       self.job_id[:8], error.code,
+                                       json.dumps(error.evidence or {}, ensure_ascii=False, sort_keys=True))
+                continue
             sequences = {r[1] for r in facts}
             # A short or capped page may not reach the older gaps. Leave those
             # eligible for a separate query unless both anchors were returned.
@@ -897,6 +1078,10 @@ class History:
         value = record(self.root.parents[2], code, component, stage, recovery='checkpoint_preserved',
                        provider='napcat', operation=self.operation_id, previous=self.previous_diagnostic,
                        evidence=dict(evidence or {}, completedCount=self.message_count))
+        from ..infra.log import get
+        get('history').warning('聊天获取 %s · 诊断 %s · %s/%s · %s', self.job_id[:8], value['id'],
+                               value['code'], value['stage'],
+                               json.dumps(value['evidence'], ensure_ascii=False, sort_keys=True))
         return self.state(status, value['message'], diagnostic=value)
 
     def enrich(self):
@@ -1053,9 +1238,13 @@ class History:
         self.metrics['snapshotSeconds'] = time.monotonic() - started
         atomic_json(self.root / 'diagnostics.json',diagnostics)
         self.message_count = self.count()
-        atomic_json(self.root / 'verification.json',dict(messages=self.message_count,dataset=dataset.as_dict(),
-            forwardFailures=failures, coverage=coverage,
-            scope='已保存消息、分段首尾样本及序号异常。QQ 可返回的历史范围会影响覆盖情况。'))
+        anomalies = {key: value for key, value in self.anomalies.items() if value}
+        verification = dict(messages=self.message_count, dataset=dataset.as_dict(),
+                            forwardFailures=failures, coverage=coverage,
+                            scope='已保存消息、分段首尾样本及序号异常。QQ 可返回的历史范围会影响覆盖情况。')
+        if anomalies:
+            verification['anomalies'] = anomalies
+        atomic_json(self.root / 'verification.json', verification)
         warnings = []
         if coverage['suspectedGaps']:
             number = f"至少 {GAP_LIMIT+1}" if coverage['gapCountCapped'] else str(coverage['suspectedGaps'])
@@ -1064,6 +1253,13 @@ class History:
             warnings.append(f"{coverage['unconfirmedEdges']} 个区间缺少首尾样本")
         if failures:
             warnings.append(f'{failures} 处合并转发未展开')
+        if anomalies.get('skippedUnsequenced'):
+            warnings.append(f"已跳过 {anomalies['skippedUnsequenced']} 条无序号本地消息")
+        filtered = anomalies.get('skippedOutOfRange', 0) + anomalies.get('skippedOutOfOrder', 0)
+        if filtered:
+            warnings.append(f'已忽略 {filtered} 条越界或乱序响应记录')
+        if anomalies.get('skippedGapProbes'):
+            warnings.append(f"{anomalies['skippedGapProbes']} 次缺口补查因响应异常已跳过")
         media = None
         if self.spec.get('prefetchMedia') and not self.cancel.is_set():
             from ..corpus.snapshot import open_export

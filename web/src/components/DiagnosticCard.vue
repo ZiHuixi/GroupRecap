@@ -25,6 +25,23 @@ const runtimeDetails = computed(() => {
   if (typeof evidence.sourceFile === 'string') {
     details.push(`代码位置 ${evidence.sourceFile}${typeof evidence.sourceLine === 'number' ? `:${evidence.sourceLine}` : ''}`)
   }
+  if (typeof evidence.field === 'string') {
+    const shape = typeof evidence.valueShape === 'string' ? `/${evidence.valueShape}` : ''
+    const kind = typeof evidence.valueType === 'string' ? ` (${evidence.valueType}${shape})` : ''
+    details.push(`字段 ${evidence.field}${kind}`)
+  }
+  if (typeof evidence.entryIndex === 'number' && typeof evidence.pageSize === 'number') {
+    details.push(`第 ${evidence.entryIndex}/${evidence.pageSize} 条`)
+  }
+  if (typeof evidence.invalidCount === 'number' && typeof evidence.validCount === 'number') {
+    details.push(`异常 ${evidence.invalidCount} / 有效 ${evidence.validCount}`)
+  }
+  if (typeof evidence.sequenceDelta === 'number') details.push(`序号差 +${evidence.sequenceDelta}`)
+  if (typeof evidence.timeDeltaSeconds === 'number') {
+    const dir = evidence.direction === 'before' ? '早于' : evidence.direction === 'after' ? '晚于' : '偏离'
+    details.push(`时间${dir} ${evidence.timeDeltaSeconds}s`)
+  }
+  if (typeof evidence.queryMode === 'string') details.push(`查询 ${evidence.queryMode}`)
   return details
 })
 watch(() => props.diagnostic.id, () => { manual.value = false; copied.value = false })

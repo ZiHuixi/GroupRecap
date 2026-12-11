@@ -40,5 +40,17 @@ listeners.get('error')({data:JSON.stringify({error:'分析进程提前退出',re
   diagnostic:{id,code:'analysis.worker.exit_unconfirmed',stage:'measure',evidence:{raw:'秘密消息'}}})})
 assert.equal(events.at(-1).diagnostic.id,id)
 assert.deepEqual(events.at(-1).diagnostic.evidence,{})
+const {readDiagnostic} = await import(diagnostics)
+const pageDiag = readDiagnostic({
+  id: 'cd'.repeat(16), code: 'acquire.page.time_out_of_range', stage: 'page',
+  evidence: {
+    field: 'msgTime', valueType: 'str', valueShape: 'zero', direction: 'after', queryMode: 'after_boundary',
+    timeDeltaSeconds: 120, timeDigits: 13, invalidCount: 2, validCount: 998, msgType: 5, sendStatus: 3, raw: '秘密内容',
+  },
+})
+assert.deepEqual(pageDiag?.evidence, {
+  field: 'msgTime', valueType: 'str', valueShape: 'zero', direction: 'after', queryMode: 'after_boundary',
+  timeDeltaSeconds: 120, timeDigits: 13, invalidCount: 2, validCount: 998, msgType: 5, sendStatus: 3,
+})
 stopped()
 console.log('Progress checks passed: stale SSE does not overwrite status and polling finds a saved result')

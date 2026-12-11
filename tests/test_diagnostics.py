@@ -88,6 +88,28 @@ def test_client_runtime_diagnostic_persists_only_safe_evidence(tmp_path):
         assert client.get('/api/diagnostics/' + diagnostic['id'] + '/download').json() == diagnostic
 
 
+def test_acquire_page_diagnostic_evidence_allowlist_and_sanitization(tmp_path):
+    secret = 'private_group_987654321 msgId_1234567890123456789 secret_text'
+    record = diag.record(
+        tmp_path, 'acquire.page.time_out_of_range', 'acquire', 'page',
+        recovery='checkpoint_preserved', provider='napcat',
+        evidence={
+            'pageSize': 1000, 'entryIndex': 1, 'field': 'msgTime', 'valueType': 'str',
+            'valueShape': 'zero', 'direction': 'after', 'queryMode': 'after_boundary',
+            'timeDeltaSeconds': 120, 'timeDigits': 13, 'invalidCount': 3, 'validCount': 997,
+            'msgType': 5, 'subMsgType': 12, 'sendStatus': 3, 'chatType': 1,
+            'raw': secret, 'peerUid': secret, 'timeDeltaSeconds_bad': 999999999999,
+        },
+    )
+    assert record['evidence'] == {
+        'pageSize': 1000, 'entryIndex': 1, 'field': 'msgTime', 'valueType': 'str',
+        'valueShape': 'zero', 'direction': 'after', 'queryMode': 'after_boundary',
+        'timeDeltaSeconds': 120, 'timeDigits': 13, 'invalidCount': 3, 'validCount': 997,
+        'msgType': 5, 'subMsgType': 12, 'sendStatus': 3, 'chatType': 1,
+    }
+    assert secret not in json.dumps(record)
+
+
 def test_client_runtime_diagnostic_enforces_actual_body_size(tmp_path):
     with TestClient(create_app(str(tmp_path))) as client:
         response = client.post('/api/diagnostics/client-runtime', content=b'{"evidence":"' + b'a' * 4100 + b'"}',

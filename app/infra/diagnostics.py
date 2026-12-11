@@ -68,7 +68,11 @@ CATALOG = {
 }
 NUMBERS = {
     'httpStatus': (100, 599), 'pageSize': (0, 100_000), 'entryIndex': (1, 100_000),
-    'sequenceDelta': (0, 1_000_000), 'maxWorkers': (1, 8), 'maxMemoryGiB': (1, 64),
+    'sequenceDelta': (0, 1_000_000), 'timeDeltaSeconds': (0, 10_000_000_000),
+    'timeDigits': (0, 32), 'invalidCount': (0, 100_000), 'validCount': (0, 100_000),
+    'msgType': (-1000, 100_000), 'subMsgType': (-1000, 100_000),
+    'sendStatus': (-1000, 100_000), 'chatType': (-1000, 100_000),
+    'maxWorkers': (1, 8), 'maxMemoryGiB': (1, 64),
     'peakJobCommitBytes': (0, 2**52), 'jobMemoryLimitBytes': (0, 2**52),
     'exitCode': (-2**31, 2**32 - 1), 'failedCount': (0, 100_000_000),
     'providerHttpStatus': (100, 599),
@@ -78,7 +82,11 @@ NUMBERS = {
 ENUMS = {
     'field': frozenset(('peerUid', 'chatType', 'msgId', 'msgSeq', 'msgTime', 'record')),
     'valueType': frozenset(('missing', 'str', 'int', 'float', 'dict', 'list', 'NoneType', 'bool', 'other')),
+    'valueShape': frozenset(('missing', 'wrong_type', 'empty', 'zero', 'negative',
+                             'non_numeric', 'too_long', 'overflow', 'mismatch')),
     'direction': frozenset(('before', 'after')),
+    'queryMode': frozenset(('initial', 'paged', 'after_boundary', 'edge_asc', 'edge_desc',
+                            'history_by_id', 'gap_same_sec', 'gap_window')),
     'method': frozenset(('GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD')),
     'requestKind': frozenset(('image', 'copy', 'models', 'connection')),
     'exceptionType': frozenset(('Error', 'TypeError', 'ReferenceError', 'RangeError', 'SyntaxError',

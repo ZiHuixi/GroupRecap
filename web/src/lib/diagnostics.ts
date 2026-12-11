@@ -20,15 +20,21 @@ const identifier = /^[a-f0-9]{32}$/
 const token = /^[a-z][a-zA-Z0-9_.-]{0,79}$/
 const version = /^[0-9]{1,5}(\.[0-9]{1,5}){1,4}[a-zA-Z0-9.+-]{0,20}$/
 const evidenceKeys = [
-  'httpStatus', 'pageSize', 'entryIndex', 'sequenceDelta', 'maxWorkers', 'maxMemoryGiB',
+  'httpStatus', 'pageSize', 'entryIndex', 'sequenceDelta', 'timeDeltaSeconds', 'timeDigits',
+  'invalidCount', 'validCount', 'msgType', 'subMsgType', 'sendStatus', 'chatType',
+  'maxWorkers', 'maxMemoryGiB',
   'peakJobCommitBytes', 'jobMemoryLimitBytes', 'exitCode', 'failedCount', 'completedCount',
-  'requestedCount', 'sqliteCode', 'osError', 'sourceLine', 'field', 'valueType', 'direction', 'method',
+  'requestedCount', 'sqliteCode', 'osError', 'sourceLine', 'field', 'valueType', 'valueShape',
+  'direction', 'queryMode', 'method',
   'providerHttpStatus', 'requestKind', 'exceptionType', 'errorKind', 'vueInfo',
 ]
 const evidenceLabels = new Set([
   'peerUid', 'chatType', 'msgId', 'msgSeq', 'msgTime', 'record',
   'missing', 'str', 'int', 'float', 'dict', 'list', 'NoneType', 'bool', 'other',
-  'before', 'after', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'image', 'copy', 'models', 'connection',
+  'wrong_type', 'empty', 'zero', 'negative', 'non_numeric', 'too_long', 'overflow', 'mismatch',
+  'before', 'after',
+  'initial', 'paged', 'after_boundary', 'edge_asc', 'edge_desc', 'history_by_id', 'gap_same_sec', 'gap_window',
+  'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'image', 'copy', 'models', 'connection',
   'Error', 'TypeError', 'ReferenceError', 'RangeError', 'SyntaxError', 'URIError', 'EvalError',
   'AggregateError', 'DOMException', 'cannot_read_property', 'not_callable', 'undefined_variable',
   'failed_fetch', 'other', 'render', 'component_update', 'lifecycle', 'watcher', 'event_handler',

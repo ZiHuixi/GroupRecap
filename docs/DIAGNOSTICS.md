@@ -10,7 +10,7 @@
 
 | 错误码 | 如何定位 |
 | --- | --- |
-| `acquire.page.peer_mismatch`、`acquire.page.invalid_field`、`acquire.page.time_out_of_range`、`acquire.page.cursor_out_of_range` | QQ 采集在接纳当前页之前发现不一致。结合 `stage`、`field`、`entryIndex`、`direction` 或 `sequenceDelta` 读数查看，已提交断点可续传。 |
+| `acquire.page.peer_mismatch`、`acquire.page.invalid_field`、`acquire.page.time_out_of_range`、`acquire.page.cursor_out_of_range` | QQ 采集在接纳当前页之前发现不一致。结合 `stage`、`queryMode`、`field`、`valueType`、`valueShape`、`entryIndex`、`invalidCount`/`validCount`、`direction`、`sequenceDelta`、`timeDeltaSeconds` 及消息类型读数查看，已提交断点可续传。 |
 | `acquire.account.changed`、`acquire.transport.interrupted`、`acquire.capture.incomplete` | 核对连接、账号或尚未完成的读取区间。 |
 | `acquire.source.not_ready`、`acquire.source.unsupported`、`acquire.source.unavailable` | 核对来源进程、客户端版本、访问权限和接入阶段。 |
 | `acquire.snapshot.expired`、`acquire.snapshot.changed` | 重新读取来源，预览并冻结所选的范围。 |
