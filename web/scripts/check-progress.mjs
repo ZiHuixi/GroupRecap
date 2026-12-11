@@ -52,5 +52,12 @@ assert.deepEqual(pageDiag?.evidence, {
   field: 'msgTime', valueType: 'str', valueShape: 'zero', direction: 'after', queryMode: 'after_boundary',
   timeDeltaSeconds: 120, timeDigits: 13, invalidCount: 2, validCount: 998, msgType: 5, sendStatus: 3,
 })
+const memDiag = readDiagnostic({id: 'ef'.repeat(16), code: 'analysis.worker.memory_allocation', stage: 'measure',
+  evidence: {maxWorkers: 1, initialMaxWorkers: 4, fallbackAttempted: 'serial', memoryLimitHit: 'job',
+    peakProcessCommitBytes: 2147483648, totalProcesses: 3, peakJobCommitBytes: 3221225472,
+    jobMemoryLimitBytes: 3221225472, path: 'C:/private', memoryLimitHit2: 'job'}})
+assert.deepEqual(memDiag?.evidence, {maxWorkers: 1, initialMaxWorkers: 4, fallbackAttempted: 'serial',
+  memoryLimitHit: 'job', peakProcessCommitBytes: 2147483648, totalProcesses: 3,
+  peakJobCommitBytes: 3221225472, jobMemoryLimitBytes: 3221225472})
 stopped()
 console.log('Progress checks passed: stale SSE does not overwrite status and polling finds a saved result')

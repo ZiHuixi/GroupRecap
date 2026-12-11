@@ -14,6 +14,9 @@ import time
 ANALYSIS_MEMORY_BYTES = 3 * 1024**3
 JOB_OBJECT_LIMIT_JOB_MEMORY = 0x200
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+JOB_OBJECT_ASSOCIATE_COMPLETION_PORT = 7
+JOB_OBJECT_MSG_PROCESS_MEMORY_LIMIT = 9
+JOB_OBJECT_MSG_JOB_MEMORY_LIMIT = 10
 
 
 class _BasicLimits(ctypes.Structure):
@@ -40,6 +43,10 @@ class _ExtendedLimits(ctypes.Structure):
     ]
 
 
+class _CompletionAssociation(ctypes.Structure):
+    _fields_ = [('key', ctypes.c_void_p), ('port', ctypes.c_void_p)]
+
+
 class _BasicAccounting(ctypes.Structure):
     _fields_ = [
         ('user_time', ctypes.c_int64), ('kernel_time', ctypes.c_int64),
@@ -59,6 +66,9 @@ def _kernel():
         ('TerminateJobObject', [handle, ctypes.c_uint32], boolean),
         ('QueryInformationJobObject', [handle, ctypes.c_int, ctypes.c_void_p, dword, ctypes.c_void_p], boolean),
         ('CloseHandle', [handle], boolean),
+        ('CreateIoCompletionPort', [handle, handle, ctypes.c_size_t, dword], handle),
+        ('GetQueuedCompletionStatus', [handle, ctypes.POINTER(dword), ctypes.POINTER(ctypes.c_size_t),
+                                       ctypes.POINTER(ctypes.c_void_p), dword], boolean),
     ):
         function = getattr(kernel, name)
         function.argtypes, function.restype = arguments, result
@@ -120,6 +130,8 @@ class WindowsJob:
         if type(memory_bytes) is not int or not 1 <= memory_bytes <= maximum:
             raise ValueError('Analysis memory budget must be a positive integer')
         self.handle = None
+        self.port = None
+        self._limit_hit = None
         if os.name != 'nt':
             return
         self.kernel = _kernel()
@@ -133,6 +145,7 @@ class WindowsJob:
             _checked(self.kernel.SetInformationJobObject(
                 self.handle, 9, ctypes.byref(limits), ctypes.sizeof(limits),
             ))
+            self._watch_limits()
             _checked(self.kernel.AssignProcessToJobObject(self.handle, process.sentinel))
         except BaseException:
             try:
@@ -140,6 +153,45 @@ class WindowsJob:
             except OSError:
                 pass
             raise
+
+    def _watch_limits(self):
+        """Best effort: receive the kernel's memory-limit notifications.
+
+        Failure leaves the limit enforced; it only removes this diagnostic.
+        """
+        try:
+            port = self.kernel.CreateIoCompletionPort(ctypes.c_void_p(-1), None, 0, 1)
+            if not port:
+                return
+            association = _CompletionAssociation(None, port)
+            if not self.kernel.SetInformationJobObject(
+                    self.handle, JOB_OBJECT_ASSOCIATE_COMPLETION_PORT,
+                    ctypes.byref(association), ctypes.sizeof(association)):
+                self.kernel.CloseHandle(port)
+                return
+            self.port = port
+        except (AttributeError, OSError, TypeError, ctypes.ArgumentError):
+            self.port = None
+
+    def memory_limit_hit(self):
+        """'job', 'process' or 'none' for the memory-limit notices seen so far."""
+        if self.port is not None:
+            try:
+                size, key, overlapped = ctypes.c_uint32(), ctypes.c_size_t(), ctypes.c_void_p()
+                while self.kernel.GetQueuedCompletionStatus(
+                        self.port, ctypes.byref(size), ctypes.byref(key), ctypes.byref(overlapped), 0):
+                    if size.value == JOB_OBJECT_MSG_JOB_MEMORY_LIMIT:
+                        self._limit_hit = 'job'
+                    elif size.value == JOB_OBJECT_MSG_PROCESS_MEMORY_LIMIT and self._limit_hit is None:
+                        self._limit_hit = 'process'
+            except (OSError, ctypes.ArgumentError):
+                pass
+        return self._limit_hit or 'none'
+
+    def peak_process_commit_bytes(self):
+        if self.handle is None:
+            return None
+        return self._query(9, _ExtendedLimits).peak_process
 
     def _query(self, kind, structure):
         return _query(self.kernel, self.handle, kind, structure)
@@ -168,6 +220,9 @@ class WindowsJob:
         return True
 
     def close(self):
+        port, self.port = getattr(self, 'port', None), None
+        if port is not None:
+            self.kernel.CloseHandle(port)
         if self.handle is not None:
             _checked(self.kernel.CloseHandle(self.handle))
             self.handle = None

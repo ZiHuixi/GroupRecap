@@ -17,7 +17,7 @@
 | `archive.write.failed`、`archive.freeze.unavailable`、`archive.list.partial_failure` | 检查写入、已发布数据集或部分列表缺失。来源从归档元信息确认，库打不开时可省略该字段。 |
 | `archive.cleanup.busy`、`archive.cleanup.failed` | 等待使用临时副本的任务结束，再检查锁定、权限或清理状态。 |
 | `analysis.worker.start_failed`、`analysis.worker.failed`、`analysis.worker.exit_unconfirmed`、`analysis.worker.cleanup_pending` | 结合初始化、计算项、审核索引、发布等阶段及进程退出状态定位。可用的原数据仍能重新发起分析。 |
-| `analysis.worker.memory_allocation` | 有明确内存分配失败证据。核对任务冻结的进程数、工作内存上限、进程树峰值和退出码。默认 3 GiB，系统有余量时可先试 4 GiB，并保持范围与进程数以便比较。 |
+| `analysis.worker.memory_allocation` | 有明确内存分配失败证据：工作进程上报分配失败、退出码为 `0xc0000017`/`0xc000012d`/`0xc0000044`，或 Windows 作业对象通知内存上限已拒绝分配（`memoryLimitHit` 为 `job`/`process`）。核对进程数、工作内存上限、进程树与单进程峰值（`peakJobCommitBytes`、`peakProcessCommitBytes`）和退出码。多进程任务首次因此失败时，程序保持内存上限不变、自动降为单进程重试一次；诊断中的 `initialMaxWorkers` 与 `fallbackAttempted=serial` 表示已降级重试仍失败。接近上限但没有分配失败证据的退出仍记为 `analysis.worker.exit_unconfirmed`，峰值只作线索。默认 3 GiB，系统有余量时可先试 4 GiB，并保持范围与进程数以便比较。 |
 | `media.fetch.partial_failure`、`ai.request.failed`、`ai.request.interrupted` | 查看素材完成数、第三方状态或费用核对提示。 |
 | `export.budget.exceeded`、`export.write.failed` | 检查容量预算、渲染或产物写入阶段。 |
 | `desktop.start.failed`、`desktop.cleanup.failed`、`update.install.failed` | 按启动、清理、安装、试运行或回滚步骤查看，结合已恢复状态重试。 |

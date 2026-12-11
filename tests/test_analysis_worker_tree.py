@@ -242,6 +242,8 @@ def make_harness(tmp_path, monkeypatch):
 ])
 def test_analysis_exit_classification_preserves_evidence_and_status(make_harness, reported, code):
     harness = make_harness()
+    # A single-process task has no cheaper configuration to retry with.
+    harness.descriptor['execution'] = {'maxWorkers': 1, 'maxMemoryGiB': 3}
     harness.events.records = [dict(kind='progress', stage='publish', diagnosticStage='review_index',
                                    message='保存审核索引', progress=.9)]
     if reported is not None:
@@ -431,3 +433,101 @@ def test_state_pending_flag_protects_and_recovers_when_request_write_fails(make_
         assert harness.pins() == 0 and harness.input_references() == 0
     finally:
         recovered.close()
+
+
+def script_attempts(harness, monkeypatch, scripts, *, publish_on=None, exit_code=None):
+    """Give each supervisor attempt fresh fake IPC, process and events."""
+    import itertools
+    records, started, labels = iter(scripts), [], itertools.cycle(('cancel', 'gate'))
+
+    def queue_factory(**_kwargs):
+        harness.events = FakeQueue(harness)
+        harness.events.records = list(next(records))
+        return harness.events
+
+    def process_factory(**kwargs):
+        process = FakeProcess(harness)
+        harness.process = process
+        started.append(kwargs['args'][0]['execution']['maxWorkers'])
+        original = process.start
+
+        def start():
+            original()
+            if exit_code is not None:
+                process.exitcode = exit_code
+            if started and len(started) == publish_on:
+                (harness.paths.analyses / (harness.job.analysis_id + '.json')).write_text('{}')
+        process.start = start
+        return process
+
+    context = SimpleNamespace(Queue=queue_factory, Event=lambda: FakeEvent(harness, next(labels)),
+                              Process=process_factory)
+    monkeypatch.setattr(worker, 'multiprocessing', SimpleNamespace(get_context=lambda _method: context))
+    return started
+
+
+MEMORY_FAILURE = [dict(kind='error', stage='measure', memoryAllocation=True)]
+
+
+def test_memory_failure_retries_once_with_one_process_and_can_succeed(make_harness, monkeypatch):
+    harness = make_harness()
+    harness.descriptor['execution'] = {'maxWorkers': 4, 'maxMemoryGiB': 4}
+    started = script_attempts(harness, monkeypatch, [MEMORY_FAILURE, [dict(kind='done')]], publish_on=2)
+    harness.run()
+    assert started == [4, 1]
+    assert harness.job.stage == 'done' and not harness.job.snapshot().get('diagnostic')
+    calls = harness.calls
+    first_start = calls.index('root.start')
+    assert calls.index('job.terminate', first_start) < calls.index('root.start', first_start + 1)
+    assert harness.assigned_memory_bytes == 4 * 1024**3
+    assert not harness.supervisor.quarantined and not harness.held_worker_leases()
+
+
+def test_failed_serial_retry_reports_both_configurations_and_never_loops(make_harness, monkeypatch):
+    harness = make_harness()
+    harness.descriptor['execution'] = {'maxWorkers': 8, 'maxMemoryGiB': 3}
+    started = script_attempts(harness, monkeypatch, [MEMORY_FAILURE, MEMORY_FAILURE])
+    harness.run()
+    diagnostic = harness.job.snapshot()['diagnostic']
+    assert started == [8, 1]
+    assert diagnostic['code'] == 'analysis.worker.memory_allocation'
+    assert diagnostic['evidence']['initialMaxWorkers'] == 8
+    assert diagnostic['evidence']['maxWorkers'] == 1
+    assert diagnostic['evidence']['fallbackAttempted'] == 'serial'
+    assert '缩小分析日期范围' in diagnostic['nextAction']
+
+
+@pytest.mark.parametrize('failure', [
+    [dict(kind='error', stage='measure', memoryAllocation=False)],
+    [],
+])
+def test_non_memory_failures_are_not_retried(make_harness, monkeypatch, failure):
+    harness = make_harness()
+    harness.descriptor['execution'] = {'maxWorkers': 4, 'maxMemoryGiB': 3}
+    started = script_attempts(harness, monkeypatch, [failure])
+    harness.run()
+    assert started == [4]
+    assert harness.job.snapshot()['diagnostic']['code'] in (
+        'analysis.worker.failed', 'analysis.worker.exit_unconfirmed')
+    assert 'fallbackAttempted' not in harness.job.snapshot()['diagnostic']['evidence']
+
+
+@pytest.mark.parametrize('how', ['kernel_notice', 'quota_status'])
+def test_kernel_limit_notice_or_quota_status_are_explicit_memory_evidence(make_harness, monkeypatch, how):
+    harness = make_harness()
+    harness.descriptor['execution'] = {'maxWorkers': 1, 'maxMemoryGiB': 3}
+    if how == 'kernel_notice':
+        monkeypatch.setattr(FakeJob, 'memory_limit_hit', lambda self: 'job', raising=False)
+        monkeypatch.setattr(FakeJob, 'peak_process_commit_bytes', lambda self: 2 * 1024**3, raising=False)
+        script_attempts(harness, monkeypatch, [[]])
+    else:
+        script_attempts(harness, monkeypatch, [[]], exit_code=0xc0000044)
+    harness.run()
+    diagnostic = harness.job.snapshot()['diagnostic']
+    assert diagnostic['code'] == 'analysis.worker.memory_allocation'
+    assert diagnostic['evidence']['totalProcesses'] == 3
+    if how == 'kernel_notice':
+        assert diagnostic['evidence']['memoryLimitHit'] == 'job'
+        assert diagnostic['evidence']['peakProcessCommitBytes'] == 2 * 1024**3
+    else:
+        assert diagnostic['evidence'].get('memoryLimitHit') != 'job'

@@ -22,7 +22,8 @@ const version = /^[0-9]{1,5}(\.[0-9]{1,5}){1,4}[a-zA-Z0-9.+-]{0,20}$/
 const evidenceKeys = [
   'httpStatus', 'pageSize', 'entryIndex', 'sequenceDelta', 'timeDeltaSeconds', 'timeDigits',
   'invalidCount', 'validCount', 'msgType', 'subMsgType', 'sendStatus', 'chatType',
-  'maxWorkers', 'maxMemoryGiB',
+  'maxWorkers', 'maxMemoryGiB', 'initialMaxWorkers', 'peakProcessCommitBytes', 'totalProcesses', 'memoryLimitHit',
+  'fallbackAttempted',
   'peakJobCommitBytes', 'jobMemoryLimitBytes', 'exitCode', 'failedCount', 'completedCount',
   'requestedCount', 'sqliteCode', 'osError', 'sourceLine', 'field', 'valueType', 'valueShape',
   'direction', 'queryMode', 'method',
@@ -38,7 +39,7 @@ const evidenceLabels = new Set([
   'Error', 'TypeError', 'ReferenceError', 'RangeError', 'SyntaxError', 'URIError', 'EvalError',
   'AggregateError', 'DOMException', 'cannot_read_property', 'not_callable', 'undefined_variable',
   'failed_fetch', 'other', 'render', 'component_update', 'lifecycle', 'watcher', 'event_handler',
-  'scheduler', 'setup', 'unknown',
+  'scheduler', 'setup', 'unknown', 'job', 'process', 'none', 'serial',
 ])
 const safeEvidenceText: Record<string, RegExp> = {
   componentName: /^[A-Za-z][A-Za-z0-9_.-]{0,79}$/,

@@ -252,3 +252,20 @@ def test_third_provider_archive_is_usable_when_another_provider_fails(tmp_path, 
     finally:
         providers.unregister(provider)
         providers.register(providers.WECHAT_PROVIDER)
+
+
+def test_analysis_memory_evidence_allowlist_and_serial_fallback_action(tmp_path):
+    secret = 'C:/Users/private/analysis.db secret_text'
+    value = diag.record(tmp_path, 'analysis.worker.memory_allocation', 'analysis', 'measure',
+        recovery='archive_available', evidence={
+            'maxWorkers': 1, 'maxMemoryGiB': 3, 'initialMaxWorkers': 4, 'fallbackAttempted': 'serial',
+            'memoryLimitHit': 'job', 'peakProcessCommitBytes': 2 * 1024**3, 'totalProcesses': 3,
+            'peakJobCommitBytes': 3 * 1024**3, 'jobMemoryLimitBytes': 3 * 1024**3,
+            'path': secret, 'peak': secret, 'memoryLimitHit_extra': secret})
+    assert value['evidence'] == {
+        'maxWorkers': 1, 'maxMemoryGiB': 3, 'initialMaxWorkers': 4, 'fallbackAttempted': 'serial',
+        'memoryLimitHit': 'job', 'peakProcessCommitBytes': 2 * 1024**3, 'totalProcesses': 3,
+        'peakJobCommitBytes': 3 * 1024**3, 'jobMemoryLimitBytes': 3 * 1024**3}
+    assert '已自动降为单进程重试' in value['nextAction'] and secret not in json.dumps(value)
+    invalid = diag.sanitize(dict(value, evidence=dict(value['evidence'], memoryLimitHit='other', fallbackAttempted='parallel')))
+    assert 'memoryLimitHit' not in invalid['evidence'] and 'fallbackAttempted' not in invalid['evidence']
