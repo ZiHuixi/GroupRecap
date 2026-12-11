@@ -70,4 +70,4 @@ GroupRecap 将群聊记录转成可审核、可编辑、可分享的报告。QQ�
 - 传输见 [服务错误处理](../app/server.py)、[前端请求客户端](../web/src/api/http.ts) 和 [分析进度客户端](../web/src/api/progress.ts)。
 - 本机运行记录见 [应用日志](../app/infra/log.py)、[资源采样](../app/infra/performance.py)、[启动器](../app/launcher.py) 和 [更新器](../app/infra/update_install.py)。
 
-用户反馈入口、稳定错误码和覆盖验收见[诊断与反馈](DIAGNOSTICS.md)。
+用户反馈入口、稳定错误码和覆盖验收见 [诊断与反馈](DIAGNOSTICS.md)。
