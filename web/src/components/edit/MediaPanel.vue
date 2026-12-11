@@ -287,7 +287,7 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
               <p v-if="localOnly && missingImages" class="muted">可先获取已有原图，缺图时再连原 QQ 账号。</p>
             </div>
             <button v-if="startingQQ || qq?.state === 'stopped'" class="btn btn-sm" :disabled="startingQQ" @click="startQQ()">启动连接</button>
-            <RouterLink v-else-if="qq?.state === 'unprepared'" class="btn btn-sm" :to="{name:'new'}">前往 QQ 连接设置</RouterLink>
+            <RouterLink v-else-if="qq?.state === 'unprepared'" class="btn btn-sm" :to="qq?.setupRoute || {name:'qq'}">前往 QQ 连接设置</RouterLink>
           </div>
           <p v-if="qqError" class="warn" role="alert">{{qqError}}</p>
           <div v-if="missingImages || fetching" class="media-actions">

@@ -67,6 +67,7 @@ const scale = ref(1)
 const failed = ref(false)
 let observer: IntersectionObserver | null = null
 let resizeObserver: ResizeObserver | null = null
+let measureRaf = 0
 let inflight: AbortController | null = null
 let destroyed = false
 /** 是否在视野内。不在视野时一律不发请求 —— 卸载之后属性变了也不该偷偷加载。 */
@@ -132,7 +133,13 @@ function measure() {
 onMounted(() => {
   measure()
   if (host.value) {
-    resizeObserver = new ResizeObserver(measure)
+    resizeObserver = new ResizeObserver(() => {
+      if (measureRaf) window.cancelAnimationFrame(measureRaf)
+      measureRaf = window.requestAnimationFrame(() => {
+        measureRaf = 0
+        measure()
+      })
+    })
     resizeObserver.observe(host.value)
   }
   //: rootMargin 是「缓冲」不是「常驻」：离视野还有 160px 就开始装，走出去 240px 才卸，
@@ -156,6 +163,7 @@ watch(() => [props.reportId, props.template, props.plan, props.context], () => {
 
 onBeforeUnmount(() => {
   destroyed = true
+  if (measureRaf) window.cancelAnimationFrame(measureRaf)
   observer?.disconnect()
   resizeObserver?.disconnect()
   inflight?.abort()

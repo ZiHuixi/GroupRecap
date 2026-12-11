@@ -20,7 +20,7 @@ IDENT = re.compile(r'[a-f0-9]{32}')
 VERSION = re.compile(r'[0-9]{1,5}(?:\.[0-9]{1,5}){1,4}(?:[a-zA-Z0-9.+-]{0,20})')
 
 COMPONENTS = frozenset(('api', 'acquire', 'archive', 'analysis', 'review', 'editor', 'template',
-                        'media', 'ai', 'export', 'storage', 'desktop', 'update'))
+                        'media', 'ai', 'export', 'storage', 'desktop', 'update', 'client'))
 STAGES = frozenset(('request', 'discover', 'connect', 'prepare', 'inspect', 'preview',
                     'read', 'page', 'boundary', 'edge', 'coverage', 'project', 'verify',
                     'archive', 'list', 'freeze', 'queued', 'start', 'bootstrap', 'limit', 'load',
@@ -31,6 +31,7 @@ RECOVERY = frozenset(('unknown', 'checkpoint_preserved', 'archive_available', 'p
                       'not_published', 'cleanup_pending', 'rolled_back', 'retained'))
 
 CATALOG = {
+    'client.runtime': ('工作台页面发生运行错误', '查看诊断中的组件和代码位置后重试'),
     'request.rejected': ('请求未通过当前操作校验', '检查当前操作要求并刷新页面后重试'),
     'request.invalid': ('请求参数校验失败', '检查表单输入后重试'),
     'operation.failed': ('该步骤未完成', '重试该步骤，若再次失败请复制诊断'),
@@ -72,7 +73,7 @@ NUMBERS = {
     'exitCode': (-2**31, 2**32 - 1), 'failedCount': (0, 100_000_000),
     'providerHttpStatus': (100, 599),
     'completedCount': (0, 100_000_000), 'requestedCount': (0, 100_000_000),
-    'sqliteCode': (0, 65535), 'osError': (0, 65535),
+    'sqliteCode': (0, 65535), 'osError': (0, 65535), 'sourceLine': (1, 10_000_000),
 }
 ENUMS = {
     'field': frozenset(('peerUid', 'chatType', 'msgId', 'msgSeq', 'msgTime', 'record')),
@@ -80,6 +81,16 @@ ENUMS = {
     'direction': frozenset(('before', 'after')),
     'method': frozenset(('GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD')),
     'requestKind': frozenset(('image', 'copy', 'models', 'connection')),
+    'exceptionType': frozenset(('Error', 'TypeError', 'ReferenceError', 'RangeError', 'SyntaxError',
+                                'URIError', 'EvalError', 'AggregateError', 'DOMException')),
+    'errorKind': frozenset(('cannot_read_property', 'not_callable', 'undefined_variable',
+                            'failed_fetch', 'other')),
+    'vueInfo': frozenset(('render', 'component_update', 'lifecycle', 'watcher', 'event_handler',
+                          'scheduler', 'setup', 'unknown')),
+}
+SAFE_EVIDENCE_TEXT = {
+    'componentName': re.compile(r'[A-Za-z][A-Za-z0-9_.-]{0,79}'),
+    'sourceFile': re.compile(r'[A-Za-z0-9_.-]{1,120}'),
 }
 
 
@@ -107,6 +118,10 @@ def sanitize(value):
              if type(evidence.get(key)) is int and low <= evidence[key] <= high}
     for key, allowed in ENUMS.items():
         if item := _allowed(evidence.get(key), allowed, None):
+            facts[key] = item
+    for key, pattern in SAFE_EVIDENCE_TEXT.items():
+        item = evidence.get(key)
+        if isinstance(item, str) and pattern.fullmatch(item):
             facts[key] = item
     item_id = evidence.get('itemId')
     if isinstance(item_id, str):

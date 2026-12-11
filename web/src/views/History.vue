@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { deleteHistoryTask, deleteUnreferencedArchive, fetchHistory, fetchUnreferencedArchives, historyBusy, historyDate, historyReady, historyTaskPath, napcatAction, qqGroupAvatar, type HistoryTask, type UnreferencedArchive } from '../api/napcat'
 import { analyzeArchive, fetchAllArchives, fetchProviders, type ArchiveEntry, type ProviderMeta } from '../api/providers'
+import { deleteWechatArchive } from '../api/wechat'
 import DiagnosticCard from '../components/DiagnosticCard.vue'
 import { readDiagnostic, type Diagnostic } from '../lib/diagnostics'
 import { deleteAnalysis } from '../api/analysis'
@@ -205,15 +206,53 @@ async function removeTask(task: HistoryTask) {
     ++refreshId
     const wasSelected = selected.value?.id === task.id
     tasks.value = tasks.value.filter(row => row.id !== task.id)
+    if (sourceFilter.value !== 'all' && !historySources.value.some(opt => opt.id === sourceFilter.value)) {
+      sourceFilter.value = 'all'
+    }
     if (wasSelected) {
-      const next = tasks.value[0]
+      const next = filteredTasks.value[0]
+      const nextExt = filteredExternal.value[0]
       if (next) select(next)
+      else if (nextExt) selectArchive(nextExt)
       else {
         activeId.value = ''
         await router.replace({ name: 'history' })
       }
     }
     await refresh()
+    await refreshArchives()
+  } finally { busy.value = false }
+}
+
+async function removeExternalArchive(entry: ArchiveEntry) {
+  busy.value = true
+  actionError.value = ''
+  try {
+    const result = await deleteWechatArchive(entry.dataset.corpusId, entry.dataset.datasetId)
+    storageNotice.value = result.archiveRemoved
+      ? `已移除消息归档，释放约 ${bytes(result.reclaimedBytes)}。`
+      : '聊天记录已删除。剩余消息归档可在本页查看。'
+    const deletedKey = `${entry.provider}:${entry.dataset.datasetId}`
+    const wasSelected = selectedArchive.value
+      ? `${selectedArchive.value.provider}:${selectedArchive.value.dataset.datasetId}` === deletedKey
+      : false
+    externalArchives.value = externalArchives.value.filter(
+      item => `${item.provider}:${item.dataset.datasetId}` !== deletedKey,
+    )
+    if (sourceFilter.value !== 'all' && !historySources.value.some(opt => opt.id === sourceFilter.value)) {
+      sourceFilter.value = 'all'
+    }
+    if (wasSelected) {
+      const nextExt = filteredExternal.value[0]
+      const nextTask = filteredTasks.value[0]
+      if (nextExt) selectArchive(nextExt)
+      else if (nextTask) select(nextTask)
+      else {
+        activeArchiveKey.value = ''
+        await router.replace({ name: 'history' })
+      }
+    }
+    await refreshProviderArchives()
     await refreshArchives()
   } finally { busy.value = false }
 }
@@ -322,7 +361,7 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
         </template>
         <template v-else>
           <RouterLink class="btn" :to="{ name: 'wechat' }"><WorkspaceIcon name="new" :size="17" /> 从微信获取</RouterLink>
-          <RouterLink class="btn" :to="{ name: 'new' }"><WorkspaceIcon name="new" :size="17" /> 从 QQ 获取</RouterLink>
+          <RouterLink class="btn" :to="{ name: 'qq' }"><WorkspaceIcon name="new" :size="17" /> 从 QQ 获取</RouterLink>
         </template>
       </div>
     </header>
@@ -373,6 +412,10 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
               <small class="muted num">{{ historyDate(entry.dataset.startMs / 1000) }} — {{ historyDate(entry.dataset.endMs / 1000) }} · {{ entry.archived.toLocaleString('zh-CN') }} 条</small>
             </span>
           </button>
+          <DeleteListAction v-if="entry.provider === 'wechat'"
+            :item="`${entry.groupName || entry.dataset.corpusId.slice(0, 8)} · ${historyDate(entry.dataset.startMs / 1000)} 至 ${historyDate(entry.dataset.endMs / 1000)}`"
+            label="删除聊天记录" description="将删除这条微信聊天记录。最后一条引用删除后，本机消息归档也会清理。"
+            :remove="() => removeExternalArchive(entry)" :disabled="busy" />
         </div>
       </div>
       <section v-if="selectedArchive" class="card history-detail">

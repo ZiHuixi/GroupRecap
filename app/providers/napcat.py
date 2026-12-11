@@ -64,19 +64,19 @@ class NapCatMediaAdapter:
         status = app_state.napcat.status()
         if not status["connected"]:
             if status["running"]:
-                return MediaConnectionState(True, "starting", status["message"], "/new", "前往 QQ 连接设置")
+                return MediaConnectionState(True, "starting", status["message"], "/qq", "前往 QQ 连接设置")
             if not status["prepared"]:
-                return MediaConnectionState(True, "unprepared", "请先准备 NapCat 运行环境", "/new", "前往 QQ 连接设置")
-            return MediaConnectionState(True, "stopped", "NapCat 未连接", "/new", "前往 QQ 连接设置")
+                return MediaConnectionState(True, "unprepared", "请先准备 NapCat 运行环境", "/qq", "前往 QQ 连接设置")
+            return MediaConnectionState(True, "stopped", "NapCat 未连接", "/qq", "前往 QQ 连接设置")
         account = status.get("account") or {}
         uin = str(account.get("uin") or "")
         if uin in {"", "0"} or account.get("online") is False:
-            return MediaConnectionState(True, "login", "请在 QQ 窗口登录或完成账号验证", "/new", "前往 QQ 连接设置")
+            return MediaConnectionState(True, "login", "请在 QQ 窗口登录或完成账号验证", "/qq", "前往 QQ 连接设置")
         if uin != str(export.meta.raw["account"]):
-            return MediaConnectionState(True, "wrongAccount", "请切换到此报告的原 QQ 账号", "/new", "前往 QQ 连接设置")
+            return MediaConnectionState(True, "wrongAccount", "请切换到此报告的原 QQ 账号", "/qq", "前往 QQ 连接设置")
         if status.get("busy"):
-            return MediaConnectionState(True, "busy", "QQ 正在处理其他查询", "/new", "前往 QQ 连接设置")
-        return MediaConnectionState(True, "ready", "NapCat 已连接，原 QQ 账号在线", "/new", "前往 QQ 连接设置")
+            return MediaConnectionState(True, "busy", "QQ 正在处理其他查询", "/qq", "前往 QQ 连接设置")
+        return MediaConnectionState(True, "ready", "NapCat 已连接，原 QQ 账号在线", "/qq", "前往 QQ 连接设置")
 
     def classify_keys(self, export: Any, keys: Sequence[str]) -> Mapping[str, MediaChannel]:
         return {key: MediaChannel.BRIDGE for key in keys}
@@ -91,7 +91,7 @@ NAPCAT_PROVIDER = ProviderSpec(
     id="napcat",
     display_name="QQ",
     exporter_name="GroupRecap / NapCat",
-    acquire_route="/new",
+    acquire_route="/qq",
     acquire_label="从 QQ 获取",
     face_collection="qq-faces",
     face_label="QQ 表情",

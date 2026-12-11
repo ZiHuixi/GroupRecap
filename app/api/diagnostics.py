@@ -79,6 +79,29 @@ def recent(request: Request):
     return {'diagnostics': _store(request).recent()}
 
 
+@router.post('/client-runtime')
+async def client_runtime(request: Request):
+    """Persist a small, allowlisted summary of an uncaught browser exception."""
+    try:
+        if int(request.headers.get('content-length', '0')) > 4096:
+            raise HTTPException(413, '诊断内容过大')
+        raw = bytearray()
+        async for chunk in request.stream():
+            raw.extend(chunk)
+            if len(raw) > 4096:
+                raise HTTPException(413, '诊断内容过大')
+        body = json.loads(raw)
+    except (ValueError, UnicodeError):
+        raise HTTPException(400, '诊断内容无法读取') from None
+    if not isinstance(body, dict):
+        raise HTTPException(400, '诊断内容格式无效')
+    evidence = body.get('evidence')
+    if not isinstance(evidence, dict):
+        evidence = {}
+    value = record(root(request), 'client.runtime', 'client', 'render', evidence=evidence)
+    return {'diagnostic': value}
+
+
 @router.get('/{diagnostic_id}')
 def preview(request: Request, diagnostic_id: str):
     value = _store(request).get(diagnostic_id)

@@ -959,6 +959,7 @@ onBeforeUnmount(() => {
   if (leaveTimer) window.clearTimeout(leaveTimer)
   if (moveRaf) window.cancelAnimationFrame(moveRaf)
   if (scrollRaf) window.cancelAnimationFrame(scrollRaf)
+  if (boxRaf) window.cancelAnimationFrame(boxRaf)
   if (boxWatch) boxWatch.disconnect()
   document.removeEventListener('mouseup', onDragRelease, true)
   document.removeEventListener('touchend', onDragRelease, true)
@@ -973,6 +974,7 @@ onBeforeUnmount(() => {
  * 这里不走 schedulePreview：进页面就该看到东西，不该额外等待防抖。
  */
 let boxWatch: ResizeObserver | null = null
+let boxRaf = 0
 
 onMounted(() => {
   void renderPreview()
@@ -980,9 +982,15 @@ onMounted(() => {
   if (el) {
     boxWatch = new ResizeObserver(([entry]) => {
       if (!entry) return
-      boxW.value = entry.contentRect.width
-      boxH.value = entry.contentRect.height
-      placeHot()
+      const { width, height } = entry.contentRect
+      if (boxRaf) window.cancelAnimationFrame(boxRaf)
+      boxRaf = window.requestAnimationFrame(() => {
+        boxRaf = 0
+        if (boxW.value === width && boxH.value === height) return
+        boxW.value = width
+        boxH.value = height
+        placeHot()
+      })
     })
     boxWatch.observe(el)
   }

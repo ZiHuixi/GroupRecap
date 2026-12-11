@@ -314,8 +314,15 @@ def test_third_provider_registration_and_api(tmp_path):
         with TestClient(app) as client:
             resp = client.get("/api/providers")
             assert resp.status_code == 200
-            ids = {p["id"] for p in resp.json()["providers"]}
-            assert {"napcat", "wechat", "mock_telegram"} <= ids
+            by_id = {p["id"]: p for p in resp.json()["providers"]}
+            assert {"napcat", "wechat", "mock_telegram"} <= set(by_id)
+            assert by_id["napcat"]["acquireRoute"] == "/qq"
+            assert by_id["wechat"]["acquireRoute"] == "/wechat"
+            qq_state = providers.get("napcat").media.connection_state(
+                app.state,
+                SimpleNamespace(meta=SimpleNamespace(raw={"account": "10001"})),
+            )
+            assert qq_state.setup_route == "/qq"
 
             archives_resp = client.get("/api/archives")
             assert archives_resp.status_code == 200

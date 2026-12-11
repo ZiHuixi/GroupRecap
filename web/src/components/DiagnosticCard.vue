@@ -7,6 +7,26 @@ const text = computed(() => serializeDiagnostic(props.diagnostic))
 const manual = ref(false)
 const copied = ref(false)
 const field = ref<HTMLTextAreaElement>()
+const runtimeDetails = computed(() => {
+  const evidence = props.diagnostic.evidence || {}
+  const kinds: Record<string, string> = {
+    cannot_read_property: '读取属性失败', not_callable: '调用了不可调用的值',
+    undefined_variable: '引用了未定义变量', failed_fetch: '网络请求失败', other: '未分类异常',
+  }
+  const phases: Record<string, string> = {
+    render: '渲染组件', component_update: '更新组件', lifecycle: '组件生命周期', watcher: '侦听器',
+    event_handler: '事件处理', scheduler: '渲染调度', setup: '组件初始化', unknown: '未知阶段',
+  }
+  const details: string[] = []
+  if (typeof evidence.exceptionType === 'string') details.push(evidence.exceptionType)
+  if (typeof evidence.errorKind === 'string') details.push(kinds[evidence.errorKind] || evidence.errorKind)
+  if (typeof evidence.vueInfo === 'string') details.push(phases[evidence.vueInfo] || evidence.vueInfo)
+  if (typeof evidence.componentName === 'string') details.push(`组件 ${evidence.componentName}`)
+  if (typeof evidence.sourceFile === 'string') {
+    details.push(`代码位置 ${evidence.sourceFile}${typeof evidence.sourceLine === 'number' ? `:${evidence.sourceLine}` : ''}`)
+  }
+  return details
+})
 watch(() => props.diagnostic.id, () => { manual.value = false; copied.value = false })
 
 async function copy() {
@@ -26,6 +46,7 @@ async function copy() {
   <section class="desk-alert diagnostic" aria-label="操作诊断">
     <strong>{{ stages[diagnostic.stage] || diagnostic.stage }} · {{ diagnostic.message }}</strong>
     <p>{{ recoveryLabels[diagnostic.recoveryState] || recoveryLabels.unknown }}。{{ diagnostic.nextAction }}。</p>
+    <p v-if="runtimeDetails.length" class="tiny">{{ runtimeDetails.join(' · ') }}</p>
     <p class="tiny muted">{{ diagnostic.code }} · <code>{{ diagnostic.id }}</code></p>
     <div class="desk-actions">
       <button class="btn btn-sm" type="button" @click="copy">{{ copied ? '已复制诊断' : '复制诊断' }}</button>
