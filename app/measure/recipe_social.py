@@ -234,8 +234,9 @@ def social_recipe(operation, metric, ctx, out):
             facts = {"note": "共 %d 次互动，%d 种动作" % (total, len(verbs))}
             tails = getattr(metric, "interact_tails", None)
             if tails:
+                top_tails = sorted(tails.items(), key=lambda kv: (-kv[1], kv[0]))[:8]
                 facts["tailExamples"] = [
-                    {"text": tail, "count": count} for tail, count in tails.most_common(8)
+                    {"text": tail, "count": count} for tail, count in top_tails
                 ]
             out.facts("main", **facts)
     elif operation == "forward":
