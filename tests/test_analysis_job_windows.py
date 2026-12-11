@@ -167,6 +167,9 @@ def test_spawn_descendants_share_job_and_whole_tree_stops_without_touching_outsi
             exit_root.set()
             root.join(3)
             assert root.exitcode == 13
+            deadline = time.monotonic() + 3
+            while owner.usage()['activeProcesses'] != 2 and time.monotonic() < deadline:
+                time.sleep(0.02)
             assert owner.usage()['activeProcesses'] == 2
         if action == 'close':
             owner.close()
