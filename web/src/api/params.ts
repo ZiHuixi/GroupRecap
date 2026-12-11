@@ -1,6 +1,7 @@
 // params: HTTP resource functions and their response readers.
 import type { ParamsPayload } from '../types'
 import { API_BASE, ApiError, asRecord, readError, requestJSON, fetchLocal } from './http'
+import { readDiagnostic, surfaceDiagnostic } from '../lib/diagnostics'
 import type { Analysis, AnalysisParameters, InputSettings, ItemParameters, ItemParams, Privacy } from '../types/analysis'
 
 export function fetchAnalysisParameters(id: string): Promise<AnalysisParameters> {
@@ -18,8 +19,15 @@ export async function reanalyzeItems(id: string, changes: ItemParams, inputSetti
     body: JSON.stringify({ changes, ...(inputSettings ? { inputSettings } : {}), ...(privacy ? { privacy } : {}) })
   })
   while(true){
-    const state=await requestJSON<{done:boolean;error?:string;cancelled?:boolean;message?:string}>('/analysis/'+encodeURIComponent(job.analysisId)+'/status')
-    if(state.done){if(state.error||state.cancelled)throw new ApiError(state.error||state.message||'分析已取消');return requestJSON<Analysis>('/analysis/'+encodeURIComponent(job.analysisId))}
+    const state=await requestJSON<{done:boolean;error?:string;cancelled?:boolean;message?:string;diagnostic?:unknown}>('/analysis/'+encodeURIComponent(job.analysisId)+'/status')
+    if(state.done){
+      if(state.error||state.cancelled){
+        const diag=readDiagnostic(state.diagnostic)
+        surfaceDiagnostic(diag)
+        throw new ApiError(state.error||state.message||'分析已取消', 0, diag)
+      }
+      return requestJSON<Analysis>('/analysis/'+encodeURIComponent(job.analysisId))
+    }
     await new Promise(resolve=>setTimeout(resolve,500))
   }
 }

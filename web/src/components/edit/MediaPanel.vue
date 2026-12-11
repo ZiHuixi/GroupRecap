@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import DiagnosticCard from '../DiagnosticCard.vue'
-import { surfaceDiagnostic, type Diagnostic } from '../../lib/diagnostics'
+import { readDiagnostic, surfaceDiagnostic, type Diagnostic } from '../../lib/diagnostics'
 import WorkspaceIcon from '../WorkspaceIcon.vue'
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError, requestJSON } from '../../api/http'
@@ -155,6 +155,7 @@ async function poll() {
       error.value = e.message
       return
     }
+    if (e instanceof ApiError && e.diagnostic) surfaceDiagnostic(e.diagnostic)
     status.value = '素材任务状态暂不可读，正在重新连接…'
     pollFailures += 1
     timer = setTimeout(poll, 1000 * 2 ** Math.min(pollFailures, 3))
@@ -222,7 +223,7 @@ const mb=(bytes=0)=>(bytes/1000000).toFixed(2)+' MB'
       <header><div class="desk-title"><span class="desk-glyph"><WorkspaceIcon name="media" :size="22" /></span><h1 id="media-title">报告素材</h1></div><button class="btn btn-sm" :disabled="fetching" @click="emit('close')">返回版式编辑</button></header>
       <div class="media-body">
         <div v-if="error" class="warn" role="alert">{{error}}</div><p v-if="showCalculating" role="status">正在计算素材方案…</p>
-        <DiagnosticCard v-if="active?.diagnostic" :diagnostic="active.diagnostic" />
+        <DiagnosticCard v-if="active?.diagnostic" :diagnostic="readDiagnostic(active.diagnostic) || active.diagnostic" />
         <template v-if="manifest">
           <fieldset class="media-schemes" :disabled="busy || fetching">
             <legend>素材方案</legend>

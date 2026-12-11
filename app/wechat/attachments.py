@@ -10,6 +10,7 @@ from uuid import uuid4
 from PIL import Image
 
 from ..corpus.store import DISK_RESERVE_BYTES
+from ..infra.diagnostics import error_evidence, merge_evidence
 from ..media.local import read_image
 from .source import SnapshotError, _local_path, _stamp
 
@@ -43,13 +44,15 @@ def verify(path, stamp, kind, role, expect_md5='', *, destination=None, stopped=
     target_dir = Path(destination) if destination is not None else None
     if target_dir:
         if shutil.disk_usage(target_dir.parent).free - stamp[1] < DISK_RESERVE_BYTES:
-            raise SnapshotError('磁盘可用空间不足，无法归档附件')
+            raise SnapshotError('磁盘可用空间不足，无法归档附件',
+                                evidence={'subReason': 'disk_space_low', 'failureStage': 'attachment_verify'})
         target_dir.mkdir(exist_ok=True)
     scratch = target_dir / ('pending-' + uuid4().hex + '.tmp') if target_dir else None
     try:
         path = _local_path(path)
         if _stamp(path) != stamp:
-            raise SnapshotError('授权附件已变化，请重新读取并预览')
+            raise SnapshotError('授权附件已变化，请重新读取并预览', reason='changed',
+                                evidence={'subReason': 'snapshot_changed', 'failureStage': 'attachment_verify'})
         if not 0 < stamp[1] <= MAX_BYTES:
             return 'decodeFailed', '', 0
         with path.open('rb') as source, scratch.open('xb') if scratch else nullcontext() as output:
@@ -60,7 +63,8 @@ def verify(path, stamp, kind, role, expect_md5='', *, destination=None, stopped=
                     raise InterruptedError
                 size += len(chunk)
                 if size > stamp[1]:
-                    raise SnapshotError('授权附件已变化，请重新读取并预览')
+                    raise SnapshotError('授权附件已变化，请重新读取并预览', reason='changed',
+                                        evidence={'subReason': 'snapshot_changed', 'failureStage': 'attachment_verify'})
                 digest.update(chunk)
                 if expect_md5 and role == 'original':
                     original.update(chunk)
@@ -68,7 +72,8 @@ def verify(path, stamp, kind, role, expect_md5='', *, destination=None, stopped=
                     output.write(chunk)
         valid = _valid(kind, scratch or path, header, role)
         if _stamp(path) != stamp or size != stamp[1]:
-            raise SnapshotError('授权附件已变化，请重新读取并预览')
+            raise SnapshotError('授权附件已变化，请重新读取并预览', reason='changed',
+                                evidence={'subReason': 'snapshot_changed', 'failureStage': 'attachment_verify'})
         if expect_md5 and role == 'original' and original.hexdigest() != expect_md5:
             valid = False
         key = digest.hexdigest()
@@ -79,9 +84,13 @@ def verify(path, stamp, kind, role, expect_md5='', *, destination=None, stopped=
         return (role if valid else 'decodeFailed'), key, size
     except FileNotFoundError:
         return 'sourceMissing', '', 0
-    except OSError:
+    except OSError as error:
         if scratch:
-            raise SnapshotError('归档附件读写失败，请核对源文件和本地数据目录') from None
+            raise SnapshotError(
+                '归档附件读写失败，请核对源文件和本地数据目录',
+                evidence=merge_evidence({'subReason': 'attachment_io_failed', 'failureStage': 'attachment_verify'},
+                                        error_evidence(error)),
+            ) from None
         return 'decodeFailed', '', 0
     finally:
         if scratch:

@@ -4,9 +4,11 @@ from PIL import Image
 
 from .ai_batch import contexts, task_groups, excluded
 from .analysis import _load
+from .diagnostics import DiagnosticHTTPError
 from ..deliver import ai_images, ai_cost
 from ..deliver.ai import copy_transport, validate_config, request_messages
 from ..deliver.ai_packing import prepare
+from ..infra.diagnostics import error_evidence, merge_evidence
 
 router = APIRouter(prefix='/api/ai')
 
@@ -102,8 +104,11 @@ def image_thumbnail(request: Request, job_id: str, index: int):
         raise HTTPException(404, '本次任务没有这张图片')
     try:
         data = ai_images.thumbnail(state.paths, resources[index])
-    except (OSError, ValueError, OverflowError, Image.DecompressionBombError):
-        raise HTTPException(404, '缩略图已无法读取') from None
+    except (OSError, ValueError, OverflowError, Image.DecompressionBombError) as error:
+        raise DiagnosticHTTPError(
+            404, '缩略图已无法读取', 'request.rejected', 'ai', 'fetch',
+            evidence=merge_evidence(error_evidence(error), {'subReason': 'media_asset_missing'}),
+        ) from None
     return Response(data, media_type='image/webp', headers={'Cache-Control': 'private, max-age=3600'})
 
 

@@ -52,7 +52,7 @@ globalThis.document={getElementById:()=>null}
 globalThis.fetch=(url,{signal})=>new Promise(resolve=>pending.push({url,signal,resolve}))
 globalThis.__auditFixture=fixture
 const httpURL=moduleURL(`export const API_BASE='/api';export const fetchLocal=(...args)=>globalThis.fetch(...args);export async function requestJSON(){return globalThis.__auditFixture};export async function readError(){return 'error'}`)
-const diagnosticsURL=moduleURL(`export const readDiagnostic=value=>value;export function surfaceDiagnostic(){}`)
+const diagnosticsURL=moduleURL(`export const readDiagnostic=value=>value;export function surfaceDiagnostic(){};export function localDiagnostic(){}`)
 const routerURL=moduleURL(`export function onBeforeRouteLeave(){};export function onBeforeRouteUpdate(){};export function useRouter(){return {replace:async()=>{},push:async()=>{}}}`)
 const streamURL=moduleURL(transpile(readFileSync(new URL('../src/lib/context-stream.ts',import.meta.url),'utf8')))
 const rulesURL=moduleURL(transpile(readFileSync(new URL('../src/lib/text-audit.ts',import.meta.url),'utf8')))

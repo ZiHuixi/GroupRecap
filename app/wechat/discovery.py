@@ -10,6 +10,8 @@ try:
 except ImportError:
     winreg = None
 
+from ..infra.diagnostics import error_evidence, merge_evidence
+
 XWECHAT_DIRNAME = 'xwechat_files'
 DB_STORAGE = 'db_storage'
 ACCOUNT_DIR = re.compile(r'^(?P<wxid>.+?)_(?P<suffix>[0-9a-fA-F]{4})\Z')
@@ -19,6 +21,11 @@ REQUIRED_DATABASES = ('session/session.db', 'contact/contact.db', 'message/messa
 
 class DiscoveryError(ValueError):
     """Messages are safe for logs and the workbench."""
+
+    def __init__(self, message, *, reason='unavailable', evidence=None):
+        super().__init__(message)
+        self.reason = reason
+        self.evidence = dict(evidence) if evidence else {}
 
 
 def _reg_value(path, name):
@@ -179,12 +186,25 @@ def resolve(folder):
     try:
         selected = Path(folder).expanduser()
         if not selected.is_absolute():
-            raise DiscoveryError('请选择本地磁盘中的微信数据目录')
+            raise DiscoveryError(
+                '请选择本地磁盘中的微信数据目录',
+                reason='unavailable',
+                evidence={'subReason': 'path_not_absolute', 'failureStage': 'resolve'},
+            )
         selected = selected.resolve(strict=True)
-    except OSError:
-        raise DiscoveryError('所选目录不存在，请在微信「设置 → 文件管理」确认数据位置') from None
+    except OSError as error:
+        raise DiscoveryError(
+            '所选目录不存在，请在微信「设置 → 文件管理」确认数据位置',
+            reason='not_ready',
+            evidence=merge_evidence({'subReason': 'path_not_found', 'failureStage': 'resolve'},
+                                    error_evidence(error)),
+        ) from None
     if not selected.is_dir():
-        raise DiscoveryError('请选择微信数据目录，而不是单个文件')
+        raise DiscoveryError(
+            '请选择微信数据目录，而不是单个文件',
+            reason='unavailable',
+            evidence={'subReason': 'path_is_file', 'failureStage': 'resolve'},
+        )
     candidates = [selected]
     if selected.name == DB_STORAGE:
         candidates.append(selected.parent)
@@ -203,10 +223,22 @@ def resolve(folder):
         for account in _accounts_under(candidate):
             return account
     if any((selected / name).is_file() for name in ('Weixin.exe', 'WeChat.exe')):
-        raise DiscoveryError('这是微信程序安装目录，请选择 xwechat_files 或其中的账号文件夹')
+        raise DiscoveryError(
+            '这是微信程序安装目录，请选择 xwechat_files 或其中的账号文件夹',
+            reason='unavailable',
+            evidence={'subReason': 'install_dir_selected', 'failureStage': 'resolve'},
+        )
     if (selected / 'Msg').is_dir() or (selected / 'MicroMsg.db').is_file():
-        raise DiscoveryError('检测到旧版微信 3.x 数据，当前只支持 Windows 微信 4.x')
-    raise DiscoveryError('未找到 db_storage。请选择 xwechat_files、账号目录或 db_storage 本身')
+        raise DiscoveryError(
+            '检测到旧版微信 3.x 数据，当前只支持 Windows 微信 4.x',
+            reason='unsupported',
+            evidence={'subReason': 'legacy_wechat_v3', 'failureStage': 'resolve'},
+        )
+    raise DiscoveryError(
+        '未找到 db_storage。请选择 xwechat_files、账号目录或 db_storage 本身',
+        reason='unavailable',
+        evidence={'subReason': 'db_storage_missing', 'failureStage': 'resolve'},
+    )
 
 
 def message_shards(account):

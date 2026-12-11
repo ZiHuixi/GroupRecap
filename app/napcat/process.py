@@ -214,14 +214,23 @@ class OwnedProcess:
         k.CloseHandle.argtypes = [wintypes.HANDLE]
         k.GetDllDirectoryW.argtypes = [wintypes.DWORD, wintypes.LPWSTR]
         k.SetDllDirectoryW.argtypes = [wintypes.LPCWSTR]
+        def _win_os_error(msg, code):
+            err = OSError(None, msg, None, code or None)
+            err.evidence = {'subReason': 'process_job_failed', 'failureStage': 'runtime_start',
+                            'osError': code or None}
+            return err
+
+        ctypes.set_last_error(0)
         self.handle = k.CreateJobObjectW(None, None)
         if not self.handle:
-            raise OSError('无法创建 NapCat 进程管理组')
+            raise _win_os_error('无法创建 NapCat 进程管理组', ctypes.get_last_error())
         limits = ExtendedLimits()
         limits.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        ctypes.set_last_error(0)
         if not k.SetInformationJobObject(self.handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+            err_code = ctypes.get_last_error()
             self.close()
-            raise OSError('无法设置 NapCat 进程管理组')
+            raise _win_os_error('无法设置 NapCat 进程管理组', err_code)
         try:
             log_file = None
             if self.log_path is not None:
@@ -235,8 +244,9 @@ class OwnedProcess:
                     length = k.GetDllDirectoryW(len(directory), directory)
                     if length >= len(directory):
                         raise OSError('程序 DLL 路径过长，无法启动 QQ')
+                    ctypes.set_last_error(0)
                     if not k.SetDllDirectoryW(None):
-                        raise OSError('无法为 QQ 恢复系统 DLL 搜索目录')
+                        raise _win_os_error('无法为 QQ 恢复系统 DLL 搜索目录', ctypes.get_last_error())
                     try:
                         stdout_target = log_file if log_file is not None else subprocess.DEVNULL
                         stderr_target = subprocess.STDOUT if log_file is not None else subprocess.DEVNULL
@@ -249,14 +259,20 @@ class OwnedProcess:
                 # Child inherits the file handle on CreateProcess; close parent copy immediately.
                 if log_file is not None:
                     log_file.close()
+            ctypes.set_last_error(0)
             if not k.AssignProcessToJobObject(self.handle, int(self.process._handle)):
+                err_code = ctypes.get_last_error()
                 self.process.terminate()
-                raise OSError('无法管理 NapCat 子进程，启动已停止')
+                raise _win_os_error('无法管理 NapCat 子进程，启动已停止', err_code)
             ntdll = ctypes.WinDLL('ntdll')
             ntdll.NtResumeProcess.argtypes = [wintypes.HANDLE]
             ntdll.NtResumeProcess.restype = ctypes.c_long
-            if ntdll.NtResumeProcess(int(self.process._handle)) != 0:
-                raise OSError('NapCat 启动进程未恢复')
+            status = ntdll.NtResumeProcess(int(self.process._handle))
+            if status != 0:
+                err = OSError('NapCat 启动进程未恢复')
+                err.evidence = {'subReason': 'process_job_failed', 'failureStage': 'runtime_start',
+                                'exitCode': status}
+                raise err
         except Exception:
             self.close()
             raise

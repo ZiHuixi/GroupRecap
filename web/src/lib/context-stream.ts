@@ -10,16 +10,23 @@ export function contextProgressLabel(progress:ContextProgress):string{
 /** Decode NDJSON across arbitrary UTF-8/chunk boundaries and require a result. */
 export async function readContextStream<T>(response:Response,onProgress:(progress:ContextProgress)=>void,signal?:AbortSignal,
   onDiagnostic?:(value:unknown)=>void):Promise<T>{
- if(!response.body)throw new Error('服务未返回原文查询数据，请重试')
+ if(!response.body){
+  onDiagnostic?.({localCode:'client.invalid_response',status:response.status,evidence:{subReason:'client_stream_eof'}})
+  throw new Error('服务未返回原文查询数据，请重试')
+ }
  const reader=response.body.getReader(),decoder=new TextDecoder()
  let pending=''
  function readLine(line:string):{result:T}|undefined{
   if(!line.trim())return
   signal?.throwIfAborted()
-  const event=JSON.parse(line)
+  let event:Record<string,unknown>
+  try{event=JSON.parse(line)}catch{
+   onDiagnostic?.({localCode:'client.invalid_response',status:response.status,evidence:{subReason:'client_invalid_json'}})
+   throw new Error('原文查询响应格式无效，请重试')
+  }
   if(event.type==='error'){
    onDiagnostic?.(event.diagnostic)
-   throw new Error(event.message||'查找原文失败，请重试')
+   throw new Error(typeof event.message==='string'&&event.message?event.message:'查找原文失败，请重试')
   }
   if(event.type==='progress')onProgress(event as ContextProgress)
   if(event.type==='result')return {result:event.result as T}
@@ -37,6 +44,7 @@ export async function readContextStream<T>(response:Response,onProgress:(progres
    }
    if(done){const parsed=readLine(pending);if(parsed)return parsed.result;break}
   }
+  onDiagnostic?.({localCode:'client.invalid_response',status:response.status,evidence:{subReason:'client_stream_eof'}})
   throw new Error('原文查询连接中断，请重试')
  }finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
 }

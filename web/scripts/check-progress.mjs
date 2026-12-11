@@ -59,5 +59,20 @@ const memDiag = readDiagnostic({id: 'ef'.repeat(16), code: 'analysis.worker.memo
 assert.deepEqual(memDiag?.evidence, {maxWorkers: 1, initialMaxWorkers: 4, fallbackAttempted: 'serial',
   memoryLimitHit: 'job', peakProcessCommitBytes: 2147483648, totalProcesses: 3,
   peakJobCommitBytes: 3221225472, jobMemoryLimitBytes: 3221225472})
+const wxDiag = readDiagnostic({
+  id: '12'.repeat(16), code: 'acquire.source.unavailable', stage: 'connect', providerId: 'wechat',
+  evidence: {
+    subReason: 'process_open_failed', failureStage: 'process_open', elevationState: 'denied',
+    processCount: 3, openedCount: 0, needleCount: 0, blobCount: 0, candidateCount: 0,
+    saltCount: 4, osError: 5, debugPrivilegeError: 1300, retryCount: 1, sourceColumn: 12,
+    rawPath: 'C:/Users/secret/xwechat_files/wxid_secret_0001',
+    unknownReason: 'secret_leak',
+  },
+})
+assert.deepEqual(wxDiag?.evidence, {
+  subReason: 'process_open_failed', failureStage: 'process_open', elevationState: 'denied',
+  processCount: 3, openedCount: 0, needleCount: 0, blobCount: 0, candidateCount: 0,
+  saltCount: 4, osError: 5, debugPrivilegeError: 1300, retryCount: 1, sourceColumn: 12,
+})
 stopped()
 console.log('Progress checks passed: stale SSE does not overwrite status and polling finds a saved result')

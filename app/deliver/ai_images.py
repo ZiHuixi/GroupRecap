@@ -183,7 +183,7 @@ def describe(paths, db, resource, config, key, roster, *, redo=None):
         from .ai_errors import provider_error
         safe = error if isinstance(error, ValueError) else provider_error(error, api_key=key, timeout=90)
         record['error'] = getattr(safe, 'summary', '识图响应校验失败')
-        raise ValueError(str(safe)) from None
+        raise safe from None
     finally:
         record.update(finishedAt=cost.now(), durationSeconds=round(time.monotonic()-start, 3))
         db.save_ai_request(record)

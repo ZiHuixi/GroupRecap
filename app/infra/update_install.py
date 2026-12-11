@@ -121,7 +121,9 @@ def recover_pending(home, *, held_data=None):
             source = backup_path(home, data, state['token'])
             copy_database(source, data / 'groupreport.db')
             record_outcome(home, '新版未能启动，已恢复旧版和升级前的报告索引。',
-                           data=data, stage='rollback', recovery='rolled_back')
+                           data=data, stage='rollback', recovery='rolled_back',
+                           operation=state.get('token'),
+                           evidence={'subReason': 'update_rollback_recovered', 'failureStage': 'update_rollback'})
         finally:
             lease.release()
     pending.unlink()
@@ -160,9 +162,9 @@ def log_failure(home, error):
 
 
 def record_outcome(home, message, *, data=None, stage='install', recovery='unknown',
-                   error=None, operation=None, announce=False):
+                   error=None, operation=None, announce=False, evidence=None):
     value, path = save_failure(data or home / STATE_DIR, 'update.install.failed', 'update', stage,
-                               recovery=recovery, error=error, operation=operation)
+                               recovery=recovery, error=error, operation=operation, evidence=evidence)
     with suppress(OSError):
         atomic_json(home / STATE_DIR / 'outcome.json', {'message': message, 'diagnostic': value})
     if announce:
@@ -219,7 +221,13 @@ def apply_update(home, token):
                     break
             time.sleep(.15)
         if not committed:
-            raise ValueError('新版本启动检查未通过')
+            rc = child.poll() if child else None
+            err = ValueError('新版本启动检查未通过')
+            err.evidence = {'subReason': 'update_trial_timeout' if rc is None else 'update_trial_failed',
+                            'failureStage': 'update_trial'}
+            if rc is not None:
+                err.exit_code = rc
+            raise err
         recover_pending(home)
         (state_dir / 'outcome.json').unlink(missing_ok=True)
         retained = {token, (previous_state or {}).get('token')}
@@ -255,8 +263,10 @@ def apply_update(home, token):
                 try:
                     spawn(old / EXE, args)
                 except OSError as restart_error:
+                    log_failure(home, restart_error)
                     record_outcome(home, '原版本已恢复，请重新启动。', data=data, stage='start',
-                                   recovery='rolled_back', error=restart_error, operation=token, announce=True)
+                                   recovery='rolled_back', error=restart_error, operation=token, announce=True,
+                                   evidence={'subReason': 'update_restart_failed', 'failureStage': 'update_rollback'})
             else:
                 record_outcome(home, '未能安装更新。请关闭程序后重试，详情见更新日志。', data=data,
                                stage=stage, error=error, operation=token, announce=True)

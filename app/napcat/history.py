@@ -24,7 +24,7 @@ from .locking import Lease
 from ..corpus import Corpus
 from ..corpus.schema import alias_field
 from ..corpus.store import corpus_id, corpus_path
-from ..infra.diagnostics import DiagnosticError, error_evidence, operation_id, record, sanitize
+from ..infra.diagnostics import DiagnosticError, error_evidence, merge_evidence, operation_id, record, sanitize
 
 TZ = timezone(timedelta(hours=8))
 ACTIVE = ('queued', 'running', 'waiting', 'verifying')
@@ -388,12 +388,17 @@ class History:
                 if op == 'history' and fixed_count is None:
                     self.adapt_page_size(count, len(messages), elapsed, exhausted)
                 return messages, exhausted
-            except NativeError:
+            except NativeError as error:
                 self.metrics['nativeFailures'] = self.metrics.get('nativeFailures', 0) + 1
                 self.consecutive_failures += 1
                 if self.consecutive_failures >= 10:
-                    raise DiagnosticError('acquire.transport.interrupted', 'acquire', self.failure_stage,
-                                          recovery='checkpoint_preserved') from None
+                    raise DiagnosticError(
+                        'acquire.transport.interrupted', 'acquire', self.failure_stage,
+                        recovery='checkpoint_preserved',
+                        evidence=merge_evidence(error_evidence(error),
+                                                {'subReason': 'native_query_failed', 'failureStage': 'bridge_request',
+                                                 'retryCount': self.consecutive_failures}),
+                    ) from None
                 self.full_page_seconds.clear()
                 if fixed_count is None:
                     if self.page_size > BASE_PAGE:
@@ -592,7 +597,9 @@ class History:
                 (r[3] for r in records), checkpoint=checkpoint, count_inserted=True, accepted_probe=accepted_probe)
         except ValueError as error:
             raise DiagnosticError('archive.write.failed', 'archive', self.failure_stage,
-                                  recovery='checkpoint_preserved', evidence=error_evidence(error)) from None
+                                  recovery='checkpoint_preserved',
+                                  evidence=merge_evidence(error_evidence(error),
+                                                          {'subReason': 'history_save_failed', 'failureStage': 'archive_write'})) from None
         finally:
             self.metrics['saveSeconds'] += time.monotonic() - started
         new_unseq = len(unseq_ids) - existing_unseq
@@ -1110,10 +1117,11 @@ class History:
             return self.record_failure('paused', error.code, error.component, error.stage, evidence=error.evidence)
         except (ConnectionError, AccountChanged) as error:
             code = 'acquire.account.changed' if isinstance(error, AccountChanged) else 'acquire.transport.interrupted'
-            return self.record_failure('paused', code, 'acquire', self.failure_stage)
+            return self.record_failure('paused', code, 'acquire', self.failure_stage,
+                                       evidence=error_evidence(error))
         except Exception as error:
             self.record_failure('error', 'archive.write.failed', 'archive', self.failure_stage,
-                                evidence=error_evidence(error))
+                                evidence=merge_evidence(error_evidence(error), {'subReason': 'history_run_failed'}))
             raise
 
     def record_failure(self, status, code, component, stage, *, evidence=None):
@@ -1321,7 +1329,7 @@ class History:
                 logger.info('素材预取 %s · 缓存就绪 %d 张 · 尝试 %d 张',
                             self.job_id[:8], media['ready'], media['attempted'])
             except (OSError, ValueError, sqlite3.Error):
-                logger.warning('素材预取 %s · 未完成，可在报告编辑器补取', self.job_id[:8])
+                logger.warning('素材预取 %s · 未完成，可在报告编辑器补取', self.job_id[:8], exc_info=True)
         if self.avatars is not None and not self.cancel.is_set():
             self.avatars.finish(lambda remaining: self.state(
                 'verifying', '聊天记录已保存，正在收尾头像下载',
@@ -1366,6 +1374,9 @@ class Tasks:
                 result.append(self.get(path.parent.name))
             except HistoryNotFound:
                 continue
+            except OSError:
+                logging.getLogger(__name__).warning('Skipping unreadable capture task %s', path.parent.name, exc_info=True)
+                continue
         return sorted(result, key=lambda v: v['spec']['created'], reverse=True)
 
     def get(self, job_id):
@@ -1397,7 +1408,7 @@ class Tasks:
             if (folder / 'analyses.json').is_file():
                 value['analyses'] = json.loads((folder / 'analyses.json').read_text(encoding='utf-8'))
             return value
-        except OSError:
+        except FileNotFoundError:
             raise HistoryNotFound('找不到该获取任务') from None
 
     def delete(self, job_id):

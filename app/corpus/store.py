@@ -178,7 +178,8 @@ class Corpus:
         Duplicate pages do not generate new raw records or revisions.
         """
         if shutil.disk_usage(self.path.parent).free < DISK_RESERVE_BYTES:
-            raise OSError('消息库磁盘可用空间不足 256 MiB，请释放空间后续传')
+            import errno
+            raise OSError(errno.ENOSPC, '消息库磁盘可用空间不足 256 MiB，请释放空间后续传')
         count = inserted = 0
         with self.db:
             # Acquire the writer before comparing current versions.

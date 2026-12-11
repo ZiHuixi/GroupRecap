@@ -13,6 +13,8 @@ import sqlite3
 from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 
+from ..infra.diagnostics import error_evidence, merge_evidence
+
 FORMAT = 'grouprecap-wechat-sqlite-v1'
 MAX_TIME = 253402271999  # Last timestamp supported by Python dates in UTC+8.
 REQUIRED = {'local_id', 'server_id', 'local_type', 'sort_seq', 'real_sender_id',
@@ -23,9 +25,10 @@ PROFILE_FIELDS = ('groupNickname', 'wechatNickname', 'contactRemark')
 class SnapshotError(ValueError):
     """Messages are safe for logs and the workbench."""
 
-    def __init__(self, message, *, reason='unavailable'):
+    def __init__(self, message, *, reason='unavailable', evidence=None):
         super().__init__(message)
         self.reason = reason
+        self.evidence = dict(evidence) if evidence else {}
 
 
 def _string(value, limit=256):
@@ -37,22 +40,27 @@ def _local_path(path):
     if not path.is_absolute() or (os.name == 'nt' and (
         not re.fullmatch(r'[a-zA-Z]:', path.drive) or ctypes.windll.kernel32.GetDriveTypeW(path.anchor) != 3
     )):
-        raise SnapshotError('请选择固定本地磁盘中的快照文件')
+        raise SnapshotError('请选择固定本地磁盘中的快照文件',
+                            evidence={'subReason': 'snapshot_path_invalid', 'failureStage': 'manifest_load'})
     result = path.resolve(strict=True)
     if result.drive.casefold() != path.drive.casefold() or not result.is_file():
-        raise SnapshotError('快照文件路径无效')
+        raise SnapshotError('快照文件路径无效',
+                            evidence={'subReason': 'snapshot_path_invalid', 'failureStage': 'manifest_load'})
     return result
 
 
 def relative_file(folder, value):
     if not _string(value, 1024):
-        raise SnapshotError('快照文件路径无效')
+        raise SnapshotError('快照文件路径无效',
+                            evidence={'subReason': 'snapshot_path_invalid', 'failureStage': 'manifest_load'})
     relative = Path(value)
     if relative.anchor or '..' in relative.parts or any(':' in part for part in relative.parts):
-        raise SnapshotError('授权文件必须位于快照清单的目录内')
+        raise SnapshotError('授权文件必须位于快照清单的目录内',
+                            evidence={'subReason': 'snapshot_path_invalid', 'failureStage': 'manifest_load'})
     path = folder / relative
     if not path.resolve().is_relative_to(folder):
-        raise SnapshotError('授权文件必须位于快照清单的目录内')
+        raise SnapshotError('授权文件必须位于快照清单的目录内',
+                            evidence={'subReason': 'snapshot_path_invalid', 'failureStage': 'manifest_load'})
     return path
 
 
@@ -64,7 +72,8 @@ def _stamp(path):
 def _standalone(path):
     for suffix in ('-wal', '-journal', '-shm'):
         if path.with_name(path.name + suffix).exists():
-            raise SnapshotError('消息分片带有 SQLite 日志，请提供已经完成检查点的独立只读副本')
+            raise SnapshotError('消息分片带有 SQLite 日志，请提供已经完成检查点的独立只读副本',
+                                evidence={'subReason': 'snapshot_wal_present', 'failureStage': 'shard_read'})
 
 
 @contextmanager
@@ -130,11 +139,13 @@ class Snapshot:
         for group in self.groups:
             if group.id == group_id:
                 return group
-        raise SnapshotError('所选群聊不在快照清单内')
+        raise SnapshotError('所选群聊不在快照清单内',
+                            evidence={'subReason': 'snapshot_group_missing', 'failureStage': 'preview'})
 
     def check(self):
         if _stamp(self.path) != self.stamp or any(_stamp(shard.path) != shard.stamp for shard in self.shards):
-            raise SnapshotError('快照文件已变化，请重新读取并预览', reason='changed')
+            raise SnapshotError('快照文件已变化，请重新读取并预览', reason='changed',
+                                evidence={'subReason': 'snapshot_changed', 'failureStage': 'shard_read'})
         for shard in self.shards:
             _standalone(shard.path)
 
@@ -216,10 +227,12 @@ def load(manifest):
         with path.open('rb') as handle:
             data = handle.read(4 * 1024 * 1024 + 1)
         if len(data) > 4 * 1024 * 1024:
-            raise SnapshotError('快照清单超过 4 MiB')
+            raise SnapshotError('快照清单超过 4 MiB',
+                                evidence={'subReason': 'snapshot_manifest_too_large', 'failureStage': 'manifest_load'})
         spec = json.loads(data.decode('utf-8-sig'))
         if not isinstance(spec, dict) or spec.get('format') != FORMAT:
-            raise SnapshotError('请选择 GroupRecap Windows 微信 SQLite 快照清单')
+            raise SnapshotError('请选择 GroupRecap Windows 微信 SQLite 快照清单',
+                                evidence={'subReason': 'snapshot_manifest_invalid', 'failureStage': 'manifest_load'})
         account, version = spec.get('archiveKey'), spec.get('wechatVersion')
         if not _string(account) or not isinstance(version, str) or not re.fullmatch(r'4(?:\.\d+){1,3}', version):
             raise SnapshotError('快照须声明归档键和微信 4.x 版本')
@@ -269,8 +282,18 @@ def load(manifest):
                         tuple(sorted(shards, key=lambda shard: shard.id)), scope)
     except SnapshotError:
         raise
-    except (OSError, ValueError, TypeError, AttributeError, OverflowError):
-        raise SnapshotError('无法读取快照清单，请核对本地路径、格式和观测时间') from None
+    except OSError as error:
+        raise SnapshotError(
+            '无法读取快照清单，请核对本地路径、格式和观测时间',
+            evidence=merge_evidence({'subReason': 'snapshot_manifest_io_failed', 'failureStage': 'manifest_load'},
+                                    error_evidence(error)),
+        ) from None
+    except (ValueError, TypeError, AttributeError, OverflowError) as error:
+        raise SnapshotError(
+            '无法读取快照清单，请核对本地路径、格式和观测时间',
+            evidence=merge_evidence({'subReason': 'snapshot_manifest_invalid', 'failureStage': 'manifest_load'},
+                                    error_evidence(error)),
+        ) from None
 
 
 def stable_member(group_id, member):
@@ -286,7 +309,8 @@ def records(snapshot, group, start, end, coverage):
     """Yield selected rows in deterministic shard order. Unplaced rows are always retained."""
     if snapshot.scope and (start < snapshot.scope[0] or end > snapshot.scope[1]):
         raise SnapshotError(f'当前明文副本只覆盖 {_day(snapshot.scope[0])} 至 {_day(snapshot.scope[1])}，'
-                            '请重新提取该范围后再预览')
+                            '请重新提取该范围后再预览',
+                            evidence={'subReason': 'snapshot_scope_exceeded', 'failureStage': 'shard_read'})
     snapshot.check()
     for shard in snapshot.shards:
         try:
@@ -298,10 +322,12 @@ def records(snapshot, group, start, end, coverage):
                     coverage['absentShards'] += 1
                     continue
                 if not tables[group.table.lower()]:
-                    raise SnapshotError('群消息对象须为 SQLite 普通表')
+                    raise SnapshotError('群消息对象须为 SQLite 普通表',
+                                        evidence={'subReason': 'snapshot_table_invalid', 'failureStage': 'shard_read'})
                 columns = {row['name'].lower() for row in db.execute(f'PRAGMA table_info("{group.table}")')}
                 if not REQUIRED <= columns:
-                    raise SnapshotError('群消息表字段不匹配，请核对明文分片结构')
+                    raise SnapshotError('群消息表字段不匹配，请核对明文分片结构',
+                                        evidence={'subReason': 'snapshot_table_invalid', 'failureStage': 'shard_read'})
                 coverage['readableShards'] += 1
                 sender = 'NULL'
                 join = ''
@@ -323,6 +349,10 @@ def records(snapshot, group, start, end, coverage):
                            'sender': username, 'columns': fields}
         except SnapshotError:
             raise
-        except (sqlite3.Error, OSError):
-            raise SnapshotError('有分片无法只读打开或读取，请核对明文 SQLite 文件') from None
+        except (sqlite3.Error, OSError) as error:
+            raise SnapshotError(
+                '有分片无法只读打开或读取，请核对明文 SQLite 文件',
+                evidence=merge_evidence({'subReason': 'snapshot_shard_read_failed', 'failureStage': 'shard_read'},
+                                        error_evidence(error)),
+            ) from None
     snapshot.check()

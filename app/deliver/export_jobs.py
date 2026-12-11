@@ -10,7 +10,7 @@ from threading import Lock
 from time import monotonic
 
 from ..infra.log import get
-from ..infra.diagnostics import error_evidence, operation_id, record
+from ..infra.diagnostics import error_evidence, format_summary, merge_evidence, operation_id, record
 
 
 class ExportCancelled(Exception):
@@ -18,10 +18,11 @@ class ExportCancelled(Exception):
 
 
 class ExportFailure(Exception):
-    def __init__(self, status: int, message: str, *, budget=None):
+    def __init__(self, status: int, message: str, *, budget=None, evidence=None):
         super().__init__(message)
         self.status = status
         self.budget = budget
+        self.evidence = dict(evidence) if evidence else {}
 
 
 @dataclass
@@ -158,13 +159,15 @@ class ExportJobs:
             with self._lock:
                 job.budget = error.budget
                 self._finish(job, "failed", str(error))
-            get("exports").warning("报告导出 %s · 未完成 · %s", job.id[-8:], error)
+            get("exports").warning("报告导出 %s · 未完成 · %s · %s", job.id[-8:], error,
+                                   format_summary(job.diagnostic))
             raise
         except Exception as error:
             self._record_failure(job, error)
             with self._lock:
                 self._finish(job, "failed", "导出失败，请查看本地日志后重试。")
-            get("exports").exception("报告导出 %s · 失败", job.id[-8:])
+            get("exports").exception("报告导出 %s · 失败 · %s", job.id[-8:],
+                                     format_summary(job.diagnostic))
             raise
         with self._lock:
             job.progress = 100
@@ -176,9 +179,17 @@ class ExportJobs:
     def _record_failure(self, job, error):
         stage = {'assets': 'prepare', 'package': 'deliver', 'saving': 'save'}.get(job.stage, job.stage)
         budget = isinstance(error, ExportFailure) and error.budget is not None
-        diagnostic = record(self.diagnostic_root, 'export.budget.exceeded' if budget else 'export.write.failed',
-                            'export', stage, operation=job.operation_id, recovery='not_published',
-                            evidence=dict(error_evidence(error), httpStatus=getattr(error, 'status', None)))
+        diagnostic = record(
+            self.diagnostic_root,
+            'export.budget.exceeded' if budget else 'export.write.failed',
+            'export', stage, operation=job.operation_id, recovery='not_published',
+            evidence=merge_evidence(
+                error_evidence(error),
+                {'subReason': 'export_budget_exceeded' if budget else 'export_write_failed',
+                 'failureStage': 'export_save' if stage == 'save' else 'export_render',
+                 'httpStatus': getattr(error, 'status', None)},
+            ),
+        )
         job.diagnostic = diagnostic
         if isinstance(error, ExportFailure):
             error.diagnostic = diagnostic

@@ -69,11 +69,13 @@ def unpack(archive, destination):
         raise ValueError('更新包缺少运行文件')
 
 
-def fetch_package(version, package, folder, on_progress, *, transport=None):
+def fetch_package(version, package, folder, on_progress, *, transport=None, phase=None):
     url = f'{RELEASES_PAGE}/download/v{version}/{package["file"]}'
     archive = folder / 'package.zip'
     digest = hashlib.sha256()
     received = 0
+    if phase is not None:
+        phase('fetch', 'update_download')
     with httpx.Client(timeout=30, follow_redirects=True, transport=transport) as client:
         with client.stream('GET', url, headers={'Accept-Encoding': 'identity'}) as response:
             response.raise_for_status()
@@ -85,8 +87,12 @@ def fetch_package(version, package, folder, on_progress, *, transport=None):
                     digest.update(chunk)
                     output.write(chunk)
                     on_progress(received)
+    if phase is not None:
+        phase('verify', 'update_verify')
     if received != package['bytes'] or digest.hexdigest() != package['sha256']:
         raise ValueError('更新包校验失败，请重新下载')
+    if phase is not None:
+        phase('unpack', 'update_unpack')
     unpack(archive, folder / 'app')
     archive.unlink()
 
@@ -149,24 +155,42 @@ class DesktopUpdate:
             return self.view()
 
     def _prepare(self, version, package, folder):
-        from .diagnostics import error_evidence, record
+        from .diagnostics import error_evidence, merge_evidence, record
         from .log import get
 
         def progress(received):
             with self.lock:
                 self.result['bytes'] = received
 
+        state = {'stage': 'fetch', 'failure_stage': 'update_download'}
+
+        def set_phase(stage, failure_stage):
+            state['stage'] = stage
+            state['failure_stage'] = failure_stage
+
         try:
             folder.mkdir(parents=True)
             if package['bytes'] > shutil.disk_usage(folder).free:
+                state['failure_stage'] = 'update_download'
                 raise ValueError('磁盘空间不足，无法下载更新包')
-            fetch_package(version, package, folder, progress)
+            fetch_package(version, package, folder, progress, phase=set_phase)
         except (httpx.HTTPError, OSError, ValueError, RuntimeError, zipfile.BadZipFile) as error:
             get('updates').exception('Unable to stage the release')
             shutil.rmtree(folder, ignore_errors=True)
             message = str(error) if isinstance(error, ValueError) else '下载或解压更新包失败，请检查网络及磁盘空间后重试'
-            diagnostic = record(self.paths.root, 'update.install.failed', 'update', 'fetch',
-                                operation=folder.name, evidence=error_evidence(error))
+            sub = ('update_http_error' if isinstance(error, httpx.HTTPStatusError) else
+                   'update_network_error' if isinstance(error, httpx.RequestError) else
+                   'update_hash_mismatch' if state['failure_stage'] == 'update_verify' else
+                   'update_unpack_failed' if state['failure_stage'] == 'update_unpack' or isinstance(error, zipfile.BadZipFile) else
+                   'disk_space_low' if '磁盘空间不足' in message else
+                   'update_network_error')
+            diag_stage = 'validate' if state['stage'] == 'verify' else 'install' if state['stage'] == 'unpack' else 'fetch'
+            diagnostic = record(
+                self.paths.root, 'update.install.failed', 'update', diag_stage,
+                operation=folder.name,
+                evidence=merge_evidence(error_evidence(error),
+                                        {'subReason': sub, 'failureStage': state['failure_stage']}),
+            )
             with self.lock:
                 self.result = dict(phase='error', message=message, diagnostic=diagnostic)
             return

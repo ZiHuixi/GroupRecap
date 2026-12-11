@@ -19,6 +19,7 @@ from ..declare.recipes import RECIPES
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.sources import source_order, SOURCES
 from ..infra.analysis_execution import counting_workers, execution_scope
+from ..infra.diagnostics import error_evidence
 from ..infra.performance import CURRENT, recording, span
 from ..infra.analysis_execution import memory_budget_bytes
 from .artifacts import CURRENT_BUILD, ArtifactPickler, ArtifactUnpickler, close_readers
@@ -202,8 +203,11 @@ def _worker(bootstrap, connection, cancel, log, memory_gib=3):
                             recorder.write(_failure_details(error))
                         except MemoryError:
                             pass
-                    from ..infra.diagnostics import allocation_failed
-                    connection.send('memory_allocation' if allocation_failed(error) else False)
+                    from ..infra.diagnostics import allocation_failed, error_evidence
+                    if allocation_failed(error):
+                        connection.send('memory_allocation')
+                    else:
+                        connection.send(('error', error_evidence(error)))
                     break
                 finally:
                     DETAIL.reset(token)
@@ -379,20 +383,34 @@ def prebuild(preprocessing, catalog, wanted, parameters, calculation_input, rost
                         available = key and connection.poll()
                         if available:
                             response = connection.recv()
-                    except (OSError, EOFError):
-                        raise RuntimeError('Parallel analysis process connection failed') from None
+                    except (OSError, EOFError) as error:
+                        err = RuntimeError('Parallel analysis process connection failed')
+                        err.evidence = dict(error_evidence(error), subReason='worker_parallel_ipc_failed',
+                                            failureStage='worker_measure')
+                        raise err from None
                     if available:
+                        if isinstance(response, tuple) and len(response) == 2 and response[0] == 'error':
+                            err = RuntimeError('Parallel analysis branch failed')
+                            err.evidence = dict(response[1] or {}, subReason='worker_parallel_branch_failed',
+                                                failureStage='worker_measure')
+                            raise err
                         if isinstance(response, tuple):
                             child['detail'], child['measurement'] = response
                         elif response == 'memory_allocation':
                             raise MemoryError('Parallel analysis branch reported allocation failure')
                         elif not response:
-                            raise RuntimeError('Parallel analysis branch failed')
+                            err = RuntimeError('Parallel analysis branch failed')
+                            err.evidence = {'subReason': 'worker_parallel_branch_failed',
+                                            'failureStage': 'worker_measure'}
+                            raise err
                         else:
                             done.add(key)
                             child['key'] = None
                     if not child['process'].is_alive():
-                        raise RuntimeError('Parallel analysis process exited')
+                        err = RuntimeError('Parallel analysis process exited')
+                        err.evidence = {'subReason': 'worker_parallel_exit', 'failureStage': 'worker_measure',
+                                        'exitCode': child['process'].exitcode}
+                        raise err
                 resolve_ready_metrics()
                 ready = sorted((key for key in pending if tasks[key]['parents'] <= done),
                                key=lambda key: (-ranks[key], key))
@@ -407,8 +425,11 @@ def prebuild(preprocessing, catalog, wanted, parameters, calculation_input, rost
                         ready.remove(key)
                         try:
                             child['connection'].send(tasks[key]['task'])
-                        except (OSError, EOFError):
-                            raise RuntimeError('Parallel analysis process connection failed') from None
+                        except (OSError, EOFError) as error:
+                            err = RuntimeError('Parallel analysis process connection failed')
+                            err.evidence = dict(error_evidence(error), subReason='worker_parallel_ipc_failed',
+                                                failureStage='worker_measure')
+                            raise err from None
                         child['key'] = key
                         child['detail'] = ''
                         child['measurement'] = {}

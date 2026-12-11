@@ -185,7 +185,8 @@ class EvidenceWriter:
         if not self.batch:
             return
         if shutil.disk_usage(self.store.path.parent).free<DISK_RESERVE_BYTES:
-            raise OSError('审核证据磁盘可用空间不足 256 MiB，请释放空间后重试')
+            import errno
+            raise OSError(errno.ENOSPC, '审核证据磁盘可用空间不足 256 MiB，请释放空间后重试')
         # ATTACH is read-only here. All result publication happens in the
         # evidence DB; no transaction is claimed across the two databases.
         with self.store.connect() as db:

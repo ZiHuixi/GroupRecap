@@ -10,7 +10,7 @@ from ..corpus.members import list_corpus_members
 from ..corpus.snapshot import open_export
 from ..corpus.store import Corpus, corpus_path
 from ..declare.input_settings import input_settings
-from ..infra.diagnostics import error_evidence, operation_id, record
+from ..infra.diagnostics import error_evidence, merge_evidence, operation_id, record
 from ..providers.spec import ArchiveListing
 from .analysis import _corpus_identity, _identity, _policy
 from .diagnostics import DiagnosticHTTPError, root
@@ -46,7 +46,7 @@ def list_all_archives(request: Request):
         except Exception as error:
             diagnostics.append(record(root(request), 'archive.list.partial_failure', 'archive', 'list',
                 recovery='partial_results', provider=spec.id, operation=operation,
-                evidence=error_evidence(error)))
+                evidence=merge_evidence(error_evidence(error), {'subReason': 'archive_list_failed'})))
     return {"archives": archives, "diagnostics": diagnostics}
 
 
@@ -95,7 +95,8 @@ def archive_members(request: Request, corpus_id: str, dataset_id: str):
     except (ValueError, OSError, sqlite3.Error) as error:
         raise DiagnosticHTTPError(409, '当前无法读取归档成员列表，请核对归档或稍后重试',
             'archive.freeze.unavailable', 'archive', 'freeze', provider=provider,
-            evidence=error_evidence(error)) from None
+            evidence=merge_evidence(error_evidence(error),
+                                    {'subReason': 'archive_members_failed', 'failureStage': 'freeze'})) from None
 
 
 @router.post('/archives/{corpus_id}/{dataset_id}/analyze', status_code=202)
@@ -136,4 +137,5 @@ def submit_archive(request, corpus_id, dataset_id, body, *, expected_provider=No
     except (ValueError, OSError, sqlite3.Error) as error:
         raise DiagnosticHTTPError(409, '当前无法启动分析，请核对归档或稍后重试',
             'archive.freeze.unavailable', 'archive', 'freeze', provider=provider,
-            evidence=error_evidence(error)) from None
+            evidence=merge_evidence(error_evidence(error),
+                                    {'subReason': 'archive_freeze_failed', 'failureStage': 'freeze'})) from None

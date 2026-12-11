@@ -99,29 +99,42 @@ else:  # pragma: no cover - Windows WeChat key recovery requires the Windows API
 class KeyRecoveryError(RuntimeError):
     """Raised when no usable key can be recovered. Messages stay user-facing."""
 
+    def __init__(self, message, *, reason='unavailable', evidence=None):
+        super().__init__(message)
+        self.reason = reason
+        self.evidence = dict(evidence) if evidence else {}
 
-def enable_debug_privilege():
-    """Best effort. Reading another process's memory usually needs an elevated token."""
+
+def enable_debug_privilege_status():
+    """Best effort. Returns (granted, winerror_or_none)."""
     if _kernel32 is None or _advapi32 is None:
-        return False
+        return False, None
     token = wt.HANDLE()
+    ctypes.set_last_error(0)
     if not _advapi32.OpenProcessToken(_kernel32.GetCurrentProcess(), 0x0020 | 0x0008, ctypes.byref(token)):
-        return False
+        return False, ctypes.get_last_error() or None
     try:
         luid = _Luid()
+        ctypes.set_last_error(0)
         if not _advapi32.LookupPrivilegeValueW(None, 'SeDebugPrivilege', ctypes.byref(luid)):
-            return False
+            return False, ctypes.get_last_error() or None
         privileges = _TokenPrivileges()
         privileges.PrivilegeCount = 1
         privileges.Privileges[0].Luid = luid
         privileges.Privileges[0].Attributes = 0x00000002
         ctypes.set_last_error(0)
         adjusted = _advapi32.AdjustTokenPrivileges(token, False, ctypes.byref(privileges), 0, None, None)
+        err = ctypes.get_last_error()
         # A non-admin token reports ERROR_NOT_ALL_ASSIGNED here; that is a plain
         # lack of privilege rather than an interop failure.
-        return bool(adjusted) and ctypes.get_last_error() == 0
+        return (bool(adjusted) and err == 0), (err or None)
     finally:
         _kernel32.CloseHandle(token)
+
+
+def enable_debug_privilege():
+    """Best effort. Reading another process's memory usually needs an elevated token."""
+    return enable_debug_privilege_status()[0]
 
 
 def client_processes():
@@ -245,7 +258,10 @@ class KeyRecoverer:
         self.salts = dict(salts)
         self.keys = {}
         self.stopped = stopped
-        self.stats = dict(processes=0, needles=0, blobs=0, candidates=0)
+        self.stats = dict(
+            processes=0, opened=0, needles=0, blobs=0, candidates=0,
+            openError=None, debugPrivilegeError=None, elevationState='none', elevated=False,
+        )
 
     def _accept(self, key, hint):
         targets = [hint] if hint in self.salts else list(self.salts)
@@ -297,26 +313,70 @@ class KeyRecoverer:
                                             self._accept(key, hint)
                     position = data.find(pattern, position + 1)
 
+    def _evidence(self, sub_reason, failure_stage):
+        evidence = {
+            'subReason': sub_reason,
+            'failureStage': failure_stage,
+            'processCount': self.stats.get('processes', 0),
+            'openedCount': self.stats.get('opened', 0),
+            'needleCount': self.stats.get('needles', 0),
+            'blobCount': self.stats.get('blobs', 0),
+            'candidateCount': self.stats.get('candidates', 0),
+            'saltCount': len(self.salts),
+            'elevationState': self.stats.get('elevationState', 'none'),
+        }
+        if self.stats.get('openError'):
+            evidence['osError'] = self.stats['openError']
+        if self.stats.get('debugPrivilegeError'):
+            evidence['debugPrivilegeError'] = self.stats['debugPrivilegeError']
+        return evidence
+
     def recover(self):
         if sys.platform != 'win32' or _kernel32 is None:
-            raise KeyRecoveryError('微信数据库自动读取仅支持 Windows 客户端')
+            raise KeyRecoveryError(
+                '微信数据库自动读取仅支持 Windows 客户端',
+                reason='unsupported',
+                evidence=self._evidence('unsupported_platform', 'key_recovery'),
+            )
         if not self.salts:
-            raise KeyRecoveryError('没有找到需要解密的微信数据库')
+            raise KeyRecoveryError(
+                '没有找到需要解密的微信数据库',
+                reason='unavailable',
+                evidence=self._evidence('no_salts', 'key_recovery'),
+            )
         # Reading another process's memory usually works without elevation when the
         # client runs as the same user, so try that first and only ask for more
         # privileges once a plain attempt has actually failed.
         processes = client_processes()
         self.stats['processes'] = len(processes)
         if not processes:
-            raise KeyRecoveryError('未检测到正在运行的微信，请先启动并登录微信')
+            raise KeyRecoveryError(
+                '未检测到正在运行的微信，请先启动并登录微信',
+                reason='not_ready',
+                evidence=self._evidence('client_not_running', 'process_scan'),
+            )
         self.stats['elevated'] = False
+        self.stats['elevationState'] = 'none'
         opened = self._scan_all(processes)
         if not self.keys and not opened:
-            enable_debug_privilege()
+            granted, priv_err = enable_debug_privilege_status()
             self.stats['elevated'] = True
+            self.stats['elevationState'] = 'granted' if granted else 'denied'
+            self.stats['debugPrivilegeError'] = priv_err
+            self.stats['openError'] = None
             opened = self._scan_all(processes)
         if not self.keys:
-            raise KeyRecoveryError(self._diagnose(opened))
+            if not opened:
+                reason, sub_reason, stage = 'unavailable', 'process_open_failed', 'process_open'
+            elif not self.stats.get('needles'):
+                reason, sub_reason, stage = 'not_ready', 'config_not_found', 'memory_scan'
+            else:
+                reason, sub_reason, stage = 'unavailable', 'key_not_verified', 'key_verify'
+            raise KeyRecoveryError(
+                self._diagnose(opened),
+                reason=reason,
+                evidence=self._evidence(sub_reason, stage),
+            )
         return self.keys
 
     def _scan_all(self, processes):
@@ -325,14 +385,19 @@ class KeyRecoverer:
         for pid in processes:
             if len(self.keys) == len(self.salts) or self.stopped():
                 break
+            ctypes.set_last_error(0)
             handle = _kernel32.OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, False, pid)
             if not handle:
+                err = ctypes.get_last_error()
+                if err and not self.stats.get('openError'):
+                    self.stats['openError'] = err
                 continue
             opened += 1
             try:
                 self._scan(handle)
             finally:
                 _kernel32.CloseHandle(handle)
+        self.stats['opened'] = opened
         return opened
 
     def _diagnose(self, opened):

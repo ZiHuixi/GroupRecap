@@ -22,7 +22,8 @@ from ..deliver.raster_avatars import AvatarCache
 from ..deliver.site import measure_baseline
 from ..infra import asset_store, plan_store
 from ..infra.jobs import start_task
-from ..infra.diagnostics import record
+from ..infra.diagnostics import error_evidence, merge_evidence, record
+from .diagnostics import DiagnosticHTTPError
 from ..infra.paths import is_frozen
 from ..media import plan, store
 from ..media.budget import MediaBudget
@@ -136,8 +137,13 @@ def _source_export(request, snapshot):
         raise HTTPException(424, '缺少消息库引用，请重新获取聊天记录')
     try:
         return open_export(request.app.state.paths.root / 'napcat', reference)
-    except (OSError, ValueError, sqlite3.Error):
-        raise HTTPException(424, '无法打开消息库，请重新获取聊天记录') from None
+    except (OSError, ValueError, sqlite3.Error) as error:
+        exc = HTTPException(424, '无法打开消息库，请重新获取聊天记录')
+        exc._diagnostic_evidence = merge_evidence(
+            error_evidence(error),
+            {'subReason': 'media_source_unavailable', 'failureStage': 'media_fetch'},
+        )
+        raise exc from None
 
 
 @router.get("/analysis/{analysis_id}/media/connection")
@@ -198,9 +204,11 @@ def fetch(request: Request, analysis_id: str, body: dict = Body(...)):
         total = result.get('total', result.get('requested', 0))
         missing = total - result['ready'] - result.get('capacityExcluded', 0) - result.get('onlineSkipped', 0)
         if missing > 0 and not job.cancel_flag.is_set():
+            sub_reason = 'media_cdn_refused' if result.get('refused') else 'media_partial_missing'
             job.diagnostic = record(request.app.state.paths.root, 'media.fetch.partial_failure', 'media', 'fetch',
                 recovery='partial_results', provider=provider, operation=job.operation_id,
-                evidence=dict(failedCount=missing, completedCount=result['ready'], requestedCount=total))
+                evidence=dict(failedCount=missing, completedCount=result['ready'], requestedCount=total,
+                              subReason=sub_reason, failureStage='media_fetch'))
         return result
 
     with request.app.state.analysis_input_lock, store.LOCK:
@@ -270,8 +278,12 @@ def image(request: Request, analysis_id: str, key: str):
             snapshot["provenance"].get("uploadId", analysis_id),
             asset["resourceId"],
         )
-    except (OSError, ValueError):
-        raise HTTPException(404, "素材已缺失，请重新获取") from None
+    except (OSError, ValueError) as error:
+        raise DiagnosticHTTPError(
+            404, "素材已缺失，请重新获取", 'request.rejected', 'media', 'fetch',
+            evidence=merge_evidence(error_evidence(error),
+                                    {'subReason': 'media_asset_missing', 'failureStage': 'media_fetch'}),
+        ) from None
     return Response(
         data, media_type=asset["mime"], headers={"Cache-Control": "private, max-age=3600"}
     )

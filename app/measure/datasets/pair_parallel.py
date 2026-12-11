@@ -66,8 +66,12 @@ def _count_shard(source, target, shard, cancel):
         os.replace(temporary,target)
     except InterruptedError:
         raise SystemExit(2) from None
+    except MemoryError:
+        raise SystemExit(137) from None
     except Exception:
+        import logging
         # Never expose private input values in a multiprocessing traceback.
+        logging.getLogger(__name__).exception('Cooccurrence shard worker failed')
         raise SystemExit(3) from None
     finally:
         if incoming is not None: incoming.close()
@@ -105,7 +109,9 @@ def populate_parallel(counts, grouped_rows, requested_workers, *, should_stop=No
         if directory is not None and now-space_checked>=1:
             work = sum(p.stat().st_size for p in Path(directory).iterdir() if p.is_file())
             work += sum(p.stat().st_size for p in store.root.iterdir() if p.is_file())
-            if work>DISK_WORK_BYTES: raise OSError('共现并行工作文件超过磁盘预算')
+            if work>DISK_WORK_BYTES:
+                import errno
+                raise OSError(errno.ENOSPC, '共现并行工作文件超过磁盘预算')
             space_checked = now
     started = time.perf_counter()
     if requested_workers == 1:
@@ -169,11 +175,23 @@ def populate_parallel(counts, grouped_rows, requested_workers, *, should_stop=No
                 process.start()
             while any(process.is_alive() for process in processes):
                 check()
-                if any(process.exitcode not in (None,0) for process in processes):
-                    raise RuntimeError('共现计算子进程未完成')
+                failed = [p.exitcode for p in processes if p.exitcode not in (None, 0)]
+                if failed:
+                    if 137 in failed:
+                        raise MemoryError('共现计算子进程内存不足')
+                    err = RuntimeError('共现计算子进程未完成')
+                    err.evidence = {'subReason': 'worker_pair_shard_failed', 'failureStage': 'worker_measure',
+                                    'exitCode': failed[0]}
+                    raise err
                 cancel.wait(.02)
-            if any(process.exitcode != 0 for process in processes):
-                raise RuntimeError('共现计算子进程未完成')
+            failed = [p.exitcode for p in processes if p.exitcode != 0]
+            if failed:
+                if 137 in failed:
+                    raise MemoryError('共现计算子进程内存不足')
+                err = RuntimeError('共现计算子进程未完成')
+                err.evidence = {'subReason': 'worker_pair_shard_failed', 'failureStage': 'worker_measure',
+                                'exitCode': failed[0]}
+                raise err
             counted = time.perf_counter()
             counts.db.set_progress_handler(lambda:1 if stopped() else 0,1000)
             try:

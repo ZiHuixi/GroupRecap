@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { readDiagnostic, surfaceDiagnostic } from '../lib/diagnostics'
+import { localDiagnostic, readDiagnostic, surfaceDiagnostic } from '../lib/diagnostics'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import MemberFilterPanel from '../components/MemberFilterPanel.vue'
 import {computed,nextTick,onBeforeUnmount,watch,ref} from 'vue'
@@ -207,7 +207,15 @@ async function inspect(word:string,limit=examplePageSize,variantOnly=false,offse
   const response=await fetchLocal(API_BASE+'/analysis/'+encodeURIComponent(id)+'/text-review/context?'+params,{signal})
   if(!response.ok)throw new Error(await readError(response))
   const result=await readContextStream<Context>(response,progress=>{if(current())contextProgress.value=progress},signal,
-    value => { if (current()) surfaceDiagnostic(readDiagnostic(value)) })
+    value => {
+      if (!current()) return
+      const direct = readDiagnostic(value)
+      if (direct) return surfaceDiagnostic(direct)
+      if (value && typeof value === 'object' && (value as { localCode?: string }).localCode === 'client.invalid_response') {
+        const meta = value as { status?: number; evidence?: Record<string, string | number> }
+        surfaceDiagnostic(localDiagnostic('client.invalid_response', meta.status, undefined, meta.evidence))
+      }
+    })
   if(!current())return
   if(append&&context.value){
    newExamplesFrom.value=offset

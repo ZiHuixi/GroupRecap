@@ -21,7 +21,7 @@ from ..corpus.archive_cleanup import delete_unreferenced, unreferenced
 from ..corpus.store import corpus_db_bytes, corpus_path
 from ..corpus.snapshot import open_export,SELECT_MESSAGE
 from ..infra.log import get
-from ..infra.diagnostics import error_evidence
+from ..infra.diagnostics import error_evidence, merge_evidence
 from .diagnostics import DiagnosticHTTPError
 
 router = APIRouter(prefix='/api/napcat')
@@ -47,8 +47,12 @@ def prepare(request: Request, body: dict = Body(...)):
         return runtime.status()
     except (ValueError, OSError) as error:
         logging.getLogger(__name__).exception('NapCat runtime preparation failed')
-        raise DiagnosticHTTPError(400, error_message(error), 'acquire.source.unavailable', 'acquire',
-                                  'prepare', provider='napcat', evidence=error_evidence(error)) from None
+        raise DiagnosticHTTPError(
+            400, error_message(error), 'acquire.source.unavailable', 'acquire', 'prepare',
+            provider='napcat',
+            evidence=merge_evidence(error_evidence(error),
+                                    {'subReason': 'runtime_prepare_failed', 'failureStage': 'runtime_start'}),
+        ) from None
 
 
 @router.post('/bridge')
@@ -60,8 +64,11 @@ def configure_bridge(request: Request, body: dict = Body(...)):
         return result
     except (ValueError, OSError) as error:
         logging.getLogger(__name__).exception('NapCat bridge configuration failed')
-        raise DiagnosticHTTPError(400, error_message(error), 'acquire.source.unavailable', 'acquire',
-                                  'prepare', provider='napcat', evidence=error_evidence(error)) from None
+        raise DiagnosticHTTPError(
+            400, error_message(error), 'acquire.source.unavailable', 'acquire', 'prepare',
+            provider='napcat',
+            evidence=merge_evidence(error_evidence(error), {'subReason': 'bridge_config_failed'}),
+        ) from None
 
 
 @router.get('/external/plugin')
@@ -69,8 +76,12 @@ def external_plugin(request: Request):
     try:
         return local(request).external_plugin_setup()
     except (ValueError, OSError) as error:
-        raise DiagnosticHTTPError(400, error_message(error), 'acquire.source.unavailable', 'acquire',
-                                  'prepare', provider='napcat', evidence=error_evidence(error)) from None
+        logging.getLogger(__name__).exception('NapCat external plugin setup failed')
+        raise DiagnosticHTTPError(
+            400, error_message(error), 'acquire.source.unavailable', 'acquire', 'prepare',
+            provider='napcat',
+            evidence=merge_evidence(error_evidence(error), {'subReason': 'plugin_export_failed'}),
+        ) from None
 
 
 @router.post('/start')
@@ -79,8 +90,12 @@ def start(request: Request):
         return local(request).start()
     except (ValueError, OSError) as error:
         logging.getLogger(__name__).exception('NapCat managed startup failed')
-        raise DiagnosticHTTPError(400, error_message(error), 'acquire.source.not_ready', 'acquire',
-                                  'connect', provider='napcat', evidence=error_evidence(error)) from None
+        raise DiagnosticHTTPError(
+            400, error_message(error), 'acquire.source.not_ready', 'acquire', 'connect',
+            provider='napcat',
+            evidence=merge_evidence(error_evidence(error),
+                                    {'subReason': 'runtime_start_failed', 'failureStage': 'runtime_start'}),
+        ) from None
 
 
 @router.post('/stop')
@@ -123,9 +138,11 @@ def groups(request: Request, cached: bool = False):
         atomic_json(runtime.root / 'groups.json', dict(account=str(account), groups=rows))
         return rows
     except (ValueError, OSError, KeyError, TypeError) as error:
-        raise DiagnosticHTTPError(503, '群列表暂不可用，请确认 QQ 已登录后重试',
+        raise DiagnosticHTTPError(
+            503, '群列表暂不可用，请确认 QQ 已登录后重试',
             'acquire.source.unavailable', 'acquire', 'discover', provider='napcat',
-            evidence=error_evidence(error)) from None
+            evidence=merge_evidence(error_evidence(error), {'subReason': 'groups_fetch_failed'}),
+        ) from None
 
 
 @router.get('/tasks')
@@ -164,8 +181,12 @@ def delete_unreferenced_corpus(request: Request, corpus_id: str):
                 raise HTTPException(400, str(error)) from None
             except RuntimeError as error:
                 raise HTTPException(409, str(error)) from None
-            except OSError:
-                raise HTTPException(500, '无法移除聊天归档文件，请关闭其他程序后重试') from None
+            except OSError as error:
+                raise DiagnosticHTTPError(
+                    500, '无法移除聊天归档文件，请关闭其他程序后重试', 'operation.failed',
+                    'storage', 'write', provider='napcat',
+                    evidence=merge_evidence(error_evidence(error), {'subReason': 'archive_delete_failed'}),
+                ) from None
         finally:
             manager.lease.release()
     if result is None:
@@ -248,8 +269,16 @@ def task(request: Request, job_id: str):
     try:
         with manager.lock:
             state = _analysis_states(request, manager.get(job_id))
+    except HistoryNotFound as error:
+        raise HTTPException(404, str(error)) from None
     except ValueError as error:
         raise HTTPException(404, str(error)) from None
+    except OSError as error:
+        raise DiagnosticHTTPError(
+            500, '无法读取聊天任务文件', 'operation.failed', 'acquire', 'read',
+            provider='napcat',
+            evidence=merge_evidence(error_evidence(error), {'subReason': 'storage_inspect_failed'}),
+        ) from None
     state['corpusDbBytes'] = corpus_db_bytes(manager.root, state['spec']['corpusId'])
     return state
 
@@ -269,7 +298,12 @@ def task_members(request: Request, job_id: str, startMs: int = Query(0, ge=0), e
         identity = _corpus_identity(export)
         members = list_corpus_members(export, identity, start_ms=startMs, end_ms=endMs)
     except (OSError, ValueError, sqlite3.Error) as error:
-        raise HTTPException(409, '无法读取聊天记录成员列表：' + str(error)) from None
+        detail = str(error) if isinstance(error, ValueError) else '请检查归档数据或权限后重试'
+        raise DiagnosticHTTPError(
+            409, '无法读取聊天记录成员列表：' + detail, 'request.rejected',
+            'archive', 'read', provider='napcat',
+            evidence=merge_evidence(error_evidence(error), {'subReason': 'archive_members_failed'}),
+        ) from None
     return {'members': members, 'addressing': 'uin'}
 
 
@@ -286,8 +320,12 @@ def task_storage(request: Request, job_id: str):
         size = bytes_at(root, manager.root / 'tasks' / job_id)
     except ValueError as error:
         raise HTTPException(404, str(error)) from None
-    except OSError:
-        raise HTTPException(500, '无法读取聊天任务的磁盘占用') from None
+    except OSError as error:
+        raise DiagnosticHTTPError(
+            500, '无法读取聊天任务的磁盘占用', 'operation.failed',
+            'storage', 'read', provider='napcat',
+            evidence=merge_evidence(error_evidence(error), {'subReason': 'storage_inspect_failed'}),
+        ) from None
     if size:
         rows.append(dict(key='task', label='获取任务文件', bytes=size, shared=False))
     return dict(rows=rows)
@@ -302,8 +340,12 @@ def delete_task(request: Request, job_id: str):
         raise HTTPException(404, str(error)) from None
     except ValueError as error:
         raise HTTPException(409, str(error)) from None
-    except (OSError, sqlite3.Error):
-        raise HTTPException(500, '无法删除聊天记录，请检查数据目录后重试') from None
+    except (OSError, sqlite3.Error) as error:
+        raise DiagnosticHTTPError(
+            500, '无法删除聊天记录，请检查数据目录后重试', 'operation.failed',
+            'archive', 'write', provider='napcat',
+            evidence=merge_evidence(error_evidence(error), {'subReason': 'archive_delete_failed'}),
+        ) from None
     return result
 
 
@@ -331,7 +373,11 @@ def extend(request: Request, job_id: str, body: dict = Body(...)):
             manager.extend(job_id, body.get('start', ''), body.get('end', ''))
             return manager.start(job_id)
     except (ValueError, OSError) as error:
-        raise HTTPException(409, error_message(error)) from None
+        raise DiagnosticHTTPError(
+            409, error_message(error), 'request.rejected',
+            'acquire', 'prepare', provider='napcat',
+            evidence=error_evidence(error),
+        ) from None
 
 
 @router.get('/tasks/{job_id}/download')

@@ -18,11 +18,12 @@ from fastapi.responses import Response
 from .diagnostics import DiagnosticHTTPError
 from .system import require_local_api
 from ..corpus.store import Corpus, corpus_path
-from ..infra.diagnostics import DiagnosticError, error_evidence, record
+from ..infra.diagnostics import DiagnosticError, error_evidence, format_summary, merge_evidence, record
 from ..infra.jobs import JobRegistry, start_task
 from ..napcat.locking import Lease
 from ..wechat.archive import PROVIDER, acquire, archive_group_avatar, preview
 from ..wechat import discovery, native
+from ..wechat.discovery import DiscoveryError
 from ..wechat.keys import KeyRecoveryError
 from ..wechat.keystore import Keystore
 from ..wechat.source import MAX_TIME, SnapshotError, load
@@ -57,7 +58,8 @@ class Workspace:
             row = cache.get(ident) if isinstance(ident, str) else None
         if not row or row[0] < monotonic():
             raise DiagnosticHTTPError(409, '快照预览已过期，请重新读取', 'acquire.snapshot.expired',
-                                      'acquire', 'preview', provider=PROVIDER)
+                                      'acquire', 'preview', provider=PROVIDER,
+                                      evidence={'subReason': 'snapshot_expired', 'failureStage': 'preview'})
         return row[1]
 
     def start(self, paths, work, *, label, component, stage):
@@ -88,7 +90,8 @@ class Workspace:
         with self.lock:
             lease = _plaintext_lease(paths)
             if self.running or not lease.acquire():
-                raise DiagnosticError('archive.cleanup.busy', 'archive', 'cleanup', provider=PROVIDER)
+                raise DiagnosticError('archive.cleanup.busy', 'archive', 'cleanup', provider=PROVIDER,
+                                      evidence={'subReason': 'cleanup_busy', 'failureStage': 'cleanup'})
             try:
                 root = paths.provider_dir(PROVIDER) / 'live'
                 try:
@@ -100,7 +103,9 @@ class Workspace:
                 return True
             except OSError as error:
                 raise DiagnosticError('archive.cleanup.failed', 'archive', 'cleanup', provider=PROVIDER,
-                                      recovery='cleanup_pending', evidence=error_evidence(error)) from None
+                                      recovery='cleanup_pending',
+                                      evidence=merge_evidence(error_evidence(error),
+                                                              {'subReason': 'cleanup_io_failed', 'failureStage': 'cleanup'})) from None
             finally:
                 lease.release()
 
@@ -115,9 +120,11 @@ class Workspace:
             self.clear(paths)
         except (DiagnosticError, OSError) as error:
             value = record(paths.root, 'archive.cleanup.failed', 'archive', 'cleanup', provider=PROVIDER,
-                           recovery='cleanup_pending', evidence=getattr(error, 'evidence', None) or error_evidence(error))
+                           recovery='cleanup_pending',
+                           evidence=merge_evidence(getattr(error, 'evidence', None), error_evidence(error),
+                                                   {'subReason': 'cleanup_io_failed', 'failureStage': 'cleanup'}))
             from ..infra.log import get
-            get('wechat').warning('%s · %s', value['message'], value['id'])
+            get('wechat').warning('%s · %s', value['message'], format_summary(value))
 
 
 def _plaintext_lease(paths):
@@ -156,7 +163,9 @@ def list_accounts():
         return dict(accounts=found, version=discovery.install_version())
     except (OSError, ValueError) as error:
         raise DiagnosticHTTPError(503, '无法列出本机微信数据目录', 'acquire.source.unavailable',
-            'acquire', 'discover', provider=PROVIDER, evidence=error_evidence(error)) from None
+            'acquire', 'discover', provider=PROVIDER,
+            evidence=merge_evidence(error_evidence(error),
+                                    {'subReason': 'data_root_not_found', 'failureStage': 'discover'})) from None
 
 
 @router.post('/connect', status_code=202)
@@ -178,10 +187,13 @@ def connect_client(request: Request, body: dict = Body(default={})):
                                        keystore=store, stopped=job.cancel_flag.is_set, progress=progress)
         except InterruptedError:
             raise
-        except (SnapshotError, KeyRecoveryError, OSError, sqlite3.Error) as error:
+        except (SnapshotError, DiscoveryError, KeyRecoveryError, OSError, sqlite3.Error) as error:
             # The task runner logs exceptions. Keep native paths and source values out of logs.
-            raise DiagnosticError(_source_code(error), 'acquire', 'connect',
-                                  evidence=error_evidence(error)) from None
+            raise DiagnosticError(
+                _source_code(error), 'acquire', 'connect', provider=PROVIDER,
+                evidence=merge_evidence(error_evidence(error), {'failureStage': 'connect'}),
+                message=str(error) if isinstance(error, (SnapshotError, DiscoveryError, KeyRecoveryError)) else None,
+            ) from None
         # The keys stay in this process; the workbench only ever sees the group list.
         workspace.selection = selection
         return dict(wechatVersion=selection['wechatVersion'], archiveKey=selection['archiveKey'],
@@ -204,7 +216,8 @@ def prepare_group(request: Request, body: dict = Body(...)):
     selection = workspace.selection
     if not selection:
         raise DiagnosticHTTPError(409, '请先连接微信并读取群列表', 'acquire.source.not_ready',
-                                  'acquire', 'prepare', provider=PROVIDER)
+                                  'acquire', 'prepare', provider=PROVIDER,
+                                  evidence={'subReason': 'not_connected', 'failureStage': 'prepare'})
     if not any(group['id'] == group_id for group in selection['groups']):
         raise HTTPException(404, '所选群聊不在当前微信会话中')
     target = _live_root(request) / 'scoped'
@@ -218,9 +231,12 @@ def prepare_group(request: Request, body: dict = Body(...)):
                                   stopped=job.cancel_flag.is_set, progress=progress)
         except InterruptedError:
             raise
-        except (SnapshotError, KeyRecoveryError, OSError, sqlite3.Error) as error:
-            raise DiagnosticError(_source_code(error), 'acquire', 'prepare',
-                                  evidence=error_evidence(error)) from None
+        except (SnapshotError, DiscoveryError, KeyRecoveryError, OSError, sqlite3.Error) as error:
+            raise DiagnosticError(
+                _source_code(error), 'acquire', 'prepare', provider=PROVIDER,
+                evidence=merge_evidence(error_evidence(error), {'failureStage': 'prepare'}),
+                message=str(error) if isinstance(error, (SnapshotError, DiscoveryError, KeyRecoveryError)) else None,
+            ) from None
         return dict(manifest=info['manifest'], decryptedShards=info['decryptedShards'],
                     plaintextBytes=info['plaintextBytes'], avatars=info['avatars'])
 
@@ -265,7 +281,8 @@ def _default_folder():
     root = discovery.data_root()
     if root is None:
         raise SnapshotError('未找到微信数据目录，请在微信「设置 → 文件管理」确认位置后手动填写',
-                            reason='not_ready')
+                            reason='not_ready',
+                            evidence={'subReason': 'data_root_not_found', 'failureStage': 'discover'})
     return str(root)
 
 
@@ -308,8 +325,10 @@ def inspect_source(request: Request, body: dict = Body(...)):
     try:
         snapshot = load(path.strip())
     except SnapshotError as error:
-        raise DiagnosticHTTPError(400, _snapshot_error(error), _source_code(error),
-                                  'acquire', 'inspect', provider=PROVIDER) from None
+        raise DiagnosticHTTPError(
+            400, _snapshot_error(error), _source_code(error), 'acquire', 'inspect', provider=PROVIDER,
+            evidence=merge_evidence(error_evidence(error), {'failureStage': 'manifest_load'}),
+        ) from None
     workspace = request.app.state.wechat
     token = workspace.remember(workspace.inputs, snapshot)
     return dict(sourceToken=token, wechatVersion=snapshot.version, shardCount=len(snapshot.shards),
@@ -325,9 +344,10 @@ def preview_source(request: Request, body: dict = Body(...)):
         group = snapshot.group(body.get('group'))
         counts = preview(snapshot, group, start, end)
     except (SnapshotError, OSError, sqlite3.Error) as error:
-        raise DiagnosticHTTPError(400, _snapshot_error(error), _source_code(error),
-                                  'acquire', 'preview', provider=PROVIDER,
-                                  evidence=error_evidence(error)) from None
+        raise DiagnosticHTTPError(
+            400, _snapshot_error(error), _source_code(error), 'acquire', 'preview', provider=PROVIDER,
+            evidence=merge_evidence(error_evidence(error), {'failureStage': 'preview'}),
+        ) from None
     token = workspace.remember(workspace.previews, (snapshot, group, start, end, counts))
     return dict({key: value for key, value in counts.items() if key != 'receipt'}, previewToken=token)
 
@@ -353,8 +373,12 @@ def start_archive(request: Request, body: dict = Body(...)):
             raise
         except (OSError, sqlite3.Error, ValueError, RuntimeError) as error:
             # The task runner logs exceptions. Keep native paths and source value errors out of logs.
-            raise DiagnosticError(_source_code(error, 'archive.write.failed'), 'archive', job.stage,
-                                  recovery='not_published', evidence=error_evidence(error)) from None
+            raise DiagnosticError(
+                _source_code(error, 'archive.write.failed'), 'archive', job.stage,
+                recovery='not_published', provider=PROVIDER,
+                evidence=merge_evidence(error_evidence(error), {'failureStage': 'archive_write'}),
+                message=str(error) if isinstance(error, SnapshotError) else None,
+            ) from None
 
     job = workspace.start(request.app.state.paths, work, label='微信归档', component='archive', stage='archive')
     return {'jobId': job.analysis_id}
@@ -394,6 +418,7 @@ def _publications(store, dataset_id=None):
 def list_archives(request: Request):
     result = []
     failures = {}
+    failure_evidence = {}
     for path in request.app.state.paths.corpora_root.glob('corpora/*/corpus.sqlite3'):
         if path.is_symlink() or path.parent.is_symlink():
             continue
@@ -404,11 +429,16 @@ def list_archives(request: Request):
                     continue
                 provider = PROVIDER
                 result.extend(_publications(store))
-        except (OSError, ValueError, sqlite3.Error):
+        except (OSError, ValueError, sqlite3.Error) as error:
             failures[provider] = failures.get(provider, 0) + 1
+            if provider not in failure_evidence:
+                failure_evidence[provider] = error_evidence(error)
     operation = getattr(request.state, 'archive_list_operation', None)
     diagnostics = [record(request.app.state.paths.root, 'archive.list.partial_failure', 'archive', 'list',
-        recovery='partial_results', provider=provider, evidence={'failedCount': count}, operation=operation)
+        recovery='partial_results', provider=provider,
+        evidence=merge_evidence({'failedCount': count, 'subReason': 'archive_list_failed'},
+                                failure_evidence.get(provider)),
+        operation=operation)
         for provider, count in failures.items()]
     return {'archives': result, 'diagnostics': diagnostics}
 
@@ -475,8 +505,13 @@ def delete_archive(request: Request, corpus_id: str, dataset_id: str):
                         store.db.execute('DELETE FROM dataset_pins WHERE owner=?', ('wechat-' + dataset_id,))
             except HTTPException:
                 raise
-            except (OSError, ValueError, sqlite3.Error):
-                raise HTTPException(500, '无法删除聊天记录，请检查数据目录后重试') from None
+            except (OSError, ValueError, sqlite3.Error) as error:
+                raise DiagnosticHTTPError(
+                    500, '无法删除聊天记录，请检查数据目录后重试', 'operation.failed',
+                    'archive', 'write', provider=PROVIDER,
+                    evidence=merge_evidence(error_evidence(error),
+                                            {'subReason': 'archive_delete_failed', 'failureStage': 'archive_write'}),
+                ) from None
         finally:
             lease.release()
         archive_result = None

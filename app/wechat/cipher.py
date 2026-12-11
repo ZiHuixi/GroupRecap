@@ -18,6 +18,8 @@ import tempfile
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
+from ..infra.diagnostics import error_evidence
+
 PAGE_SIZE = 4096
 KEY_SIZE = 32
 SALT_SIZE = 16
@@ -34,6 +36,10 @@ PAGE_BATCH = 512
 
 class DecryptError(ValueError):
     """Messages are safe for logs and the workbench."""
+
+    def __init__(self, message, *, evidence=None):
+        super().__init__(message)
+        self.evidence = dict(evidence) if evidence else {}
 
 
 def is_encrypted(page):
@@ -77,7 +83,8 @@ def _merge_wal(database, wal_path, key, *, stopped=lambda: False):
             return 0
         magic, _version, page_size = struct.unpack_from('>III', header, 0)
         if magic not in WAL_MAGIC or page_size not in (0, PAGE_SIZE):
-            raise DecryptError('WAL 文件头无效，请稍后重试')
+            raise DecryptError('WAL 文件头无效，请稍后重试',
+                               evidence={'subReason': 'wal_header_invalid', 'failureStage': 'decrypt'})
         salts = struct.unpack_from('>II', header, 16)
         size = os.fstat(wal.fileno()).st_size
         last_commit = committed_pages = 0
@@ -100,7 +107,8 @@ def _merge_wal(database, wal_path, key, *, stopped=lambda: False):
                 frame = wal.read(WAL_FRAME_HEADER_SIZE)
                 page = wal.read(PAGE_SIZE)
                 if len(frame) != WAL_FRAME_HEADER_SIZE or len(page) != PAGE_SIZE:
-                    raise DecryptError('WAL 快照不完整，请稍后重试')
+                    raise DecryptError('WAL 快照不完整，请稍后重试',
+                                       evidence={'subReason': 'wal_incomplete', 'failureStage': 'decrypt'})
                 number = struct.unpack_from('>I', frame, 0)[0]
                 if struct.unpack_from('>II', frame, 8) != salts or number > committed_pages:
                     continue
@@ -146,9 +154,11 @@ def decrypt_database(source, target, key, *, stopped=lambda: False):
         with open(snapshot, 'rb') as handle:
             page = handle.read(PAGE_SIZE)
         if len(page) < PAGE_SIZE:
-            raise DecryptError('数据库文件过小，无法解密')
+            raise DecryptError('数据库文件过小，无法解密',
+                               evidence={'subReason': 'db_too_small', 'failureStage': 'decrypt'})
         if not verify_key(key, page):
-            raise DecryptError('密钥与该数据库不匹配，请重新连接微信')
+            raise DecryptError('密钥与该数据库不匹配，请重新连接微信',
+                               evidence={'subReason': 'key_mismatch', 'failureStage': 'decrypt'})
         target.parent.mkdir(parents=True, exist_ok=True)
         pages = 0
         with open(snapshot, 'rb') as reader, open(target, 'wb') as writer:
@@ -170,12 +180,8 @@ def decrypt_database(source, target, key, *, stopped=lambda: False):
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-def readable(path):
-    """True when a decrypted file opens as a usable SQLite database.
-
-    FTS databases carry virtual tables that need tokenizer modules, so those fall
-    back to reading sqlite_master.
-    """
+def check_readable(path):
+    """Return (ok, error_evidence) when checking whether a decrypted file opens as SQLite."""
     path = Path(path)
     try:
         # sqlite3's context manager ends a transaction but leaves the connection
@@ -183,12 +189,22 @@ def readable(path):
         with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
             if path.name.lower().endswith('_fts.db'):
                 db.execute('SELECT count(*) FROM sqlite_master').fetchone()
-                return True
+                return True, {}
             rows = db.execute('PRAGMA quick_check(1)').fetchall()
-            return bool(rows) and rows[0][0] == 'ok'
-    except (sqlite3.Error, OSError):
-        return False
+            ok = bool(rows) and rows[0][0] == 'ok'
+            return ok, ({} if ok else {'subReason': 'integrity_check_failed', 'failureStage': 'integrity_check'})
+    except (sqlite3.Error, OSError) as error:
+        return False, error_evidence(error)
     finally:
         # A read-only open of a WAL-mode file can still create empty sidecars.
         for suffix in ('-wal', '-shm'):
             path.with_name(path.name + suffix).unlink(missing_ok=True)
+
+
+def readable(path):
+    """True when a decrypted file opens as a usable SQLite database.
+
+    FTS databases carry virtual tables that need tokenizer modules, so those fall
+    back to reading sqlite_master.
+    """
+    return check_readable(path)[0]

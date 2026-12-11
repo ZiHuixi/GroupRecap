@@ -79,6 +79,13 @@ NUMBERS = {
     'providerHttpStatus': (100, 599),
     'completedCount': (0, 100_000_000), 'requestedCount': (0, 100_000_000),
     'sqliteCode': (0, 65535), 'osError': (0, 65535), 'sourceLine': (1, 10_000_000),
+    'sourceColumn': (1, 10_000_000),
+    'processCount': (0, 10_000), 'openedCount': (0, 10_000),
+    'needleCount': (0, 1_000_000), 'blobCount': (0, 1_000_000),
+    'candidateCount': (0, 10_000_000), 'saltCount': (0, 10_000),
+    'shardCount': (0, 10_000), 'absentShardCount': (0, 10_000),
+    'groupCount': (0, 100_000), 'retryCount': (0, 10_000),
+    'debugPrivilegeError': (0, 65535),
 }
 ENUMS = {
     'field': frozenset(('peerUid', 'chatType', 'msgId', 'msgSeq', 'msgTime', 'record')),
@@ -92,17 +99,97 @@ ENUMS = {
                             'history_by_id', 'gap_same_sec', 'gap_window')),
     'method': frozenset(('GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD')),
     'requestKind': frozenset(('image', 'copy', 'models', 'connection')),
-    'exceptionType': frozenset(('Error', 'TypeError', 'ReferenceError', 'RangeError', 'SyntaxError',
-                                'URIError', 'EvalError', 'AggregateError', 'DOMException')),
+    'exceptionType': frozenset((
+        'Error', 'TypeError', 'ReferenceError', 'RangeError', 'SyntaxError',
+        'URIError', 'EvalError', 'AggregateError', 'DOMException',
+        'QuotaExceededError', 'SecurityError', 'AbortError',
+        'ValueError', 'KeyError', 'RuntimeError', 'OSError', 'PermissionError',
+        'FileNotFoundError', 'TimeoutError', 'MemoryError', 'ConnectionError',
+        'OperationalError', 'DatabaseError', 'IntegrityError', 'JSONDecodeError',
+        'BadZipFile', 'HTTPStatusError', 'RequestError', 'TimeoutException',
+        'DiagnosticError', 'SnapshotError', 'ConnectError', 'DiscoveryError',
+        'KeyRecoveryError', 'DecryptError', 'KeystoreError', 'UpdateCheckError',
+        'GenerationError', 'ExportFailure', 'LayoutError', 'TemplateError',
+    )),
     'errorKind': frozenset(('cannot_read_property', 'not_callable', 'undefined_variable',
                             'failed_fetch', 'other')),
     'vueInfo': frozenset(('render', 'component_update', 'lifecycle', 'watcher', 'event_handler',
                           'scheduler', 'setup', 'unknown')),
+    'elevationState': frozenset(('none', 'attempted', 'granted', 'denied')),
+    'failureStage': frozenset((
+        'discover', 'resolve', 'version_check', 'salt_scan', 'keystore_load',
+        'key_recovery', 'process_scan', 'process_open', 'memory_scan', 'key_verify',
+        'decrypt', 'integrity_check', 'session_read', 'scope', 'manifest_load',
+        'shard_read', 'attachment_verify', 'reconcile', 'archive_write', 'freeze',
+        'cleanup', 'worker_bootstrap', 'worker_load', 'worker_measure', 'worker_publish',
+        'worker_cleanup', 'bridge_request', 'runtime_start', 'ai_request', 'media_fetch',
+        'export_render', 'export_save', 'update_check', 'update_download', 'update_verify',
+        'update_unpack', 'update_trial', 'update_rollback', 'desktop_prepare',
+        'desktop_bootstrap', 'desktop_ready', 'desktop_shutdown',
+    )),
+    'subReason': frozenset((
+        'data_root_not_found', 'path_not_absolute', 'path_not_found', 'path_is_file',
+        'install_dir_selected', 'legacy_wechat_v3', 'db_storage_missing',
+        'unsupported_platform', 'unsupported_version', 'no_encrypted_databases',
+        'no_salts', 'client_not_running', 'process_open_failed', 'config_not_found',
+        'key_not_verified', 'db_read_failed', 'key_missing_for_db', 'decrypt_failed',
+        'db_too_small', 'key_mismatch', 'wal_header_invalid', 'wal_incomplete',
+        'decrypt_io_failed', 'integrity_check_failed', 'session_read_failed',
+        'no_groups_found', 'keystore_protect_failed', 'keystore_unprotect_failed',
+        'keystore_io_failed',
+        'no_message_shards', 'group_not_in_session', 'not_connected', 'snapshot_expired',
+        'snapshot_path_invalid', 'snapshot_manifest_too_large', 'snapshot_manifest_invalid',
+        'snapshot_manifest_io_failed', 'snapshot_wal_present', 'snapshot_changed',
+        'snapshot_scope_exceeded', 'snapshot_group_missing', 'snapshot_table_invalid',
+        'snapshot_shard_read_failed', 'no_readable_shards', 'archive_busy',
+        'reconciliation_failed', 'disk_space_low', 'attachment_io_failed',
+        'cleanup_busy', 'cleanup_io_failed',
+        'bridge_token_rejected', 'bridge_http_error', 'bridge_timeout', 'bridge_busy',
+        'bridge_unreachable', 'bridge_invalid_response', 'login_required',
+        'native_query_failed', 'account_changed', 'process_job_failed',
+        'runtime_prepare_failed', 'bridge_config_failed', 'plugin_export_failed',
+        'runtime_start_failed', 'groups_fetch_failed', 'history_save_failed',
+        'history_run_failed',
+        'archive_members_failed', 'archive_freeze_failed', 'archive_list_failed',
+        'archive_delete_failed', 'storage_inspect_failed', 'analysis_delete_failed',
+        'analysis_corrupt', 'plan_read_failed', 'media_source_unavailable',
+        'media_asset_missing', 'media_cdn_refused', 'media_partial_missing',
+        'text_review_unavailable', 'manual_package_failed', 'ai_http_error',
+        'ai_timeout', 'ai_connection_error', 'ai_invalid_response', 'ai_unexpected_error',
+        'worker_bootstrap_failed', 'worker_ipc_dropped', 'worker_parallel_branch_failed',
+        'worker_parallel_ipc_failed', 'worker_parallel_exit', 'worker_pair_shard_failed',
+        'worker_cleanup_failed', 'export_budget_exceeded', 'export_validation_failed',
+        'export_write_failed', 'update_http_error', 'update_network_error',
+        'update_manifest_invalid', 'update_hash_mismatch', 'update_unpack_failed',
+        'update_trial_failed', 'update_trial_timeout', 'update_restart_failed',
+        'update_rollback_recovered', 'update_recovery_failed', 'port_exhausted',
+        'server_init_failed', 'health_timeout', 'server_thread_died',
+        'update_confirm_failed', 'shutdown_timeout', 'lock_busy', 'shutdown_step_failed',
+        'validation_failed', 'client_timeout', 'client_network_error',
+        'client_invalid_json', 'client_http_error', 'client_stream_eof',
+    )),
 }
 SAFE_EVIDENCE_TEXT = {
     'componentName': re.compile(r'[A-Za-z][A-Za-z0-9_.-]{0,79}'),
     'sourceFile': re.compile(r'[A-Za-z0-9_.-]{1,120}'),
 }
+_SUB_REASON_ACTIONS = {
+    'client_not_running': '请先启动并登录 Windows 微信客户端后重试',
+    'process_open_failed': '请确认微信不是以管理员身份运行，并暂时关闭拦截内存读取的安全软件后重试',
+    'config_not_found': '请确认微信已登录并打开过聊天窗口后重试',
+    'key_not_verified': '请重新登录微信并打开聊天窗口后重试',
+    'install_dir_selected': '请选择微信数据目录（xwechat_files 或其中的账号文件夹），不要选择程序安装目录',
+    'legacy_wechat_v3': '当前仅支持 Windows 微信 4.x 数据目录',
+    'path_not_found': '请在微信「设置 → 文件管理」确认数据位置后重新选择',
+    'path_is_file': '请选择微信数据目录，而不是单个文件',
+    'db_storage_missing': '请选择包含 db_storage 的微信账号目录或 xwechat_files 目录',
+    'data_root_not_found': '请在微信「设置 → 文件管理」查看数据位置后手动填写目录',
+    'disk_space_low': '请清理磁盘空间后重试',
+    'bridge_token_rejected': '请核对外部 NapCat 连接密钥后重试',
+    'bridge_timeout': '请确认 QQ 与 NapCat 运行正常，稍后重试',
+}
+_APP_ROOT = Path(__file__).resolve().parents[1]
+_WRAPPER_TYPES = frozenset(('HTTPException', 'DiagnosticHTTPError', 'DiagnosticError'))
 
 
 def operation_id():
@@ -147,6 +234,8 @@ def sanitize(value):
         action = '系统有内存余量时可尝试将工作内存从 3 GiB 调到 4 GiB，保持范围和进程数一致'
     elif code == 'analysis.worker.memory_allocation' and facts.get('maxMemoryGiB') == 6:
         action = '已使用最高工作内存设置。可减少计算进程数或缩小分析范围后重试'
+    elif (sub := facts.get('subReason')) in _SUB_REASON_ACTIONS:
+        action = _SUB_REASON_ACTIONS[sub]
     record = dict(schema=1, id=value['id'], code=code, message=message, nextAction=action,
                   component=_allowed(value.get('component'), COMPONENTS, 'api'),
                   stage=_allowed(value.get('stage'), STAGES, 'request'),
@@ -169,23 +258,136 @@ def sanitize(value):
     return record
 
 
+def merge_evidence(*dicts, **defaults):
+    """Combine evidence dicts, ignoring None values; earlier dicts take precedence."""
+    merged = {}
+    for source in (*dicts, defaults):
+        if not isinstance(source, dict):
+            continue
+        for key, value in source.items():
+            if value is not None and key not in merged:
+                merged[key] = value
+    return merged
+
+
+def _iter_error_chain(error, limit=8):
+    chain, current = [], error
+    while current is not None and len(chain) < limit and all(current is not item for item in chain):
+        chain.append(current)
+        current = getattr(current, '__cause__', None) or getattr(current, '__context__', None)
+    return chain
+
+
+def _safe_origin(chain):
+    origin = (None, None)
+    for exc in reversed(chain):
+        tb = getattr(exc, '__traceback__', None)
+        while tb is not None:
+            filename = tb.tb_frame.f_code.co_filename
+            if filename:
+                try:
+                    resolved = Path(filename).resolve()
+                except OSError:
+                    resolved = None
+                if resolved is not None and (resolved == _APP_ROOT or _APP_ROOT in resolved.parents):
+                    name = resolved.name
+                    if SAFE_EVIDENCE_TEXT['sourceFile'].fullmatch(name) and 1 <= tb.tb_lineno <= 10_000_000:
+                        origin = (name, tb.tb_lineno)
+            tb = tb.tb_next
+        if origin[0] is not None:
+            return origin
+    return origin
+
+
 def error_evidence(error):
-    return dict(sqliteCode=getattr(error, 'sqlite_errorcode', None),
-                osError=getattr(error, 'winerror', None) or getattr(error, 'errno', None))
+    """Extract allowlisted error codes, safe source origin, and attached evidence across the cause chain."""
+    if error is None:
+        return {}
+    chain = _iter_error_chain(error)
+    facts = {}
+    for exc in chain:
+        for attr in ('evidence', '_diagnostic_evidence'):
+            attached = getattr(exc, attr, None)
+            if isinstance(attached, dict):
+                for key, value in attached.items():
+                    if value is not None and key not in facts:
+                        facts[key] = value
+        sqlite_code = getattr(exc, 'sqlite_errorcode', None)
+        if type(sqlite_code) is int and 0 <= sqlite_code <= 65535 and 'sqliteCode' not in facts:
+            facts['sqliteCode'] = sqlite_code
+        os_err = getattr(exc, 'winerror', None) or getattr(exc, 'errno', None) or getattr(exc, 'os_error', None)
+        if type(os_err) is int and 0 < os_err <= 65535 and 'osError' not in facts:
+            facts['osError'] = os_err
+        status = getattr(exc, 'provider_status', None)
+        if status is None:
+            response = getattr(exc, 'response', None)
+            status = getattr(response, 'status_code', None)
+        if type(status) is int and 100 <= status <= 599 and 'providerHttpStatus' not in facts:
+            facts['providerHttpStatus'] = status
+        exit_code = getattr(exc, 'exit_code', None)
+        if exit_code is None:
+            exit_code = getattr(exc, 'returncode', None)
+        if type(exit_code) is int and -2**31 <= exit_code <= 2**32 - 1 and 'exitCode' not in facts:
+            facts['exitCode'] = exit_code
+    if 'exceptionType' not in facts:
+        for exc in chain:
+            name = type(exc).__name__
+            if name not in _WRAPPER_TYPES and name in ENUMS['exceptionType']:
+                facts['exceptionType'] = name
+                break
+        else:
+            for exc in chain:
+                name = type(exc).__name__
+                if name in ENUMS['exceptionType']:
+                    facts['exceptionType'] = name
+                    break
+    if 'sourceFile' not in facts or 'sourceLine' not in facts:
+        source_file, source_line = _safe_origin(chain)
+        if source_file is not None and 'sourceFile' not in facts:
+            facts['sourceFile'] = source_file
+        if source_line is not None and 'sourceLine' not in facts:
+            facts['sourceLine'] = source_line
+    return facts
 
 
 def allocation_failed(error):
-    return isinstance(error, MemoryError) or (
-        isinstance(error, OSError) and getattr(error, 'winerror', None) in (8, 14, 1455))
+    return any(
+        isinstance(exc, MemoryError) or (
+            isinstance(exc, OSError) and getattr(exc, 'winerror', None) in (8, 14, 1455)
+        )
+        for exc in _iter_error_chain(error)
+    )
+
+
+def format_summary(diagnostic):
+    """Format a sanitized diagnostic record into a single-line, secret-free log summary."""
+    if not isinstance(diagnostic, dict):
+        return 'diagnostic=none'
+    parts = [
+        f"id={diagnostic.get('id', '-')}",
+        f"code={diagnostic.get('code', '-')}",
+        f"component={diagnostic.get('component', '-')}",
+        f"stage={diagnostic.get('stage', '-')}",
+        f"recovery={diagnostic.get('recoveryState', '-')}",
+    ]
+    if provider := diagnostic.get('providerId'):
+        parts.append(f"provider={provider}")
+    evidence = diagnostic.get('evidence') or {}
+    if evidence:
+        items = ', '.join(f'{key}={evidence[key]}' for key in sorted(evidence))
+        parts.append('evidence={' + items + '}')
+    else:
+        parts.append('evidence={}')
+    return ' '.join(parts)
 
 
 class DiagnosticError(Exception):
     """A classified failure at the boundary that knows its recovery semantics."""
 
-    def __init__(self, code, component, stage, *, recovery='unknown', provider=None, evidence=None):
+    def __init__(self, code, component, stage, *, recovery='unknown', provider=None, evidence=None, message=None):
         self.code, self.component, self.stage = code, component, stage
         self.recovery, self.provider, self.evidence = recovery, provider, evidence
-        super().__init__(CATALOG[code][0])
+        super().__init__(message or CATALOG[code][0])
 
 
 def record(root, code, component, stage, *, recovery='unknown', provider=None, evidence=None,

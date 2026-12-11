@@ -4,7 +4,7 @@ import json
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
-from ..infra.diagnostics import Store, error_evidence, record
+from ..infra.diagnostics import Store, error_evidence, merge_evidence, record
 from .system import require_local_api
 
 router = APIRouter(prefix='/api/diagnostics', dependencies=[Depends(require_local_api)])
@@ -55,17 +55,13 @@ def _context(request):
     return 'api', 'request', None
 
 
-def from_request(request, status, error=None, *, code=None):
+def from_request(request, status, error=None, *, code=None, evidence=None):
     component, stage, provider = _context(request)
     data = dict(component=component, stage=stage, provider=provider,
                 code=code or ('operation.failed' if status >= 500 else 'request.rejected'))
     if isinstance(error, DiagnosticHTTPError):
         data.update(error.classification)
-    facts = dict(data.pop('evidence', None) or {})
-    for cause in (getattr(error, '__cause__', None), error):
-        for key, value in error_evidence(cause).items():
-            if value is not None:
-                facts.setdefault(key, value)
+    facts = merge_evidence(data.pop('evidence', None), evidence, error_evidence(error))
     facts.update(httpStatus=status, method=request.method)
     return record(root(request), **data, evidence=facts)
 

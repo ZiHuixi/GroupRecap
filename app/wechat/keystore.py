@@ -23,6 +23,7 @@ else:
     wt = None
 
 from .cipher import KEY_SIZE, verify_key
+from ..infra.diagnostics import error_evidence, merge_evidence
 
 FORMAT = 1
 DESCRIPTION = 'GroupRecap WeChat database keys'
@@ -56,6 +57,10 @@ else:  # pragma: no cover - Windows DPAPI requires the Windows API.
 class KeystoreError(RuntimeError):
     """Raised when keys cannot be protected. Never carries key material."""
 
+    def __init__(self, message, *, evidence=None):
+        super().__init__(message)
+        self.evidence = dict(evidence) if evidence else {}
+
 
 def _blob(data):
     buffer = ctypes.create_string_buffer(data, len(data))
@@ -76,9 +81,13 @@ def protect(data):
     extra, keep_extra = _blob(ENTROPY)
     output = _Blob()
     try:
+        ctypes.set_last_error(0)
         if not _crypt32.CryptProtectData(ctypes.byref(source), DESCRIPTION, ctypes.byref(extra),
                                          None, None, UI_FORBIDDEN, ctypes.byref(output)):
-            raise KeystoreError('无法用 Windows 凭据保护密钥')
+            err = ctypes.get_last_error() or None
+            raise KeystoreError('无法用 Windows 凭据保护密钥',
+                                evidence={'subReason': 'keystore_protect_failed',
+                                          'failureStage': 'keystore_load', 'osError': err})
         return ctypes.string_at(output.pbData, output.cbData)
     finally:
         _free(output)
@@ -93,9 +102,13 @@ def unprotect(data):
     extra, keep_extra = _blob(ENTROPY)
     output = _Blob()
     try:
+        ctypes.set_last_error(0)
         if not _crypt32.CryptUnprotectData(ctypes.byref(source), None, ctypes.byref(extra),
                                            None, None, UI_FORBIDDEN, ctypes.byref(output)):
-            raise KeystoreError('已保存的密钥无法读取')
+            err = ctypes.get_last_error() or None
+            raise KeystoreError('已保存的密钥无法读取',
+                                evidence={'subReason': 'keystore_unprotect_failed',
+                                          'failureStage': 'keystore_load', 'osError': err})
         return ctypes.string_at(output.pbData, output.cbData)
     finally:
         _free(output)
@@ -171,9 +184,13 @@ class Keystore:
             scratch.write_bytes(protect(body))
             _tighten(scratch)
             scratch.replace(self.path)
-        except OSError:
+        except OSError as error:
             scratch.unlink(missing_ok=True)
-            raise KeystoreError('无法保存密钥到本地数据目录') from None
+            raise KeystoreError(
+                '无法保存密钥到本地数据目录',
+                evidence=merge_evidence({'subReason': 'keystore_io_failed', 'failureStage': 'keystore_load'},
+                                        error_evidence(error)),
+            ) from None
         return len(existing)
 
     def clear(self):

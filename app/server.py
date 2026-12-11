@@ -39,7 +39,7 @@ from .deliver.ai_jobs import Jobs as AiCopyJobs
 from .api.media import router as media_router
 from .api.napcat import router as napcat_router
 from .api.providers import router as providers_router
-from .api.diagnostics import from_request, router as diagnostics_router
+from .api.diagnostics import DiagnosticHTTPError, from_request, router as diagnostics_router
 from .api.wechat import Workspace as WeChatWorkspace, router as wechat_router
 from .napcat.runtime import AUTO_PREPARE_SETTING, Runtime, error_message as napcat_error_message
 from .napcat.history import Tasks
@@ -51,7 +51,7 @@ from .infra import paths as paths_module
 from .infra.jobs import JobRegistry
 from .infra.updates import UpdateStatus
 from .infra.desktop_update import DesktopUpdate
-from .infra.diagnostics import error_evidence, operation_id, record
+from .infra.diagnostics import error_evidence, format_summary, merge_evidence, operation_id, record
 from .deliver.export_jobs import ExportJobs
 from .infra.analysis_worker import AnalysisSupervisor
 from .infra.input_lock import InputLock
@@ -90,6 +90,9 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
             except (OSError, ValueError) as error:
                 logging.getLogger(__name__).exception('Bundled NapCat preparation failed')
                 runtime.error = napcat_error_message(error)
+                record(data_paths.root, 'acquire.source.unavailable', 'acquire', 'prepare', provider='napcat',
+                       evidence=merge_evidence(error_evidence(error),
+                                               {'subReason': 'runtime_prepare_failed', 'failureStage': 'runtime_start'}))
         # Preparing bundled files must not launch QQ. Only /api/napcat/start
         # starts the managed runtime after the user clicks Start connection.
         if auto_check_updates:
@@ -107,7 +110,9 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
                 try:
                     await finish_startup()
                 except Exception as error:
-                    record(data_paths.root, 'operation.failed', 'update', 'recovery', evidence=error_evidence(error))
+                    record(data_paths.root, 'operation.failed', 'update', 'recovery',
+                           evidence=merge_evidence(error_evidence(error),
+                                                   {'subReason': 'update_recovery_failed', 'failureStage': 'update_rollback'}))
                     logging.getLogger(__name__).exception('Post-update task recovery failed')
                 finally:
                     trial_ready.set()
@@ -120,17 +125,22 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
                 with suppress(asyncio.CancelledError):
                     await startup
             operation = operation_id()
-            actions = (('update', update_status.close, (), None), ('export', export_jobs.close, (), None),
-                       ('analysis', app.state.analysis_supervisor.close, (), None), ('ai', ai_copy_jobs.close, (), None),
-                       ('acquire', history_tasks.close, (), 'napcat'), ('acquire', runtime.close, (), 'napcat'),
-                       ('archive', app.state.wechat.close, (data_paths,), 'wechat'))
-            for component, close, args, provider in actions:
+            actions = (('update', update_status.close, (), None, 'desktop_shutdown'),
+                       ('export', export_jobs.close, (), None, 'export_save'),
+                       ('analysis', app.state.analysis_supervisor.close, (), None, 'worker_cleanup'),
+                       ('ai', ai_copy_jobs.close, (), None, 'ai_request'),
+                       ('acquire', history_tasks.close, (), 'napcat', 'bridge_request'),
+                       ('acquire', runtime.close, (), 'napcat', 'runtime_start'),
+                       ('archive', app.state.wechat.close, (data_paths,), 'wechat', 'cleanup'))
+            for component, close, args, provider, failure_stage in actions:
                 try:
                     await run_in_threadpool(close, *args)
                 except Exception as error:
                     value = record(data_paths.root, 'desktop.cleanup.failed', component, 'cleanup',
-                        recovery='cleanup_pending', provider=provider, operation=operation, evidence=error_evidence(error))
-                    logging.getLogger(__name__).exception('Shutdown step failed · %s', value['id'])
+                        recovery='cleanup_pending', provider=provider, operation=operation,
+                        evidence=merge_evidence(error_evidence(error),
+                                                {'subReason': 'shutdown_step_failed', 'failureStage': failure_stage}))
+                    logging.getLogger(__name__).exception('Shutdown step failed · %s', format_summary(value))
 
     app = FastAPI(title="GroupRecap", version=__version__, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan,
                   dependencies=[Depends(require_local_api)])
@@ -259,8 +269,16 @@ def _install_error_handlers(app: FastAPI) -> None:
         if (exc.status_code != 403 and not getattr(exc, 'cancelled', False)
                 and getattr(request.scope.get('route'), 'path', '').startswith('/api/')):
             if not request.url.path.startswith('/api/diagnostics'):
-                content['diagnostic'] = (getattr(exc, 'diagnostic', None)
-                                         or await run_in_threadpool(from_request, request, exc.status_code, exc))
+                diagnostic = (getattr(exc, 'diagnostic', None)
+                              or await run_in_threadpool(from_request, request, exc.status_code, exc))
+                content['diagnostic'] = diagnostic
+                api_log = log_module.get('api')
+                if exc.status_code >= 500:
+                    cause = None if isinstance(exc, DiagnosticHTTPError) else getattr(exc, '__cause__', None)
+                    api_log.error('接口失败 · %s', format_summary(diagnostic),
+                                  exc_info=cause if cause is not None else False)
+                elif isinstance(exc, DiagnosticHTTPError) or (diagnostic.get('evidence') or {}).get('subReason'):
+                    api_log.warning('接口拒绝 · %s', format_summary(diagnostic))
         if getattr(exc, 'cancelled', False):
             content['operationState'] = 'cancelled'
         return JSONResponse(
@@ -282,7 +300,9 @@ def _install_error_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=422,
             content={"ok": False, "message": "请求参数不合法", "detail": detail,
-                     "diagnostic": await run_in_threadpool(from_request, request, 422, code='request.invalid')},
+                     "diagnostic": await run_in_threadpool(
+                         from_request, request, 422, code='request.invalid',
+                         evidence={'subReason': 'validation_failed', 'invalidCount': len(detail)})},
         )
 
     @app.exception_handler(Exception)

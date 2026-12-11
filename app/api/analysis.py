@@ -22,8 +22,8 @@ from fastapi.responses import HTMLResponse, StreamingResponse, Response, JSONRes
 from starlette.concurrency import run_in_threadpool
 
 from .system import _require_local_origin
-from .diagnostics import from_request
-from ..infra.diagnostics import DiagnosticError, error_evidence
+from .diagnostics import DiagnosticHTTPError, from_request
+from ..infra.diagnostics import DiagnosticError, error_evidence, merge_evidence
 
 from ..declare.analysis import validate_analysis, fingerprint
 from ..declare.params import PARAMS
@@ -127,8 +127,10 @@ def _validated_snapshot(path, stamp):
         snapshot = json.load(handle)
     try:
         validate_analysis(snapshot)
-    except ValueError:
-        raise HTTPException(409, "分析数据结构不兼容，需要重新分析") from None
+    except ValueError as error:
+        exc = HTTPException(409, "分析数据结构不兼容，需要重新分析")
+        exc._diagnostic_evidence = merge_evidence(error_evidence(error), {'subReason': 'analysis_corrupt'})
+        raise exc from None
     return snapshot
 
 
@@ -150,10 +152,14 @@ def _load(request, analysis_id):
         raise HTTPException(409, "这份报告由更新版本创建，请升级 GroupRecap 后打开")
     try:
         return _validated_snapshot(*_revision(request, analysis_id))
-    except FileNotFoundError:
-        raise HTTPException(404, "没有这份分析") from None
-    except ValueError:
-        raise HTTPException(400, "无效的分析标识或文件") from None
+    except FileNotFoundError as error:
+        exc = HTTPException(404, "没有这份分析")
+        exc._diagnostic_evidence = error_evidence(error)
+        raise exc from None
+    except ValueError as error:
+        exc = HTTPException(400, "无效的分析标识或文件")
+        exc._diagnostic_evidence = merge_evidence(error_evidence(error), {'subReason': 'analysis_corrupt'})
+        raise exc from None
 
 
 def _review_load(request, analysis_id):
@@ -368,6 +374,7 @@ def list_analyses(request: Request, limit: int = Query(50, ge=1, le=500), offset
                     continue
                 summary = json.loads(entry['value'])
             except (OSError, ValueError):
+                logging.getLogger(__name__).warning('Skipping unreadable analysis summary %s', entry.get('analysis_id'), exc_info=True)
                 continue
             if offset:
                 offset -= 1
@@ -425,8 +432,11 @@ def analysis_storage(request: Request, analysis_id: str):
         add('exports', '报告导出文件', [path for path in exports if path.is_relative_to(export_root)])
         if archive:
             rows.extend(corpus_storage(root, archive.parent))
-    except (OSError, ValueError):
-        raise HTTPException(500, '无法读取分析任务的磁盘占用') from None
+    except (OSError, ValueError) as error:
+        raise DiagnosticHTTPError(
+            500, '无法读取分析任务的磁盘占用', 'operation.failed', 'storage', 'read',
+            evidence=merge_evidence(error_evidence(error), {'subReason': 'storage_inspect_failed'}),
+        ) from None
     return dict(rows=rows)
 
 
@@ -583,8 +593,11 @@ def delete_analysis(request: Request, analysis_id: str):
                     corpus.unpin(analysis_id)
             supervisor.forget(analysis_id)
             target.unlink(missing_ok=True)
-        except (OSError, ValueError, sqlite3.Error):
-            raise HTTPException(500, '无法清理分析文件，请关闭正在使用文件的程序后重试') from None
+        except (OSError, ValueError, sqlite3.Error) as error:
+            raise DiagnosticHTTPError(
+                500, '无法清理分析文件，请关闭正在使用文件的程序后重试', 'operation.failed', 'analysis', 'write',
+                evidence=merge_evidence(error_evidence(error), {'subReason': 'analysis_delete_failed'}),
+            ) from None
         db.delete_report_metadata(analysis_id)
         state.export_jobs.forget_report(analysis_id)
         state.analysis_jobs.discard(analysis_id)
@@ -597,8 +610,11 @@ def delete_analysis(request: Request, analysis_id: str):
                         archive_result = delete_unreferenced(
                             paths.root, archive.parent.name, capture_lease=manager.lease
                         )
-                    except (RuntimeError, OSError):
-                        pass
+                    except (RuntimeError, OSError) as error:
+                        logging.getLogger(__name__).warning(
+                            'Deferred unreferenced archive cleanup after analysis delete · %s',
+                            error_evidence(error),
+                        )
     return {'analysisId': analysis_id, 'removed': True, 'inputRetained': retained,
             'referencesUnknown': unknown,
             'archiveRemoved': bool(archive_result),
@@ -652,8 +668,10 @@ def _saved_plan(request, analysis_id):
         raise HTTPException(409, "保存的版面需要更新版本的 GroupRecap，原文件已保留")
     try:
         return plan_store.read(request.app.state.paths.plans, analysis_id)
-    except (OSError, ValueError):
-        raise HTTPException(409, "保存的版面无法读取；原文件已保留，请修复后重试") from None
+    except (OSError, ValueError) as error:
+        exc = HTTPException(409, "保存的版面无法读取；原文件已保留，请修复后重试")
+        exc._diagnostic_evidence = merge_evidence(error_evidence(error), {'subReason': 'plan_read_failed'})
+        raise exc from None
 
 
 def _scene(request, analysis_id, template_id=None, plan=_UNSET_PLAN, privacy=None, *, scope="group", member=None):
@@ -742,8 +760,10 @@ def _avatar_bytes(request, snapshot, resource_id):
     try:
         return asset_store.read(request.app.state.paths.assets,
                                 snapshot["provenance"].get("uploadId", snapshot["analysisId"]), resource_id)
-    except (OSError, ValueError):
-        raise HTTPException(404, "头像资源不存在或已损坏") from None
+    except (OSError, ValueError) as error:
+        exc = HTTPException(404, "头像资源不存在或已损坏")
+        exc._diagnostic_evidence = merge_evidence(error_evidence(error), {'subReason': 'media_asset_missing'})
+        raise exc from None
 
 
 def inline_avatars(request, snapshot):
@@ -856,12 +876,14 @@ def _run_export(request, analysis_id, export_id, name, report_name, template, pl
         advance("saving", 97)
         target = write_export(request.app.state.paths.exports, export_id, name, data, max_bytes=size_info["zipLimit"])
     except SiteBudgetError as error:
-        raise ExportFailure(400, str(error), budget=error.info) from None
+        raise ExportFailure(400, str(error), budget=error.info,
+                            evidence=merge_evidence(error_evidence(error), {'subReason': 'export_budget_exceeded'})) from None
     except (ValueError, template_files.TemplateError, LayoutError) as error:
-        raise ExportFailure(400, str(error)) from None
+        raise ExportFailure(400, str(error),
+                            evidence=merge_evidence(error_evidence(error), {'subReason': 'export_validation_failed'})) from None
     except HTTPException as error:
         if error.status_code < 500:
-            raise ExportFailure(error.status_code, str(error.detail)) from None
+            raise ExportFailure(error.status_code, str(error.detail), evidence=error_evidence(error)) from None
         raise
     record = {"exportId": export_id, "analysisId": analysis_id, "reportName": report_name,
               "template": layout["theme"], "format": "site", "path": str(target), "name": target.name,
@@ -916,9 +938,13 @@ async def export_report(request: Request, analysis_id: str, body: dict = Body(..
     except asyncio.CancelledError:
         if not future.cancelled():
             raise
-        raise HTTPException(409, "导出已取消") from None
+        exc = HTTPException(409, "导出已取消")
+        exc.cancelled = True
+        raise exc from None
     except ExportCancelled:
-        raise HTTPException(409, "导出已取消") from None
+        exc = HTTPException(409, "导出已取消")
+        exc.cancelled = True
+        raise exc from None
     except ExportFailure as error:
         response_error = HTTPException(error.status, str(error))
         response_error.diagnostic = getattr(error, 'diagnostic', None)
@@ -1144,8 +1170,11 @@ def remember_word(request: Request, analysis_id: str, body: dict = Body(...)):
     from ..corpus.snapshot import open_export
     try:
         export = open_export(request.app.state.paths.root / 'napcat', reference)
-    except (OSError, ValueError, sqlite3.Error):
-        raise HTTPException(409, '找不到这份报告的消息库，请重新分析') from None
+    except (OSError, ValueError, sqlite3.Error) as error:
+        raise DiagnosticHTTPError(
+            409, '找不到这份报告的消息库，请重新分析', 'request.rejected', 'review', 'save',
+            evidence=merge_evidence(error_evidence(error), {'subReason': 'text_review_unavailable'}),
+        ) from None
     group = export.chat_info.group_id
     if not group:
         raise HTTPException(409, '这份报告缺少群号，无法记入群词库')
@@ -1189,8 +1218,11 @@ def text_review_status(request: Request, analysis_id: str):
     evidence_path = _review_evidence_path(request, snapshot)
     try:
         require_projection(evidence_path, analysis_id)
-    except (OSError, ValueError, sqlite3.Error):
-        raise HTTPException(409, '找不到这份报告的文字审计数据，请重新分析') from None
+    except (OSError, ValueError, sqlite3.Error) as error:
+        raise DiagnosticHTTPError(
+            409, '找不到这份报告的文字审计数据，请重新分析', 'request.rejected', 'review', 'read',
+            evidence=merge_evidence(error_evidence(error), {'subReason': 'text_review_unavailable'}),
+        ) from None
     token = snapshot['_reviewToken']
     saved = plan_store.read(request.app.state.paths.root / 'text-reviews', analysis_id) or {}
     return {"analysisId": analysis_id, "token": token, "confirmed": saved.get("token") == token}
@@ -1347,8 +1379,11 @@ def text_review(request: Request, analysis_id: str, offset: int = 0, limit: int 
     try:
         projected = projection(evidence_path, analysis_id, offset=offset, limit=limit, domain=domain, query=q,
                                admitted=admitted, kind=kind)
-    except (OSError, ValueError, sqlite3.Error):
-        raise HTTPException(409, '找不到这份报告的文字审计数据，请重新分析') from None
+    except (OSError, ValueError, sqlite3.Error) as error:
+        raise DiagnosticHTTPError(
+            409, '找不到这份报告的文字审计数据，请重新分析', 'request.rejected', 'review', 'read',
+            evidence=merge_evidence(error_evidence(error), {'subReason': 'text_review_unavailable'}),
+        ) from None
     return {"analysisId": analysis_id, "token": token, "confirmed": saved.get("token") == token,
             **projected,
             "excludedMemberCount": excluded_member_count,
@@ -1438,6 +1473,7 @@ def _text_review_context(request, snapshot, word, *, domain, limit, offset, vari
         evidence_source = request.app.state.text_review_sources.get_corpus(request.app.state.paths.root / 'napcat',
             reference,settings_json(operational['provenance']['inputSettings']),progress=progress,should_stop=should_stop)
     except (OSError, ValueError) as error:
+        logging.getLogger(__name__).warning('Text review context source unavailable · %s', error_evidence(error))
         reason = "找不到消息数据集，请重新采集或导入以查看例句" if isinstance(error, OSError) else str(error)
         return dict(empty, reason=reason)
     counted_word = None

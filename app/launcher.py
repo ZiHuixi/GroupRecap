@@ -46,7 +46,7 @@ def _free_port(start: int = BASE_PORT, tries: int = PORT_PROBES) -> int:
     raise RuntimeError("从 %d 起连续 %d 个端口都被占用" % (start, tries))
 
 
-def _wait_ready(url: str, timeout: float = 20.0) -> bool:
+def _wait_ready(url: str, timeout: float = 20.0, probe_error: Optional[list] = None) -> bool:
     """轮询 /api/health 直到服务真的能响应。
 
     不能只看端口通：uvicorn 绑定端口之后还要加载 app、跑 migrate，
@@ -59,7 +59,12 @@ def _wait_ready(url: str, timeout: float = 20.0) -> bool:
             with urllib.request.urlopen(url, timeout=0.5) as resp:
                 if resp.status == 200:
                     return True
-        except Exception:  # noqa: BLE001 - 服务还没起来，什么异常都正常
+                if probe_error is not None:
+                    probe_error[0] = {'httpStatus': resp.status}
+        except Exception as error:  # noqa: BLE001 - 服务还没起来，什么异常都正常
+            if probe_error is not None:
+                from .infra.diagnostics import error_evidence
+                probe_error[0] = error_evidence(error)
             time.sleep(0.05)
     return False
 
@@ -206,30 +211,49 @@ def run(
         configure_temp_directory(data_paths.root,'server')
         logger = log_module.setup(data_paths.logs)
         bind_port = port or _free_port()
-    except (OSError, ValueError) as error:
-        return startup_failed(data_paths.root, 'prepare', error=error, dialog=desktop_dialog)
+    except (OSError, ValueError, RuntimeError) as error:
+        return startup_failed(
+            data_paths.root, 'prepare', error=error, dialog=desktop_dialog,
+            evidence={'subReason': 'port_exhausted' if isinstance(error, RuntimeError) else None,
+                      'failureStage': 'desktop_prepare'},
+        )
     url = "http://%s:%d" % (host, bind_port)
     _start_warm_up(logger)
     trial_event, confirm_update = update_trial or (None, None)
+    server_error = [None]
+    probe_error = [None]
     try:
         app = create_app(auto_check_updates=True, update_home=update_home, restart_args=restart_args,
                          trial_event=trial_event)
         config = uvicorn.Config(app, host=host, port=bind_port, log_level="warning", access_log=False)
         server = uvicorn.Server(config)
-        thread = threading.Thread(target=_run_server, args=(server,), name="uvicorn", daemon=True)
+        thread = threading.Thread(target=_run_server, args=(server, server_error), name="uvicorn", daemon=True)
         thread.start()
     except Exception as error:
         logger.exception('Server initialization failed')
-        return startup_failed(data_paths.root, 'bootstrap', error=error, dialog=desktop_dialog)
-    if not _wait_ready(url + "/api/health") or not server.started or not thread.is_alive():
+        return startup_failed(
+            data_paths.root, 'bootstrap', error=error, dialog=desktop_dialog,
+            evidence={'subReason': 'server_init_failed', 'failureStage': 'desktop_bootstrap'},
+        )
+    if not _wait_ready(url + "/api/health", probe_error=probe_error) or not server.started or not thread.is_alive():
         server.should_exit = True
         thread.join(timeout=5)
-        return startup_failed(data_paths.root, 'ready', dialog=desktop_dialog)
+        if server_error[0] is not None or not thread.is_alive():
+            return startup_failed(
+                data_paths.root, 'ready', error=server_error[0], dialog=desktop_dialog,
+                evidence={'subReason': 'server_thread_died', 'failureStage': 'desktop_ready'},
+            )
+        ev = dict(probe_error[0] or {})
+        ev.update(subReason='health_timeout', failureStage='desktop_ready')
+        return startup_failed(data_paths.root, 'ready', dialog=desktop_dialog, evidence=ev)
     if confirm_update:
         if not confirm_update():
             server.should_exit = True
             thread.join(timeout=5.0)
-            return startup_failed(data_paths.root, 'ready')
+            return startup_failed(
+                data_paths.root, 'ready',
+                evidence={'subReason': 'update_confirm_failed', 'failureStage': 'update_trial'},
+            )
         trial_event.set()
     logger.debug("服务已就绪：%s", url)
 
@@ -252,7 +276,8 @@ def run(
         if thread.is_alive():
             from .infra.desktop_diagnostics import save_failure, show
             value, path = save_failure(data_paths.root, 'desktop.cleanup.failed', 'desktop', 'cleanup',
-                                       recovery='cleanup_pending')
+                                       recovery='cleanup_pending',
+                                       evidence={'subReason': 'shutdown_timeout', 'failureStage': 'desktop_shutdown'})
             show(value, path)
         # 告诉关窗回调「可以返回了」—— 它一直在 wait_done 上等着。
         lifecycle.mark_done()
@@ -318,22 +343,27 @@ def _start_warm_up(logger) -> None:
     threading.Thread(target=_worker, name="warm-up", daemon=True).start()
 
 
-def _run_server(server) -> None:
-    if sys.platform != "win32":
-        server.run()
-        return
-
-    # Proactor can stop accepting connections in the desktop service thread (WinError 64).
-    # Drive serve() directly because Server.run() can select its own loop factory.
-    if hasattr(asyncio, "Runner"):
-        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
-            runner.run(server.serve())
-        return
-
-    # Python 3.10's asyncio.run() creates the loop through the current policy.
-    policy = asyncio.get_event_loop_policy()
+def _run_server(server, error_box=None) -> None:
     try:
-        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-        asyncio.run(server.serve())
-    finally:
-        asyncio.set_event_loop_policy(policy)
+        if sys.platform != "win32":
+            server.run()
+            return
+
+        # Proactor can stop accepting connections in the desktop service thread (WinError 64).
+        # Drive serve() directly because Server.run() can select its own loop factory.
+        if hasattr(asyncio, "Runner"):
+            with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+                runner.run(server.serve())
+            return
+
+        # Python 3.10's asyncio.run() creates the loop through the current policy.
+        policy = asyncio.get_event_loop_policy()
+        try:
+            asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+            asyncio.run(server.serve())
+        finally:
+            asyncio.set_event_loop_policy(policy)
+    except BaseException as error:
+        if error_box is not None:
+            error_box[0] = error
+        raise

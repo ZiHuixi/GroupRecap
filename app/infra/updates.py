@@ -23,7 +23,9 @@ _TEMPLATE_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 
 
 class UpdateCheckError(RuntimeError):
-    pass
+    def __init__(self, message, *, evidence=None):
+        super().__init__(message)
+        self.evidence = dict(evidence) if evidence else {}
 
 
 def check_for_update(current: str = __version__, *, transport: httpx.BaseTransport | None = None) -> dict:
@@ -74,15 +76,27 @@ def check_for_update(current: str = __version__, *, transport: httpx.BaseTranspo
             if index_tag and release:
                 release_index = _read_index(client, index_tag, release["version"])
     except httpx.HTTPStatusError as error:
+        ev = {'subReason': 'update_http_error', 'failureStage': 'update_check',
+              'providerHttpStatus': error.response.status_code}
         if error.response.status_code == 429 or error.response.headers.get("x-ratelimit-remaining") == "0":
-            raise UpdateCheckError("GitHub 更新查询已达频率上限，请稍后重试") from error
+            raise UpdateCheckError("GitHub 更新查询已达频率上限，请稍后重试", evidence=ev) from error
         if error.response.status_code == 403:
-            raise UpdateCheckError("GitHub 暂时拒绝了更新请求，请稍后重试") from error
-        raise UpdateCheckError("GitHub 发布列表暂时不可用，请稍后重试") from error
+            raise UpdateCheckError("GitHub 暂时拒绝了更新请求，请稍后重试", evidence=ev) from error
+        raise UpdateCheckError("GitHub 发布列表暂时不可用，请稍后重试", evidence=ev) from error
     except httpx.RequestError as error:
-        raise UpdateCheckError("无法连接 GitHub，请检查网络后重试") from error
+        from .diagnostics import error_evidence, merge_evidence
+        raise UpdateCheckError(
+            "无法连接 GitHub，请检查网络后重试",
+            evidence=merge_evidence({'subReason': 'update_network_error', 'failureStage': 'update_check'},
+                                    error_evidence(error)),
+        ) from error
     except ValueError as error:
-        raise UpdateCheckError("无法读取 GitHub 发布列表，请稍后重试") from error
+        from .diagnostics import error_evidence, merge_evidence
+        raise UpdateCheckError(
+            "无法读取 GitHub 发布列表，请稍后重试",
+            evidence=merge_evidence({'subReason': 'update_manifest_invalid', 'failureStage': 'update_check'},
+                                    error_evidence(error)),
+        ) from error
 
     result = {"available": latest is not None and latest > installed, "latest": release}
     if release_index is not None:
@@ -111,8 +125,13 @@ def _read_index(client, tag, version):
         if any(not _TEMPLATE_ID.fullmatch(key) or parse_release_version(value) is None
                for key, value in templates.items()):
             raise ValueError
-    except (ValueError, UnicodeError):
-        raise UpdateCheckError("无法读取发布版本清单") from None
+    except (ValueError, UnicodeError) as error:
+        from .diagnostics import error_evidence, merge_evidence
+        raise UpdateCheckError(
+            "无法读取发布版本清单",
+            evidence=merge_evidence({'subReason': 'update_manifest_invalid', 'failureStage': 'update_check'},
+                                    error_evidence(error)),
+        ) from None
     return doc
 
 

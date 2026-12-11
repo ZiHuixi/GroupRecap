@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
 from .log import get as task_logger
-from .diagnostics import DiagnosticError, error_evidence, operation_id, record
+from .diagnostics import DiagnosticError, error_evidence, format_summary, merge_evidence, operation_id, record
 
 _LOG = task_logger("tasks")
 
@@ -169,14 +169,18 @@ def start_task(registry: JobRegistry, job_id: str, work: Callable[[Job], Any], *
         except Exception as error:
             if isinstance(error, DiagnosticError):
                 job.diagnostic = record(root, error.code, error.component, error.stage,
-                    recovery=error.recovery, provider=error.provider or provider, evidence=error.evidence,
+                    recovery=error.recovery, provider=error.provider or provider,
+                    evidence=merge_evidence(error.evidence, error_evidence(error)),
                     operation=job.operation_id)
+                _LOG.error("%s %s · 诊断 · %s", label, job_id[-8:], format_summary(job.diagnostic))
             else:
                 job.diagnostic = record(root, 'operation.failed', component, job.stage,
                     provider=provider, evidence=error_evidence(error), operation=job.operation_id)
-                if not isinstance(error, TaskFailure):
+                if isinstance(error, TaskFailure):
+                    _LOG.warning("%s %s · 诊断 · %s", label, job_id[-8:], format_summary(job.diagnostic))
+                else:
                     logging.getLogger(__name__).exception("%s %s · 失败 · %s", label, job_id[-8:],
-                                                           job.diagnostic['id'])
+                                                           format_summary(job.diagnostic))
             job.stage = "error"
             job.error = job.message = str(error) if isinstance(error, (TaskFailure, DiagnosticError)) else label + "未完成"
         finally:

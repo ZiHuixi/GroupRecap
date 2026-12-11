@@ -1,6 +1,6 @@
 // reports: HTTP resource functions and their response readers.
 import { API_BASE } from './http'
-import { localDiagnostic, readDiagnostic, type Diagnostic } from '../lib/diagnostics'
+import { localDiagnostic, readDiagnostic, surfaceDiagnostic, type Diagnostic } from '../lib/diagnostics'
 
 export interface ProgressEvent {
   stage?: string
@@ -72,6 +72,7 @@ export function streamProgress(
   const unreachable = (status?: number) => {
     if (connectionIssue) return
     connectionIssue = localDiagnostic('client.progress_unreachable', status, operationId)
+    surfaceDiagnostic(connectionIssue)
     onEvent({ connectionIssue })
   }
 
@@ -83,11 +84,20 @@ export function streamProgress(
       const res = await fetch(base + '/status', { signal: AbortSignal.timeout(8000) })
       if (closed) return
       if (!res.ok) {
+        let diag: Diagnostic | undefined
+        try {
+          const body = await res.json() as { diagnostic?: unknown }
+          diag = readDiagnostic(body?.diagnostic)
+        } catch { /* ignore unreadable error payload */ }
+        if (diag) surfaceDiagnostic(diag)
         if (res.status === 404) {
           firstMissingAt ??= Date.now()
           if (Date.now() - firstMissingAt > 3000 && Date.now() - lastBeat > 3000) {
+            if (diag) onEvent({ diagnostic: diag })
             disconnected('未找到本次分析。可返回数据来源重试。')
           }
+        } else if (diag) {
+          onEvent({ diagnostic: diag })
         } else if (Date.now() - lastBeat > 20000) {
           unreachable(res.status)
         }
@@ -133,7 +143,8 @@ export function streamProgress(
       if (closed) return
       let payload: ProgressEvent = { done: true, progress: 1 }
       try {
-        payload = { ...(JSON.parse((ev as MessageEvent).data) as ProgressEvent), done: true, progress: 1 }
+        const parsed = JSON.parse((ev as MessageEvent).data) as ProgressEvent
+        payload = { ...parsed, diagnostic: readDiagnostic(parsed.diagnostic), done: true, progress: 1 }
       } catch {
         /* 空 data 也当作完成 */
       }
@@ -143,7 +154,10 @@ export function streamProgress(
     source.addEventListener('cancelled', (ev) => {
       if (closed) return
       let payload: ProgressEvent = {}
-      try { payload = JSON.parse((ev as MessageEvent).data) as ProgressEvent } catch { /* Invalid event; the next status update remains authoritative. */ }
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data) as ProgressEvent
+        payload = { ...parsed, diagnostic: readDiagnostic(parsed.diagnostic) }
+      } catch { /* Invalid event; the next status update remains authoritative. */ }
       onEvent({ ...payload, done: true, cancelled: true, message: '已取消' })
       finish()
     })

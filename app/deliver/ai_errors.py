@@ -105,7 +105,17 @@ def provider_error(error, *, api_key, timeout, operation: Literal['generation', 
     display.append(advice)
     if operation == 'generation':
         display.append('原有文案已保留。')
-    # Only headline and exception class are persisted; even cause text can echo
+    # Keep headline and exception class are persisted; even cause text can echo
     # proxy credentials or request content that should stay out of the ledger.
-    return GenerationError('\n'.join(display), summary=headline + '\n异常类型：' + exception_type,
-                           provider_status=status)
+    sub_reason = ('ai_http_error' if status else
+                  'ai_timeout' if timeout_failure else
+                  'ai_connection_error' if connection_failure else
+                  'ai_unexpected_error')
+    from ..infra.diagnostics import error_evidence, merge_evidence
+    err = GenerationError('\n'.join(display), summary=headline + '\n异常类型：' + exception_type,
+                          provider_status=status)
+    err.evidence = merge_evidence(
+        {'subReason': sub_reason, 'failureStage': 'ai_request', 'providerHttpStatus': status},
+        error_evidence(error),
+    )
+    return err

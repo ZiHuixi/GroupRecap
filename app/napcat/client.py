@@ -7,30 +7,42 @@ from pathlib import Path
 import httpx
 
 from .bridge import client_target
+from ..infra.diagnostics import error_evidence, merge_evidence
 
 
-class ConnectionError(ValueError):
+class _ClientError(ValueError):
+    def __init__(self, message, *, evidence=None):
+        super().__init__(message)
+        self.evidence = dict(evidence) if evidence else {}
+
+
+class ConnectionError(_ClientError):
     pass
 
 
 class BridgeBusy(ConnectionError):
-    pass
+    def __init__(self, message, *, evidence=None):
+        super().__init__(message, evidence=merge_evidence(evidence, {'subReason': 'bridge_busy', 'failureStage': 'bridge_request'}))
 
 
 class BridgeTimeout(ConnectionError):
-    pass
+    def __init__(self, message, *, evidence=None):
+        super().__init__(message, evidence=merge_evidence(evidence, {'subReason': 'bridge_timeout', 'failureStage': 'bridge_request'}))
 
 
 class LoginRequired(ConnectionError):
-    pass
+    def __init__(self, message, *, evidence=None):
+        super().__init__(message, evidence=merge_evidence(evidence, {'subReason': 'login_required', 'failureStage': 'bridge_request'}))
 
 
-class AccountChanged(ValueError):
-    pass
+class AccountChanged(_ClientError):
+    def __init__(self, message, *, evidence=None):
+        super().__init__(message, evidence=merge_evidence(evidence, {'subReason': 'account_changed', 'failureStage': 'bridge_request'}))
 
 
-class NativeError(ValueError):
-    pass
+class NativeError(_ClientError):
+    def __init__(self, message, *, evidence=None):
+        super().__init__(message, evidence=merge_evidence(evidence, {'subReason': 'native_query_failed', 'failureStage': 'bridge_request'}))
 
 
 class Client:
@@ -59,16 +71,37 @@ class Client:
                 if result.get('error') == 'offline':
                     raise LoginRequired('QQ 已断线，请在 QQ 窗口登录或完成验证后续传')
                 if response.status_code == 403:
-                    raise AccountChanged('NapCat 本机连接凭证未通过校验，请检查连接后续传')
+                    raise AccountChanged(
+                        'NapCat 本机连接凭证未通过校验，请检查连接后续传',
+                        evidence={'subReason': 'bridge_token_rejected', 'failureStage': 'bridge_request',
+                                  'providerHttpStatus': 403},
+                    )
                 if response.status_code == 413:
-                    raise NativeError('消息页过大，请缩小页面后重试')
+                    raise NativeError(
+                        '消息页过大，请缩小页面后重试',
+                        evidence={'subReason': 'bridge_http_error', 'failureStage': 'bridge_request',
+                                  'providerHttpStatus': 413},
+                    )
                 if response.status_code != 200:
-                    raise NativeError('NapCat 查询未成功，已保留断点')
+                    raise NativeError(
+                        'NapCat 查询未成功，已保留断点',
+                        evidence={'subReason': 'bridge_http_error', 'failureStage': 'bridge_request',
+                                  'providerHttpStatus': response.status_code},
+                    )
                 return result
-        except httpx.TimeoutException:
-            raise BridgeTimeout('NapCat 本机连接超时') from None
-        except (OSError, KeyError, json.JSONDecodeError, httpx.HTTPError):
-            raise ConnectionError('NapCat 尚未连接，请检查运行状态并登录 QQ') from None
+        except httpx.TimeoutException as error:
+            raise BridgeTimeout(
+                'NapCat 本机连接超时',
+                evidence=merge_evidence({'subReason': 'bridge_timeout', 'failureStage': 'bridge_request'},
+                                        error_evidence(error)),
+            ) from None
+        except (OSError, KeyError, json.JSONDecodeError, httpx.HTTPError) as error:
+            sub = 'bridge_invalid_response' if isinstance(error, (KeyError, json.JSONDecodeError)) else 'bridge_unreachable'
+            raise ConnectionError(
+                'NapCat 尚未连接，请检查运行状态并登录 QQ',
+                evidence=merge_evidence({'subReason': sub, 'failureStage': 'bridge_request'},
+                                        error_evidence(error)),
+            ) from None
 
     def status(self):
         result = self._request('GET', '/status')

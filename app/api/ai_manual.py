@@ -10,11 +10,13 @@ from fastapi.responses import Response
 from .ai_batch import contexts, selection
 from .ai_jobs import prepared
 from .analysis import _load, _scene
+from .diagnostics import DiagnosticHTTPError
 from ..deliver import ai_manual
 from ..deliver.ai import copy_tasks
 from ..deliver.ai_cost import now
 from ..deliver.ai_output import validated_copies
 from ..deliver.ai_packing import prepare
+from ..infra.diagnostics import error_evidence, merge_evidence
 from ..view.reader import reader
 from ..infra.log import get
 
@@ -99,8 +101,12 @@ def download(request: Request, package_id: str):
         data = ai_manual.archive(package, request.app.state.paths)
         _LOG.info('外部 AI %s · 提示词 ZIP 已生成', package_id[-8:])
         return Response(data, media_type='application/zip', headers={'Content-Disposition': f'attachment; filename="recap-prompts-{package_id[:8]}.zip"'})
-    except (ValueError, OSError):
-        raise HTTPException(400, '无法导出提示词包，可能有素材已删除或损坏，请重新获取素材并创建提示词包') from None
+    except (ValueError, OSError) as error:
+        raise DiagnosticHTTPError(
+            400, '无法导出提示词包，可能有素材已删除或损坏，请重新获取素材并创建提示词包',
+            'request.rejected', 'ai', 'fetch',
+            evidence=merge_evidence(error_evidence(error), {'subReason': 'manual_package_failed'}),
+        ) from None
 
 
 @router.post('/import')

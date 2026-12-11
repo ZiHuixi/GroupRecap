@@ -85,7 +85,8 @@ def main(argv=None) -> int:
         except Exception as error:
             from .infra.desktop_diagnostics import startup_failed
             return startup_failed(args.data_dir or None, 'bootstrap', error=error,
-                                  dialog=not args.no_browser and not args.desktop_update_trial)
+                                  dialog=not args.no_browser and not args.desktop_update_trial,
+                                  evidence={'subReason': 'server_init_failed', 'failureStage': 'desktop_bootstrap'})
     if args.apply_desktop_update or args.desktop_update_trial:
         return 1
     if args.data_dir:
@@ -166,6 +167,9 @@ def _run_desktop(args):
         if trial is None:
             raise
         update_install.log_failure(home, error)
+        from .infra.desktop_diagnostics import save_failure
+        save_failure(args.data_dir or None, 'update.install.failed', 'update', 'ready',
+                     error=error, evidence={'subReason': 'update_trial_failed', 'failureStage': 'update_trial'})
         return 1
     finally:
         if gate:

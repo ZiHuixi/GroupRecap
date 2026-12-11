@@ -159,18 +159,26 @@ class WindowsJob:
 
         Failure leaves the limit enforced; it only removes this diagnostic.
         """
+        from .log import get
         try:
+            ctypes.set_last_error(0)
             port = self.kernel.CreateIoCompletionPort(ctypes.c_void_p(-1), None, 0, 1)
             if not port:
+                get('analysis').warning('Job limit CreateIoCompletionPort failed · osError=%s',
+                                        ctypes.get_last_error() or None)
                 return
             association = _CompletionAssociation(None, port)
+            ctypes.set_last_error(0)
             if not self.kernel.SetInformationJobObject(
                     self.handle, JOB_OBJECT_ASSOCIATE_COMPLETION_PORT,
                     ctypes.byref(association), ctypes.sizeof(association)):
+                err = ctypes.get_last_error() or None
                 self.kernel.CloseHandle(port)
+                get('analysis').warning('Job limit SetInformationJobObject failed · osError=%s', err)
                 return
             self.port = port
-        except (AttributeError, OSError, TypeError, ctypes.ArgumentError):
+        except (AttributeError, OSError, TypeError, ctypes.ArgumentError) as error:
+            get('analysis').warning('Job limit watcher disabled · %s', type(error).__name__)
             self.port = None
 
     def memory_limit_hit(self):

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ApiError } from '../api/http'
 import DiagnosticCard from '../components/DiagnosticCard.vue'
-import { localDiagnostic, readDiagnostic, type Diagnostic } from '../lib/diagnostics'
+import { localDiagnostic, readDiagnostic, surfaceDiagnostic, type Diagnostic } from '../lib/diagnostics'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -203,8 +203,9 @@ function retryPoll(poll: () => void, failure: unknown, operation?: string) {
     connectionRecovered()
     return false
   }
-  pollIssue.value ??= localDiagnostic('client.progress_unreachable',
-    failure instanceof ApiError ? failure.status : undefined, operation)
+  const serverDiag = failure instanceof ApiError && failure.status >= 500 ? failure.diagnostic : undefined
+  pollIssue.value = serverDiag ?? (pollIssue.value ?? localDiagnostic('client.progress_unreachable',
+    failure instanceof ApiError ? failure.status : undefined, operation))
   timer = window.setTimeout(poll, Math.min(8000, 700 * 2 ** Math.min(++pollFailures, 4)))
   return true
 }
@@ -223,6 +224,7 @@ async function pollArchive() {
       }
       if (job.value.error) error.value = job.value.error
       diagnostic.value = readDiagnostic(job.value.diagnostic)
+      surfaceDiagnostic(diagnostic.value)
     } else timer = window.setTimeout(pollArchive, 700)
   } catch (err) {
     if (closed) return
@@ -245,6 +247,7 @@ async function pollConnect() {
       if (connectJob.value.error) {
         error.value = connectJob.value.error
         diagnostic.value = readDiagnostic(connectJob.value.diagnostic)
+        surfaceDiagnostic(diagnostic.value)
         autoPipeline.value = false
       } else if (connectJob.value.cancelled) {
         autoPipeline.value = false

@@ -35,7 +35,7 @@ def setup(log_dir: Optional[Path] = None, *, level: int = logging.INFO) -> loggi
     root.setLevel(level)
     root.propagate = False
 
-    formatter = logging.Formatter(_FORMAT, datefmt="%H:%M:%S")
+    formatter = logging.Formatter(_FORMAT, datefmt="%Y-%m-%d %H:%M:%S")
     stream = logging.StreamHandler(sys.stdout)
     stream.setFormatter(ConsoleFormatter("%(asctime)s %(levelname)s · %(message)s", datefmt="%H:%M:%S"))
     root.addHandler(stream)

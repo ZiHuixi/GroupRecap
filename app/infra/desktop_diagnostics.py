@@ -6,12 +6,13 @@ import os
 import sys
 import tempfile
 
-from .diagnostics import Store, error_evidence, record
+from .diagnostics import Store, error_evidence, merge_evidence, record
 
 
-def save_failure(root, code, component, stage, *, recovery='unknown', error=None, operation=None):
+def save_failure(root, code, component, stage, *, recovery='unknown', error=None, operation=None,
+                 evidence=None):
     value = record(None, code, component, stage, recovery=recovery,
-                   evidence=error_evidence(error), operation=operation)
+                   evidence=merge_evidence(evidence, error_evidence(error)), operation=operation)
     directories = [Path(root) / 'diagnostics'] if root is not None else []
     directories.append(Path(tempfile.gettempdir()) / 'grouprecap-diagnostics')
     for directory in directories:
@@ -23,6 +24,11 @@ def save_failure(root, code, component, stage, *, recovery='unknown', error=None
 def show(value, path, *, dialog=False):
     lines = [value['message'] + '。' + value['nextAction'] + '。',
              f"诊断编号 {value['id']}", f"错误码 {value['code']}"]
+    facts = value.get('evidence') or {}
+    detail_keys = [k for k in ('subReason', 'failureStage', 'osError', 'sqliteCode', 'exitCode', 'httpStatus')
+                   if k in facts]
+    if detail_keys:
+        lines.append('详情 ' + ' '.join(f'{k}={facts[k]}' for k in detail_keys))
     message = '\n'.join(lines)
     if sys.stderr is not None:
         try:
@@ -45,7 +51,8 @@ def show(value, path, *, dialog=False):
                 pass
 
 
-def startup_failed(root, stage, *, error=None, dialog=False):
-    value, path = save_failure(root, 'desktop.start.failed', 'desktop', stage, error=error)
+def startup_failed(root, stage, *, error=None, dialog=False, evidence=None):
+    value, path = save_failure(root, 'desktop.start.failed', 'desktop', stage,
+                               error=error, evidence=evidence)
     show(value, path, dialog=dialog)
     return 1

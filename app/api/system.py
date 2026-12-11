@@ -301,7 +301,12 @@ def check_update(request: Request):
         request.app.state.update_status.refresh()
         return get_update_status(request)
     except updates.UpdateCheckError as error:
-        raise _bad(str(error), 502) from error
+        from .diagnostics import DiagnosticHTTPError
+        from ..infra.diagnostics import error_evidence
+        raise DiagnosticHTTPError(
+            502, str(error), 'operation.failed', 'update', 'fetch',
+            evidence=error_evidence(error),
+        ) from None
 
 
 @router.get('/settings/storage')
@@ -310,7 +315,13 @@ def get_storage(request: Request):
     try:
         return data_storage(_paths(request).root)
     except OSError as error:
-        raise _bad('无法读取本机数据大小，请检查数据目录后重试', 500) from error
+        from .diagnostics import DiagnosticHTTPError
+        from ..infra.diagnostics import error_evidence, merge_evidence
+        raise DiagnosticHTTPError(
+            500, '无法读取本机数据大小，请检查数据目录后重试', 'operation.failed',
+            'storage', 'read',
+            evidence=merge_evidence(error_evidence(error), {'subReason': 'storage_inspect_failed'}),
+        ) from None
 
 
 @router.post('/settings/storage/cleanup')
@@ -339,7 +350,13 @@ def list_storage_files(request: Request, category: str, after: str = '', limit: 
     try:
         return storage_files(_paths(request).root, category, after, limit)
     except OSError as error:
-        raise _bad('无法读取目录明细，请检查文件权限后重试', 500) from error
+        from .diagnostics import DiagnosticHTTPError
+        from ..infra.diagnostics import error_evidence, merge_evidence
+        raise DiagnosticHTTPError(
+            500, '无法读取目录明细，请检查文件权限后重试', 'operation.failed',
+            'storage', 'read',
+            evidence=merge_evidence(error_evidence(error), {'subReason': 'storage_inspect_failed'}),
+        ) from None
 
 
 @router.post('/settings/storage/reveal')
@@ -617,5 +634,9 @@ def ai_modules(request: Request, body: dict):
 
 def _ai_provider_failure(error, kind):
     from .diagnostics import DiagnosticHTTPError
+    from ..infra.diagnostics import error_evidence, merge_evidence
     return DiagnosticHTTPError(502, str(error), 'ai.request.failed', 'ai', 'fetch', recovery='retained',
-        evidence={'requestKind': kind, 'providerHttpStatus': getattr(error, 'provider_status', None)})
+        evidence=merge_evidence(
+            error_evidence(error),
+            {'requestKind': kind, 'providerHttpStatus': getattr(error, 'provider_status', None)},
+        ))

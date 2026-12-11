@@ -21,6 +21,11 @@ from .attachments import verify
 from .projection import describe, integer, server_key
 from .source import MAX_TIME, SnapshotError, records, stable_member
 
+class ArchiveReconcileError(RuntimeError):
+    def __init__(self, message, *, evidence=None):
+        super().__init__(message)
+        self.evidence = dict(evidence) if evidence else {}
+
 PROVIDER = 'wechat'
 #: Bumped when a projection change alters stored facts. Revision 2 reads a
 #: sticker's `len` as its size; revision 3 stops counting shared contacts,
@@ -171,7 +176,11 @@ def preview(snapshot, group, start, end, *, stopped=lambda: False):
         if row.message_id in expected_media and row.message_id not in media and row.stamp is not None:
             media[row.message_id] = (row.row_key, _attachment_facts(raw, group))
     if not counts['readableShards']:
-        raise SnapshotError('已列出的分片中没有该群的消息表')
+        raise SnapshotError(
+            '已列出的分片中没有该群的消息表',
+            evidence={'subReason': 'no_readable_shards', 'failureStage': 'preview',
+                      'shardCount': len(snapshot.shards), 'absentShardCount': counts['absentShards']},
+        )
     # Preview knows reference fields, but only projection can verify their targets.
     diagnostics['quotes'] = diagnostics.pop('quotes.unresolved', 0)
     return dict(counts, first=first, last=last, diagnostics=dict(diagnostics), receipt=digest.hexdigest(),
@@ -301,7 +310,8 @@ def acquire(root, snapshot, group, start, end, expected, *, stopped=lambda: Fals
     path.parent.mkdir(parents=True, exist_ok=True)
     lease = Lease(path.parent / 'wechat.lock')
     if not lease.acquire():
-        raise SnapshotError('该群归档正在写入，请稍后重试')
+        raise SnapshotError('该群归档正在写入，请稍后重试',
+                            evidence={'subReason': 'archive_busy', 'failureStage': 'archive_write'})
     try:
         media_folder = path.parent / 'wechat-media'
         for scratch in media_folder.glob('pending-*.tmp'):
@@ -326,13 +336,17 @@ def acquire(root, snapshot, group, start, end, expected, *, stopped=lambda: Fals
                 size += len(row.raw)
                 coverage['read'] += 1
             if digest.hexdigest() != expected['receipt'] or coverage['read'] != expected['read']:
-                raise SnapshotError('分片记录与预览不一致，请重新读取并预览', reason='changed')
+                raise SnapshotError('分片记录与预览不一致，请重新读取并预览', reason='changed',
+                                    evidence={'subReason': 'snapshot_changed', 'failureStage': 'reconcile'})
             if stopped():
                 raise InterruptedError
             if batch:
                 _commit(store, batch, counts)
             if coverage['read'] != sum(counts[key] for key in ('added', 'duplicates', 'conflicts', 'unplaced')):
-                raise RuntimeError('微信来源对账失败')
+                raise ArchiveReconcileError(
+                    '微信来源对账失败',
+                    evidence={'subReason': 'reconciliation_failed', 'failureStage': 'reconcile'},
+                )
             media = {}
             for ident in {ident for ident, *_ in group.attachments}:
                 indexed = store.db.execute('''SELECT c.row_key FROM wechat_run_matches r
@@ -352,7 +366,10 @@ def acquire(root, snapshot, group, start, end, expected, *, stopped=lambda: Fals
             messages = _dataset_totals(store, dataset)
             matched = store.db.execute('SELECT count(*) FROM wechat_run_matches').fetchone()[0]
             if matched > sum(messages.values()):
-                raise RuntimeError('微信归档范围对账失败')
+                raise ArchiveReconcileError(
+                    '微信归档范围对账失败',
+                    evidence={'subReason': 'reconciliation_failed', 'failureStage': 'reconcile'},
+                )
             unknown, quote_hits, quote_gaps = _scope_evidence(store, dataset)
             export = open_export(root, dataset.as_dict())
             session = AnalysisSession(export, identity_index(export), fingerprint(dataset.as_dict()))

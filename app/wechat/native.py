@@ -24,9 +24,10 @@ from urllib.parse import urlparse
 import httpx
 
 from . import cipher, discovery, keystore as keystore_module
-from .cipher import DecryptError, decrypt_database, is_encrypted, readable
+from .cipher import DecryptError, check_readable, decrypt_database, is_encrypted
 from .keys import KeyRecoverer, KeyRecoveryError
 from .source import FORMAT, MAX_TIME, SnapshotError
+from ..infra.diagnostics import error_evidence, merge_evidence
 from ..infra.log import get as get_logger
 from ..media.images import MAX_SOURCE_BYTES
 from ..media.local import read_image
@@ -74,13 +75,20 @@ def _key_for(path, keys):
     try:
         with path.open('rb') as handle:
             page = handle.read(4096)
-    except OSError:
-        raise ConnectError('无法读取微信数据库文件，请确认微信仍在运行') from None
+    except OSError as error:
+        raise ConnectError(
+            '无法读取微信数据库文件，请确认微信仍在运行',
+            evidence=merge_evidence({'subReason': 'db_read_failed', 'failureStage': 'decrypt'},
+                                    error_evidence(error)),
+        ) from None
     if not is_encrypted(page):
         return None  # Already a plaintext SQLite file.
     key = keys.get(page[:16].hex())
     if key is None:
-        raise ConnectError('缺少该数据库的密钥，请重新连接微信')
+        raise ConnectError(
+            '缺少该数据库的密钥，请重新连接微信',
+            evidence={'subReason': 'key_missing_for_db', 'failureStage': 'decrypt'},
+        )
     return key
 
 
@@ -93,11 +101,22 @@ def _decrypt(path, target, keys, *, stopped):
     try:
         decrypt_database(path, target, key, stopped=stopped)
     except DecryptError as error:
-        raise ConnectError(str(error)) from None
-    except OSError:
-        raise ConnectError('解密微信数据库失败，请确认磁盘空间充足后重试') from None
-    if not readable(target):
-        raise ConnectError('解密结果未通过完整性检查，请重新连接微信')
+        raise ConnectError(
+            str(error),
+            evidence=merge_evidence(error_evidence(error), {'subReason': 'decrypt_failed', 'failureStage': 'decrypt'}),
+        ) from None
+    except OSError as error:
+        raise ConnectError(
+            '解密微信数据库失败，请确认磁盘空间充足后重试',
+            evidence=merge_evidence({'subReason': 'decrypt_io_failed', 'failureStage': 'decrypt'},
+                                    error_evidence(error)),
+        ) from None
+    ok, check_ev = check_readable(target)
+    if not ok:
+        raise ConnectError(
+            '解密结果未通过完整性检查，请重新连接微信',
+            evidence=merge_evidence(check_ev, {'subReason': 'integrity_check_failed', 'failureStage': 'integrity_check'}),
+        )
 
 
 def _open(path):
@@ -272,8 +291,13 @@ def _groups(session, contacts):
     try:
         with _open(session) as db:
             rows = db.execute('SELECT username, sort_timestamp FROM SessionTable').fetchall()
-    except sqlite3.Error:
-        raise ConnectError('无法读取微信会话列表，请确认微信已登录', reason='not_ready') from None
+    except sqlite3.Error as error:
+        raise ConnectError(
+            '无法读取微信会话列表，请确认微信已登录',
+            reason='not_ready',
+            evidence=merge_evidence({'subReason': 'session_read_failed', 'failureStage': 'session_read'},
+                                    error_evidence(error)),
+        ) from None
     for row in sorted(rows, key=lambda item: (item[1] or 0), reverse=True):
         username = row[0]
         if not isinstance(username, str) or not username.endswith('@chatroom') or username in seen:
@@ -606,7 +630,10 @@ def prepare(selection, group_id, workspace, *, start=None, end=None,
             whole.unlink(missing_ok=True)
             shards.append({'id': shard_id, 'path': output.name})
         if not shards:
-            raise ConnectError('该账号下没有找到消息数据库')
+            raise ConnectError(
+                '该账号下没有找到消息数据库',
+                evidence={'subReason': 'no_message_shards', 'failureStage': 'scope', 'shardCount': 0},
+            )
         wanted_avatars = speakers | {group_id}
         local_avatars = _head_images(account, target, keys, wanted_avatars, stopped=stopped, progress=progress)
         avatar_urls = selection.get('avatarUrls') or {}
@@ -617,7 +644,10 @@ def prepare(selection, group_id, workspace, *, start=None, end=None,
         shutil.rmtree(scratch, ignore_errors=True)
         group = next((item for item in selection['groups'] if item['id'] == group_id), None)
         if group is None:
-            raise ConnectError('所选群聊不在当前微信会话中')
+            raise ConnectError(
+                '所选群聊不在当前微信会话中',
+                evidence={'subReason': 'group_not_in_session', 'failureStage': 'scope'},
+            )
         group = dict(group)
         members_map = {member: dict(profile) for member, profile in group.get('members', {}).items()}
         contact_nicks = selection.get('contactNicknames') or {}
@@ -671,10 +701,17 @@ def connect(folder, workspace, *, keystore=None, stopped=lambda: False, progress
     account = discovery.resolve(folder)
     version = discovery.install_version()
     if not version.startswith('4.'):
-        raise ConnectError('当前只支持 Windows 微信 4.x，请确认安装版本', reason='unsupported')
+        raise ConnectError(
+            '当前只支持 Windows 微信 4.x，请确认安装版本',
+            reason='unsupported',
+            evidence={'subReason': 'unsupported_version', 'failureStage': 'version_check'},
+        )
     salts = _salts(account)
     if not salts:
-        raise ConnectError('未在该账号下找到加密的微信数据库')
+        raise ConnectError(
+            '未在该账号下找到加密的微信数据库',
+            evidence={'subReason': 'no_encrypted_databases', 'failureStage': 'salt_scan', 'saltCount': 0},
+        )
     store = keystore if keystore is not None else None
     keys = store.load(salts) if store else {}
     if keys:
@@ -684,7 +721,11 @@ def connect(folder, workspace, *, keystore=None, stopped=lambda: False, progress
         try:
             keys = KeyRecoverer(salts, stopped=stopped).recover()
         except KeyRecoveryError as error:
-            raise ConnectError(str(error)) from None
+            raise ConnectError(
+                str(error),
+                reason=getattr(error, 'reason', 'unavailable'),
+                evidence=merge_evidence(error_evidence(error), {'failureStage': 'key_recovery'}),
+            ) from None
         if store:
             try:
                 store.save(keys)
@@ -706,7 +747,10 @@ def connect(folder, workspace, *, keystore=None, stopped=lambda: False, progress
         _decrypt(storage / 'contact' / 'contact.db', contacts, keys, stopped=stopped)
         groups = _groups(session, contacts)
         if not groups:
-            raise ConnectError('没有在微信会话中找到群聊')
+            raise ConnectError(
+                '没有在微信会话中找到群聊',
+                evidence={'subReason': 'no_groups_found', 'failureStage': 'session_read', 'groupCount': 0},
+            )
         contact_nicks = _contact_nicknames(contacts)
         avatar_urls = _avatar_urls(contacts)
         # Session and contact copies only served discovery; the manifest must not

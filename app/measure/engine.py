@@ -233,11 +233,20 @@ class Engine:
                 if skipped:
                     result["outputStates"] = skipped
                 results[key] = dict(result, status="ok")
-            except (InterruptedError,MemoryError):
+            except (InterruptedError, MemoryError):
                 raise
             except Exception as error:
+                from ..infra.diagnostics import allocation_failed, error_evidence
+                if allocation_failed(error):
+                    raise
                 # Never store arbitrary exception strings: they may include user text or paths.
-                self.errors[key] = error.with_traceback(None)
+                ev = error_evidence(error)
+                stripped = error.with_traceback(None)
+                try:
+                    stripped._diagnostic_evidence = ev
+                except Exception:
+                    pass
+                self.errors[key] = stripped
                 results[key] = dict(result, status="failed", reasonCode="computation_failed")
         if should_stop and should_stop():
             raise InterruptedError("Analysis cancelled")

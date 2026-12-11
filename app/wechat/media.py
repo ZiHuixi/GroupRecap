@@ -263,9 +263,11 @@ def fetch(paths, snapshot, selected, export, job):
             except httpx.HTTPStatusError as error:
                 status = error.response.status_code
                 if status in REFUSED_STATUS:
+                    LOG.warning('微信表情包下载被拒绝 · httpStatus=%s', status)
                     raise Refused(f'腾讯服务器拒绝继续提供图片（HTTP {status}），已停止本次下载') from None
                 if status < 500:
-                    raise
+                    LOG.warning('微信表情包下载失败 · httpStatus=%s', status)
+                    raise ValueError(f'腾讯服务器返回 HTTP {status}') from None
                 failure = f'腾讯服务器返回 HTTP {status}'
             except httpx.TimeoutException:
                 failure = '这张表情包下载超时'
@@ -273,6 +275,7 @@ def fetch(paths, snapshot, selected, export, job):
                 failure = '网络连接失败'
             if attempt + 1 < MAX_ATTEMPTS and cancel.wait(BACKOFF):
                 raise InterruptedError()
+        LOG.warning('微信表情包下载重试后仍失败 · reason=%s', failure)
         raise ValueError(failure + '，可重试')
 
     progress.start('正在查找表情包下载地址')
@@ -302,6 +305,9 @@ def fetch(paths, snapshot, selected, export, job):
                 persist(key, dict(status='missing', reason=str(error)))
                 break
             except (ValueError, OSError) as error:
+                if isinstance(error, OSError):
+                    LOG.warning('微信表情包处理或写入异常 · type=%s errno=%s',
+                                type(error).__name__, getattr(error, 'errno', None))
                 persist(key, dict(status='missing', reason=str(error) if isinstance(error, ValueError)
                                   else '表情包读取失败，可重试'))
             else:
@@ -319,4 +325,4 @@ def fetch(paths, snapshot, selected, export, job):
     finally:
         client.close()
         prune_cache(cache)
-    return dict(ready=progress.ready, total=len(wanted), onlineSkipped=0)
+    return dict(ready=progress.ready, total=len(wanted), onlineSkipped=0, refused=bool(halted))

@@ -17,7 +17,7 @@ from .ai_cost import now
 from .ai import DEFAULT_BASE_URL, DEFAULT_MODEL, copy_transport, validate_config
 from .ai_content import cleaner
 from ..infra.log import get
-from ..infra.diagnostics import error_evidence, operation_id, record, sanitize
+from ..infra.diagnostics import error_evidence, format_summary, merge_evidence, operation_id, record, sanitize
 
 _LOG = get('ai')
 
@@ -280,18 +280,25 @@ class Jobs:
                             except Exception as error:
                                 # Expected provider errors are credential-sanitized upstream.
                                 detail = str(error) if isinstance(error, ValueError) else '本地任务异常（'+type(error).__name__+'），已暂停；请查看程序日志。'
+                                status_code = getattr(error, 'provider_status', None)
                                 job['diagnostic'] = record(self.paths.root, 'ai.request.failed', 'ai', 'fetch',
                                     recovery='partial_results', operation=job.get('operationId'),
                                     previous=job.get('previousDiagnosticId'),
-                                    evidence=dict(error_evidence(error), requestKind=unit['kind'],
-                                        entryIndex=unit['id'] + 1, providerHttpStatus=getattr(error, 'provider_status', None)))
+                                    evidence=merge_evidence(
+                                        error_evidence(error),
+                                        {'requestKind': unit['kind'], 'entryIndex': unit['id'] + 1,
+                                         'providerHttpStatus': status_code}))
+                                if isinstance(error, ValueError):
+                                    _LOG.warning('AI 批量文案 %s · 诊断 · %s', job_id[-8:], format_summary(job['diagnostic']))
+                                else:
+                                    _LOG.exception('AI 批量文案 %s · 异常 · %s', job_id[-8:], format_summary(job['diagnostic']))
                                 if 'redo' in unit:
                                     unit.update(status='success', redoError=detail)
                                 else:
                                     unit.update(status='failed', error=detail)
                                     event.set()
                                     job['error'] = detail
-                                    if '429' in detail:
+                                    if status_code == 429 or '429' in detail:
                                         limit = max(1, limit//2)
                                         job['config']['concurrency'] = limit
                                         job['error'] += '\n已降低并发；不会自动重试，点击继续后才重试失败批次。'
@@ -306,6 +313,16 @@ class Jobs:
                             break
                     if event.is_set():
                         break
+        except Exception as error:
+            job['diagnostic'] = record(
+                self.paths.root, 'ai.request.failed', 'ai', 'fetch',
+                recovery='partial_results', operation=job.get('operationId'),
+                previous=job.get('previousDiagnosticId'),
+                evidence=merge_evidence(error_evidence(error),
+                                        {'subReason': 'ai_unexpected_error', 'failureStage': 'ai_request'}),
+            )
+            job['error'] = '本地任务异常（' + type(error).__name__ + '），已暂停；请查看程序日志。'
+            _LOG.exception('AI 批量文案 %s · 调度异常 · %s', job_id[-8:], format_summary(job['diagnostic']))
         finally:
             key = ''
             with self.lock:

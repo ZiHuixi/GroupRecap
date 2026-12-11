@@ -19,7 +19,7 @@ from .log import get
 from .input_lock import InputLock
 from .analysis_job import WindowsJob
 from .analysis_execution import SETTING_KEY, execution_scope, normalize_execution, memory_limit_bytes
-from .diagnostics import DiagnosticError, allocation_failed, error_evidence, record, sanitize
+from .diagnostics import DiagnosticError, allocation_failed, error_evidence, merge_evidence, record, sanitize
 from ..napcat.locking import Lease
 from ..napcat.runtime import atomic_json
 
@@ -41,20 +41,19 @@ def _worker(descriptor,events,cancel,gate):
             outcome = _execute_worker(descriptor,events,cancel)
             recorder.write(dict(event='outcome', status=outcome))
     except BaseException as error:
-        _send_error(events, error, 'bootstrap')
+        if not _send_error(events, error, 'bootstrap', extra={'subReason': 'worker_bootstrap_failed'}):
+            raise SystemExit(2) from None
 
 
-def _send_error(events, error, stage, item=None):
-    evidence = dict(error_evidence(error), itemId=item)
+def _send_error(events, error, stage, item=None, extra=None):
+    evidence = merge_evidence(extra, error_evidence(error), {'itemId': item})
     memory_failure = allocation_failed(error)
-    if isinstance(error, DiagnosticError):
-        evidence.update(error.evidence or {})
-        memory_failure |= allocation_failed(error.__cause__)
     try:
         events.put(dict(kind='error', stage=stage, memoryAllocation=memory_failure,
                         evidence=evidence), timeout=.2)
+        return True
     except (queue.Full, OSError, MemoryError):
-        pass
+        return False
 
 
 def _execute_worker(descriptor,events,cancel):
@@ -250,7 +249,7 @@ class AnalysisSupervisor:
                 descriptor = value
                 execution = normalize_execution(descriptor.get('execution'))
         except (OSError, ValueError):
-            _LOG.warning('Cannot read execution facts for interrupted analysis %s', job.analysis_id[-8:])
+            _LOG.warning('Cannot read execution facts for interrupted analysis %s', job.analysis_id[-8:], exc_info=True)
         job.diagnostic = record(self.paths.root, 'analysis.worker.exit_unconfirmed', 'analysis',
             job.progress_detail.get('diagnosticStage', job.stage), operation=job.operation_id,
             provider=descriptor.get('providerId'), recovery='archive_available' if descriptor.get('dataset') else 'retained',
@@ -629,7 +628,7 @@ class AnalysisSupervisor:
                     cancel.set()
                 stop_computation(process,owner)
                 tree_stopped = True
-            except BaseException:
+            except BaseException as cleanup_error:
                 logging.getLogger(__name__).exception('Cannot confirm analysis process-tree exit')
                 self.closing.set()
                 self.quarantined.append((process,owner,events,lease))
@@ -639,9 +638,9 @@ class AnalysisSupervisor:
                         request_path = self.root/(job.analysis_id+'.request.json')
                         current = json.loads(request_path.read_text(encoding='utf-8'))
                         atomic_json(request_path,dict(current,cleanupPending=True))
-                except OSError:
+                except (OSError, ValueError):
                     logging.getLogger(__name__).exception('Cannot persist retained analysis resources')
-                failure('analysis.worker.cleanup_pending', 'cleanup', recovery='cleanup_pending')
+                failure('analysis.worker.cleanup_pending', 'cleanup', cleanup_error, recovery='cleanup_pending')
             if tree_stopped:
                 for resource in (process,owner,events):
                     if resource is not None:
