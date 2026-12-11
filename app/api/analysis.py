@@ -204,7 +204,7 @@ def _session(request, snapshot, settings_changes=None):
                 aliases = build_alias_map([{"key": row["pid"], "uin": row["address"], "message_count": row["messages"]}
                                            for row in original.roster()])
                 visible_to_raw = {alias: pid for pid, alias in aliases.items()}
-                for key in ("exclude_uins", "only_uins"):
+                for key in ("exclude_uins", "exclude_interaction_uins", "only_uins"):
                     if isinstance(filters.get(key), list):
                         filters[key] = [visible_to_raw.get(value, value) for value in filters[key]]
             merged["filters"] = dict(settings.get("filters", {}), **filters)
@@ -1196,6 +1196,135 @@ def text_review_status(request: Request, analysis_id: str):
     return {"analysisId": analysis_id, "token": token, "confirmed": saved.get("token") == token}
 
 
+@router.get("/{analysis_id}/members")
+def analysis_members(request: Request, analysis_id: str):
+    snapshot = _load(request, analysis_id)
+    operational = _operational_snapshot(request, snapshot)
+    op_settings = operational["provenance"]["inputSettings"]
+    op_filters = op_settings.get("filters", {})
+    hide = set(snapshot.get("privacy", {}).get("hide", ()))
+    exclude_self = list(op_filters.get("exclude_uins", []))
+    exclude_all = list(op_filters.get("exclude_interaction_uins", []))
+    drop_bots = bool(op_filters.get("drop_bots", True))
+
+    from ..corpus.members import list_corpus_members
+    from ..corpus.snapshot import open_export
+
+    reference = None
+    try:
+        reference = _dataset_reference(request, snapshot)
+    except HTTPException:
+        reference = None
+
+    def _from_roster(bot_keys=frozenset()):
+        return [
+            {
+                "pid": row["pid"],
+                "address": row.get("address", row["pid"]),
+                "name": row.get("name", row["pid"]),
+                "aliases": list(row.get("aliases", ())),
+                "messages": int(row.get("messages", 0)),
+                "isBot": row["pid"] in bot_keys,
+                "botReasons": [],
+            }
+            for row in snapshot["roster"]
+        ]
+
+    if "uin" in hide:
+        bot_aliases = set()
+        if reference:
+            try:
+                export = open_export(request.app.state.paths.corpora_root, reference)
+                identity = _corpus_identity(export)
+                corpus_rows = list_corpus_members(
+                    export,
+                    identity,
+                    start_ms=op_settings.get("startMs", 0),
+                    end_ms=op_settings.get("endMs", 0),
+                )
+                bot_raw_keys = {row["pid"] for row in corpus_rows if row["isBot"]}
+                if bot_raw_keys:
+                    session = AnalysisSession(
+                        export,
+                        identity,
+                        fingerprint(reference),
+                        input_settings=op_settings,
+                    )
+                    aliases = build_alias_map(
+                        [
+                            {
+                                "key": row["pid"],
+                                "uin": row["address"],
+                                "message_count": row["messages"],
+                            }
+                            for row in session.roster()
+                        ]
+                    )
+                    bot_aliases = {aliases[k] for k in bot_raw_keys if k in aliases}
+            except (OSError, ValueError, sqlite3.Error, HTTPException):
+                bot_aliases = set()
+        return {
+            "analysisId": analysis_id,
+            "addressing": snapshot.get("addressing", "alias"),
+            "privacyRedacted": True,
+            "dropBots": drop_bots,
+            "excludeUins": [],
+            "excludeInteractionUins": [],
+            "redactedExcludedCount": len(set(exclude_self) | set(exclude_all)),
+            "members": _from_roster(bot_aliases),
+        }
+
+    members = None
+    if reference:
+        try:
+            export = open_export(request.app.state.paths.corpora_root, reference)
+            identity = _corpus_identity(export)
+            members = list_corpus_members(
+                export,
+                identity,
+                start_ms=op_settings.get("startMs", 0),
+                end_ms=op_settings.get("endMs", 0),
+                include_keys=(*exclude_self, *exclude_all),
+            )
+        except (OSError, ValueError, sqlite3.Error, HTTPException):
+            members = None
+
+    if members is None:
+        members = _from_roster()
+        known = {row["pid"] for row in members}
+        for key in (*exclude_self, *exclude_all):
+            if key and key not in known:
+                known.add(key)
+                members.append(
+                    {
+                        "pid": key,
+                        "address": key,
+                        "name": key,
+                        "aliases": [],
+                        "messages": 0,
+                        "isBot": False,
+                        "botReasons": [],
+                    }
+                )
+
+    if "nickname" in hide:
+        roster_names = {row["pid"]: row.get("name", row["pid"]) for row in snapshot["roster"]}
+        for row in members:
+            row["name"] = roster_names.get(row["pid"], "群友")
+            row["aliases"] = []
+
+    return {
+        "analysisId": analysis_id,
+        "addressing": snapshot.get("addressing", "uin"),
+        "privacyRedacted": "nickname" in hide,
+        "dropBots": drop_bots,
+        "excludeUins": exclude_self,
+        "excludeInteractionUins": exclude_all,
+        "redactedExcludedCount": 0,
+        "members": members,
+    }
+
+
 @router.get("/{analysis_id}/text-review")
 def text_review(request: Request, analysis_id: str, offset: int = 0, limit: int = 200,
                 domain: str = '', q: str = '', admitted: bool = False, kind: str = ''):
@@ -1204,6 +1333,13 @@ def text_review(request: Request, analysis_id: str, offset: int = 0, limit: int 
     token = snapshot['_reviewToken']
     saved = plan_store.read(request.app.state.paths.root / "text-reviews", analysis_id) or {}
     settings = snapshot["provenance"]["inputSettings"]
+    if snapshot["provenance"].get("inputSettingsRedacted"):
+        op_filters = _operational_snapshot(request, snapshot)["provenance"]["inputSettings"].get("filters", {})
+    else:
+        op_filters = settings.get("filters", {})
+    excluded_member_count = len(
+        set(op_filters.get("exclude_uins", [])) | set(op_filters.get("exclude_interaction_uins", []))
+    )
     if (offset < 0 or not 1 <= limit <= 1000 or domain not in ('','word','meme') or len(q)>1000
             or kind not in ('', 'expression', 'numeric') or (kind and domain != 'meme')):
         raise HTTPException(400,'审核分页参数无效')
@@ -1215,6 +1351,7 @@ def text_review(request: Request, analysis_id: str, offset: int = 0, limit: int 
         raise HTTPException(409, '找不到这份报告的文字审计数据，请重新分析') from None
     return {"analysisId": analysis_id, "token": token, "confirmed": saved.get("token") == token,
             **projected,
+            "excludedMemberCount": excluded_member_count,
             "excludedWords": settings.get("excludedWords", []),
             "excludedMemes": settings.get("excludedMemes", []),
             "mergedWords": settings.get("mergedWords", {}), "joinedWords": settings.get("joinedWords", []),
@@ -1378,17 +1515,59 @@ def confirm_text_review(request: Request, analysis_id: str, body: dict = Body(..
 @router.post("/{analysis_id}/text-review")
 async def apply_text_review(request: Request, analysis_id: str, body: dict = Body(...)):
     snapshot = _review_load(request, analysis_id)
-    fields = {"excludedWords", "mergedWords", "joinedWords", "splitWords", "excludedMemes", "mergedMemes", "splitMemes", "addedMemes"}
+    fields = {"excludedWords", "mergedWords", "joinedWords", "splitWords", "excludedMemes", "mergedMemes", "splitMemes", "addedMemes", "filters"}
     if set(body) - {"token", *fields}:
         raise HTTPException(400, "未知文字审计设置")
     if body.get("token") != snapshot['_reviewToken']:
         raise HTTPException(409, "分析结果已变化，请重新检查文字审计")
     # A submission from either domain must preserve rules in the other domain.
     settings = {key: body[key] for key in fields if key in body}
+    if "filters" in settings:
+        raw_filters = settings["filters"]
+        if not isinstance(raw_filters, dict) or set(raw_filters) - {"exclude_uins", "exclude_interaction_uins"}:
+            raise HTTPException(400, "成员屏蔽参数无效")
     try:
         normalize_settings(settings)
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
+    if "filters" in settings:
+        raw_filters = settings["filters"]
+        raw_all = list(dict.fromkeys(raw_filters.get("exclude_interaction_uins", [])))
+        all_set = set(raw_all)
+        raw_self = [value for value in dict.fromkeys(raw_filters.get("exclude_uins", [])) if value not in all_set]
+        if "uin" in snapshot.get("privacy", {}).get("hide", []):
+            operational = _operational_snapshot(request, snapshot)
+            op_settings = operational["provenance"]["inputSettings"]
+            op_filters = op_settings.get("filters", {})
+            reference = _dataset_reference(request, snapshot)
+            from ..corpus.snapshot import open_export
+            export = open_export(request.app.state.paths.corpora_root, reference)
+            original = AnalysisSession(export, _corpus_identity(export), fingerprint(reference), input_settings=op_settings)
+            aliases = build_alias_map(
+                [
+                    {"key": row["pid"], "uin": row["address"], "message_count": row["messages"]}
+                    for row in original.roster()
+                ]
+            )
+            visible_to_raw = {alias: pid for pid, alias in aliases.items()}
+            resolved_all = list(
+                dict.fromkeys([*op_filters.get("exclude_interaction_uins", []), *(visible_to_raw.get(v, v) for v in raw_all)])
+            )
+            resolved_all_set = set(resolved_all)
+            resolved_self = [
+                value
+                for value in dict.fromkeys([*op_filters.get("exclude_uins", []), *(visible_to_raw.get(v, v) for v in raw_self)])
+                if value not in resolved_all_set
+            ]
+            settings["filters"] = {
+                "exclude_uins": resolved_self,
+                "exclude_interaction_uins": resolved_all,
+            }
+        else:
+            settings["filters"] = {
+                "exclude_uins": raw_self,
+                "exclude_interaction_uins": raw_all,
+            }
     next_snapshot = await reanalyze(request, analysis_id, {"changes": {}, "inputSettings": settings})
     next_id = next_snapshot["analysisId"]
     plan = _saved_plan(request, analysis_id)

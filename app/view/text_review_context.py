@@ -314,7 +314,10 @@ def _redaction(snapshot, evidence_source):
         def member_name(message):
             key = evidence_source.identity.key_of(message.sender)
             return visible.get(key, {}).get('name', evidence_source.identity.name_of(key))
-        return lambda text: text, member_name
+        def member_key(message):
+            key = evidence_source.identity.key_of(message.sender)
+            return '' if key == 'unknown' else key
+        return lambda text: text, member_name, member_key
     # Include non-speaking, evidenced members in the same alias ordering used
     # by AnalysisSession.roster so pseudonyms agree with the current report.
     private_roster = evidence_source.private_roster()
@@ -346,7 +349,12 @@ def _redaction(snapshot, evidence_source):
         key = evidence_source.identity.key_of(message.sender)
         row = visible.get(aliases.get(key, key) if 'uin' in hide else key)
         return row['name'] if row else ('群友' if 'nickname' in hide else evidence_source.identity.name_of(key))
-    return redact, member_name
+    def member_key(message):
+        key = evidence_source.identity.key_of(message.sender)
+        if key == 'unknown':
+            return ''
+        return aliases.get(key, '') if 'uin' in hide else key
+    return redact, member_name, member_key
 
 
 def _variants(snapshot, word):
@@ -754,7 +762,7 @@ def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress
         while len(evidence_source._redactions) > 4:
             evidence_source._redactions.popitem(last=False)
     evidence_source._redactions.move_to_end(redaction_key)
-    redact, member_name = evidence_source._redactions[redaction_key]
+    redact, member_name, member_key = evidence_source._redactions[redaction_key]
     values = snapshot.get('params', {}).get('meme.hot' if domain == 'meme' else 'word.cloud', {})
     segmenter = None
     if domain == 'word':
@@ -787,6 +795,7 @@ def _context(snapshot, evidence_source, word, *, limit, offset, domain, progress
         analysis_text = prep.lexical_text(excerpt) if domain == 'word' else prep.clean_text(excerpt)
         instant = datetime.fromtimestamp(message.timestamp_ms / 1000, timezone(timedelta(hours=8)))
         result['examples'].append({'id': 'message-' + str(index), 'name': member_name(message),
+            'senderKey': member_key(message),
             'time': instant.strftime('%Y-%m-%d' if 'precise_time' in hide else '%Y-%m-%d %H:%M:%S'),
             'text': excerpt, 'highlights': highlights, 'tokens': segmenter.cut(analysis_text) if segmenter else [],
             'analysisText': analysis_text, 'truncated': bool(start or end < len(text))})

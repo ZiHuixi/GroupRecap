@@ -292,7 +292,7 @@ class Preprocessing:
         if self._messages is not None:
             return self._messages
         selected = dict(self.input_settings["filters"])
-        for key in ("exclude_uins", "only_uins"):
+        for key in ("exclude_uins", "exclude_interaction_uins", "only_uins"):
             selected[key] = frozenset(selected[key])
         rules = FilterRules(**selected)
         if self.artifacts:
@@ -500,7 +500,7 @@ class Preprocessing:
         # Compare the same date/member/type scope on both sides. Temporarily
         # keeping bots changes only this explicit diagnostic population.
         selected = dict(self.input_settings["filters"], drop_bots=False)
-        for key in ("exclude_uins", "only_uins"):
+        for key in ("exclude_uins", "exclude_interaction_uins", "only_uins"):
             selected[key] = frozenset(selected[key])
         counts = Counter()
         def collect(rows, stats):
@@ -692,7 +692,8 @@ class Preprocessing:
         bundle = self.messages({}, {})
         excluded = {
             key
-            for uin in self.input_settings["filters"]["exclude_uins"]
+            for uin in (*self.input_settings["filters"]["exclude_uins"],
+                        *self.input_settings["filters"]["exclude_interaction_uins"])
             if (key := (uin if uin in self.identity.senders else self.identity.key_of_uin(uin)))
         }
         if self.input_settings["filters"]["drop_bots"]:

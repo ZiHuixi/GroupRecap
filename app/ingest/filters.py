@@ -80,6 +80,7 @@ class FilterRules:
     drop_forward: bool = False
     drop_sticker: bool = False
     exclude_uins: FrozenSet[str] = frozenset()
+    exclude_interaction_uins: FrozenSet[str] = frozenset()
     only_uins: FrozenSet[str] = frozenset()
     #: 丢弃完全没有正文的消息（默认 **关**：纯图/表情包消息要靠 image_count
     #: 等计数进「图片狂魔」「表情帝」榜，丢了这些榜就空了）
@@ -105,6 +106,7 @@ class FilterStats:
     dropped_pure_image: int = 0
     dropped_sticker: int = 0
     dropped_excluded: int = 0
+    dropped_excluded_interaction: int = 0
     dropped_not_only: int = 0
     dropped_short: int = 0
     dropped_empty: int = 0
@@ -124,6 +126,8 @@ class FilterStats:
         metadata = asdict(self)
         if not self.dropped_unknown_sender:
             del metadata["dropped_unknown_sender"]
+        if not self.dropped_excluded_interaction:
+            del metadata["dropped_excluded_interaction"]
         return metadata
 
     def as_dict(self) -> Dict[str, object]:
@@ -143,6 +147,7 @@ class FilterStats:
                 "pureImage": self.dropped_pure_image,
                 "sticker": self.dropped_sticker,
                 "excluded": self.dropped_excluded,
+                **({"excludedInteraction": self.dropped_excluded_interaction} if self.dropped_excluded_interaction else {}),
                 "notOnly": self.dropped_not_only,
                 "short": self.dropped_short,
                 "empty": self.dropped_empty,
@@ -263,12 +268,61 @@ def detect_bots(
     return tuple(found)
 
 
+def _resolve_member_keys(raw_ids: FrozenSet[str], identity: IdentityIndex) -> FrozenSet[str]:
+    resolved = set()
+    for value in raw_ids:
+        text = (value or "").strip()
+        if not text:
+            continue
+        resolved.add(text)
+        mapped = identity.key_of_uin(text)
+        if mapped:
+            resolved.add(mapped)
+    return frozenset(resolved)
+
+
+def _interacts_with_excluded(
+    message: NormalizedMessage,
+    identity: IdentityIndex,
+    interaction_keys: FrozenSet[str],
+    raw_interaction_ids: FrozenSet[str],
+    excluded_message_ids: FrozenSet[str],
+) -> bool:
+    for mention in message.mentions:
+        if mention.at_type == 1:
+            continue
+        target_key = identity.key_of_mention(mention)
+        if target_key and target_key in interaction_keys:
+            return True
+        if (mention.uin or "") in raw_interaction_ids:
+            return True
+        if mention.uid and identity.uid_to_key.get(mention.uid) in interaction_keys:
+            return True
+    reply = message.reply_to
+    if reply is not None:
+        target_key = identity.key_of_reply(reply)
+        if target_key and target_key in interaction_keys:
+            return True
+        if (reply.sender_uin or "") in raw_interaction_ids:
+            return True
+        if reply.sender_uid and identity.uid_to_key.get(reply.sender_uid) in interaction_keys:
+            return True
+        if reply.message_id and reply.message_id in excluded_message_ids:
+            return True
+    return False
+
+
 def _drop_reason(
     message: NormalizedMessage,
     sender_key: str,
     rules: FilterRules,
     bot_keys: FrozenSet[str],
     separate_unknown_senders: bool = False,
+    *,
+    identity: Optional[IdentityIndex] = None,
+    exclude_keys: FrozenSet[str] = frozenset(),
+    interaction_keys: FrozenSet[str] = frozenset(),
+    excluded_message_ids: FrozenSet[str] = frozenset(),
 ) -> Optional[str]:
     """返回丢弃原因；None 表示保留。顺序即优先级（统计只记第一个原因）。"""
 
@@ -300,8 +354,27 @@ def _drop_reason(
         return "pureImage"
 
     # ---- 层 3：身份级 ----
-    if rules.exclude_uins and (sender_key in rules.exclude_uins or (message.sender.uin or "") in rules.exclude_uins):
+    if (rules.exclude_uins or rules.exclude_interaction_uins) and (
+        sender_key in exclude_keys
+        or sender_key in interaction_keys
+        or sender_key in rules.exclude_uins
+        or sender_key in rules.exclude_interaction_uins
+        or (message.sender.uin or "") in rules.exclude_uins
+        or (message.sender.uin or "") in rules.exclude_interaction_uins
+    ):
         return "excluded"
+    if (
+        rules.exclude_interaction_uins
+        and identity is not None
+        and _interacts_with_excluded(
+            message,
+            identity,
+            interaction_keys,
+            rules.exclude_interaction_uins,
+            excluded_message_ids,
+        )
+    ):
+        return "excludedInteraction"
     if rules.only_uins and sender_key not in rules.only_uins and (message.sender.uin or "") not in rules.only_uins:
         return "notOnly"
 
@@ -322,6 +395,7 @@ _ATTR_BY_REASON = {
     "sticker": "dropped_sticker",
     "pureImage": "dropped_pure_image",
     "excluded": "dropped_excluded",
+    "excludedInteraction": "dropped_excluded_interaction",
     "notOnly": "dropped_not_only",
     "short": "dropped_short",
     "empty": "dropped_empty",
@@ -348,6 +422,20 @@ def apply_filters(
     #: 否则 cross.botHuman 这类「机器人 vs 真人」的分析项永远没有输入。
     bots = detect_bots(messages, identity, rule_set)
     bot_keys = frozenset(b.key for b in bots) if rule_set.drop_bots else frozenset()
+    exclude_keys = _resolve_member_keys(rule_set.exclude_uins, identity)
+    interaction_keys = _resolve_member_keys(rule_set.exclude_interaction_uins, identity)
+    excluded_message_ids: FrozenSet[str] = frozenset()
+    if rule_set.exclude_interaction_uins:
+        from ..corpus.projections import fact_rows
+
+        collected_ids = set()
+        for row in fact_rows(messages, ("message_id", "sender")):
+            if not row.message_id:
+                continue
+            row_key = identity.key_of(row.sender)
+            if row_key in interaction_keys or (row.sender.uin or "") in rule_set.exclude_interaction_uins:
+                collected_ids.add(row.message_id)
+        excluded_message_ids = frozenset(collected_ids)
 
     stats = FilterStats(total_input=len(messages), bots=list(bots))
     keys = iter(sender_keys) if sender_keys is not None else None
@@ -356,11 +444,23 @@ def apply_filters(
         # A collector retains immutable corpus ordinals, so unrelated message
         # details need never be decoded. Ordinary callers still receive the
         # original complete message objects.
-        observations = fact_rows(messages, ('index', 'sender', 'text', 'kind',
-            'is_system', 'is_recalled', 'sticker_count')) if collector else messages
+        fields = ('index', 'sender', 'text', 'kind', 'is_system', 'is_recalled', 'sticker_count')
+        if rule_set.exclude_interaction_uins:
+            fields += ('mentions', 'reply_to')
+        observations = fact_rows(messages, fields) if collector else messages
         for message in observations:
             sender_key = next(keys) if keys is not None else identity.key_of(message.sender)
-            reason = _drop_reason(message, sender_key, rule_set, bot_keys, identity.separate_unknown_senders)
+            reason = _drop_reason(
+                message,
+                sender_key,
+                rule_set,
+                bot_keys,
+                identity.separate_unknown_senders,
+                identity=identity,
+                exclude_keys=exclude_keys,
+                interaction_keys=interaction_keys,
+                excluded_message_ids=excluded_message_ids,
+            )
             if reason is None:
                 stats.kept += 1
                 stats.text_messages += bool(message.text)

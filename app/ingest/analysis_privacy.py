@@ -227,7 +227,7 @@ def apply_analysis_privacy(analysis, policy, schemas):
     settings = provenance.get("inputSettings", {})
     filters = settings.get("filters", {})
     if hide_identity:
-        for field in ("exclude_uins", "only_uins"):
+        for field in ("exclude_uins", "exclude_interaction_uins", "only_uins"):
             if filters.get(field):
                 filters[field] = [aliases.get(value, "") for value in filters[field]]
                 provenance["inputSettingsRedacted"] = True

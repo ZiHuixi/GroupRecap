@@ -100,6 +100,7 @@ def report_recipe(op, m, ctx, out):
             "forward": "合并转发",
             "sticker": "纯表情包",
             "excluded": "手动排除",
+            "excludedInteraction": "互动屏蔽",
             "not_only": "不在白名单",
             "short": "过短",
             "empty": "空消息",

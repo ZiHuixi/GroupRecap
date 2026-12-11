@@ -7,7 +7,7 @@ import sqlite3
 import time
 from datetime import datetime
 
-from fastapi import APIRouter, Body, HTTPException, Request
+from fastapi import APIRouter, Body, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from .system import _require_local_origin
@@ -252,6 +252,25 @@ def task(request: Request, job_id: str):
         raise HTTPException(404, str(error)) from None
     state['corpusDbBytes'] = corpus_db_bytes(manager.root, state['spec']['corpusId'])
     return state
+
+
+@router.get('/tasks/{job_id}/members')
+def task_members(request: Request, job_id: str, startMs: int = Query(0, ge=0), endMs: int = Query(0, ge=0)):
+    local(request)
+    if endMs and startMs > endMs:
+        raise HTTPException(400, '开始时间不能晚于结束时间')
+    state = task(request, job_id)
+    if state['status'] not in ('complete', 'complete_with_warnings') or not state.get('dataset'):
+        raise HTTPException(409, '请先完成并核验聊天获取任务')
+    from ..corpus.members import list_corpus_members
+    from .analysis import _corpus_identity
+    try:
+        export = open_export(request.app.state.napcat.root, state['dataset'])
+        identity = _corpus_identity(export)
+        members = list_corpus_members(export, identity, start_ms=startMs, end_ms=endMs)
+    except (OSError, ValueError, sqlite3.Error) as error:
+        raise HTTPException(409, '无法读取聊天记录成员列表：' + str(error)) from None
+    return {'members': members, 'addressing': 'uin'}
 
 
 @router.get('/tasks/{job_id}/storage')
