@@ -6,7 +6,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   archiveWechat, cancelWechat, cancelWechatConnect, clearWechatKeys,
-  clearWechatPlaintext, connectWechat, inspectWechat, prepareWechat, previewWechat, wechatAccounts,
+  clearWechatPlaintext, connectWechat, deleteWechatArchive, inspectWechat, prepareWechat, previewWechat, wechatAccounts,
   wechatArchives, wechatConnectJob, wechatJob, wechatPlaintext,
 } from '../api/wechat'
 import type {
@@ -15,6 +15,7 @@ import type {
 } from '../api/wechat'
 import AnalysisPrivacy from '../components/AnalysisPrivacy.vue'
 import ChatSource from '../components/ChatSource.vue'
+import DeleteListAction from '../components/DeleteListAction.vue'
 import GroupAvatar from '../components/GroupAvatar.vue'
 import WechatRangeFields from '../components/WechatRangeFields.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
@@ -359,6 +360,21 @@ const analyze = () => run('analyze', async () => {
   await router.push(progressRoute(analysisId, 'archive'))
 })
 
+async function removeWechatArchive(entry: WechatArchive) {
+  busy.value = 'delete'
+  error.value = ''
+  try {
+    await deleteWechatArchive(entry.dataset.corpusId, entry.dataset.datasetId)
+    if (selected.value?.dataset.datasetId === entry.dataset.datasetId) {
+      selected.value = undefined
+    }
+    archives.value = archives.value.filter(item => item.dataset.datasetId !== entry.dataset.datasetId)
+    await refreshArchives()
+  } finally {
+    busy.value = ''
+  }
+}
+
 function pickAnotherGroup() {
   selected.value = undefined
   coverage.value = undefined
@@ -586,14 +602,20 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
         </div>
         <p v-if="!archives.length" class="muted tiny">获取完成后的微信群聊会保存在这里，之后可直接重新分析，无需再连接微信。</p>
         <div v-else class="archive-list" role="group" aria-label="已完成的微信归档">
-          <button v-for="entry in archives" :key="entry.dataset.datasetId" type="button" class="archive-item"
-            :aria-pressed="entry.dataset.datasetId === selected?.dataset.datasetId" @click="selected = entry">
-            <GroupAvatar :name="entry.groupName" :src="archiveAvatar(entry)" provider="wechat" />
-            <span class="archive-meta">
-              <strong>{{ entry.groupName }}</strong>
-              <small class="muted num">{{ period(entry) }} · {{ entry.archived.toLocaleString('zh-CN') }} 条</small>
-            </span>
-          </button>
+          <div v-for="entry in archives" :key="entry.dataset.datasetId" class="archive-item-row"
+            :class="{ selected: entry.dataset.datasetId === selected?.dataset.datasetId }">
+            <button type="button" class="archive-item"
+              :aria-pressed="entry.dataset.datasetId === selected?.dataset.datasetId" :disabled="working" @click="selected = entry">
+              <GroupAvatar :name="entry.groupName" :src="archiveAvatar(entry)" provider="wechat" />
+              <span class="archive-meta">
+                <strong>{{ entry.groupName }}</strong>
+                <small class="muted num">{{ period(entry) }} · {{ entry.archived.toLocaleString('zh-CN') }} 条</small>
+              </span>
+            </button>
+            <DeleteListAction :item="`${entry.groupName} · ${period(entry)}`"
+              label="删除聊天记录" description="将删除这条微信聊天记录。最后一条引用删除后，本机消息归档也会清理。"
+              :remove="() => removeWechatArchive(entry)" :disabled="working" disabled-reason="请等待当前微信任务完成或取消后再删除" />
+          </div>
         </div>
       </aside>
     </div>
@@ -794,23 +816,32 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
 .action-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
 .archive-list { display: grid; gap: 7px; max-height: 52vh; overflow: auto; }
+.archive-item-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding-right: 5px;
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--wechat-color);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+.archive-item-row:hover { background: var(--panel-2); }
+.archive-item-row.selected {
+  border-color: var(--wechat-color);
+  background: color-mix(in srgb, var(--wechat-color) 8%, var(--panel));
+}
 .archive-item {
   --group-avatar-size: 36px;
   display: flex;
   align-items: center;
   gap: 10px;
-  width: 100%;
-  padding: 9px 10px;
-  border: 1px solid var(--border);
-  border-inline-start: 4px solid var(--wechat-color);
+  min-width: 0;
+  padding: 9px 8px 9px 10px;
+  border: 0;
   border-radius: var(--radius-sm);
-  background: var(--panel);
+  background: transparent;
   text-align: left;
-}
-.archive-item:hover { background: var(--panel-2); }
-.archive-item[aria-pressed='true'] {
-  border-color: var(--wechat-color);
-  background: color-mix(in srgb, var(--wechat-color) 8%, var(--panel));
 }
 .archive-meta { min-width: 0; display: grid; gap: 2px; }
 .archive-meta strong, .archive-meta small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

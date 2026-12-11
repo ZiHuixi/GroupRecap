@@ -381,18 +381,32 @@ jobs:
           index_sha = sha256_file(index_path)
           contributors = external_contributors(prev)
 
+          is_prerelease = os.environ.get("IS_PRERELEASE") == "true"
+          upgrade_line = (
+              "- **应用内一键更新**：已安装签名预发布版的用户，可在「关于与更新」中检查并一键升级到后续预发布版或正式版。"
+              if is_prerelease
+              else "- **应用内一键更新**：已安装带验证公钥的签名版（`1.0.1` 及以上）的用户，可在「关于与更新」中检查并直接一键升级。"
+          )
+
           sections = [
               f"# GroupRecap {ver}",
               "",
+          ]
+          if is_prerelease:
+              sections += [
+                  "> 本版本为预发布测试版，不会自动推送给稳定版用户。建议先在独立目录试用或提前备份现有数据目录；遇到问题欢迎复制界面中的脱敏诊断信息反馈。",
+                  "",
+              ]
+          sections += [
               "## 更新内容",
               "",
               changes,
               "",
               "## 升级与下载",
               "",
-              "- **应用内一键更新**：已安装带验证公钥的签名版（`1.0.1` 及以上）的用户，可在「关于与更新」中检查并直接一键升级。",
+              upgrade_line,
               f"- **首次使用或手动升级**：下载下方 `{zip_path.name}`，完整解压到普通目录后双击 `GroupRecap.exe`。若从 `1.0.0` 或更早版本升级，请先[备份数据目录](https://github.com/{repo}/blob/{tag}/docs/CORPUS-OPERATIONS.md#备份和恢复)，解压到新目录后按需迁移程序旁的 `data` 文件夹。",
-              f"- 采集聊天记录需要本机安装 QQ。随包内置 {napcat_label()}，保留其原有许可声明。",
+              f"- 支持在本机采集 QQ（随包内置 {napcat_label()}，保留其原有许可声明）与 Windows 微信群聊记录。",
               "",
               "## 发行文件与校验",
               "",

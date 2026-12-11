@@ -61,6 +61,40 @@ def test_diagnostic_validation_preview_and_download_share_allowlisted_record(tmp
         assert not disk.exists()
 
 
+def test_client_runtime_diagnostic_persists_only_safe_evidence(tmp_path):
+    secret = 'private message wxid_person C:/Users/person/private.vue:9'
+    app = create_app(str(tmp_path))
+    payload = {
+        'evidence': {
+            'exceptionType': 'TypeError', 'errorKind': 'cannot_read_property',
+            'vueInfo': 'render', 'componentName': 'WorkspaceView',
+            'sourceFile': 'WorkspaceView.vue', 'sourceLine': 42,
+            'message': secret, 'stack': secret, 'path': secret,
+        },
+    }
+    with TestClient(app) as client:
+        response = client.post('/api/diagnostics/client-runtime', json=payload)
+        assert response.status_code == 200
+        diagnostic = response.json()['diagnostic']
+        assert diagnostic['code'] == 'client.runtime'
+        assert diagnostic['component'] == 'client'
+        assert diagnostic['evidence'] == {
+            'exceptionType': 'TypeError', 'errorKind': 'cannot_read_property',
+            'vueInfo': 'render', 'componentName': 'WorkspaceView',
+            'sourceFile': 'WorkspaceView.vue', 'sourceLine': 42,
+        }
+        assert secret not in response.text
+        assert client.get('/api/diagnostics/' + diagnostic['id']).json() == diagnostic
+        assert client.get('/api/diagnostics/' + diagnostic['id'] + '/download').json() == diagnostic
+
+
+def test_client_runtime_diagnostic_enforces_actual_body_size(tmp_path):
+    with TestClient(create_app(str(tmp_path))) as client:
+        response = client.post('/api/diagnostics/client-runtime', content=b'{"evidence":"' + b'a' * 4100 + b'"}',
+                               headers={'Content-Type': 'application/json'})
+        assert response.status_code == 413
+
+
 def test_store_bounds_concurrent_writes_and_keeps_in_band_record(tmp_path, monkeypatch):
     monkeypatch.setattr(diag, 'MAX_BYTES', 4000)
     with ThreadPoolExecutor(max_workers=6) as pool:

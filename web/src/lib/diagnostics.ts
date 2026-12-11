@@ -22,14 +22,22 @@ const version = /^[0-9]{1,5}(\.[0-9]{1,5}){1,4}[a-zA-Z0-9.+-]{0,20}$/
 const evidenceKeys = [
   'httpStatus', 'pageSize', 'entryIndex', 'sequenceDelta', 'maxWorkers', 'maxMemoryGiB',
   'peakJobCommitBytes', 'jobMemoryLimitBytes', 'exitCode', 'failedCount', 'completedCount',
-  'requestedCount', 'sqliteCode', 'osError', 'field', 'valueType', 'direction', 'method',
-  'providerHttpStatus', 'requestKind',
+  'requestedCount', 'sqliteCode', 'osError', 'sourceLine', 'field', 'valueType', 'direction', 'method',
+  'providerHttpStatus', 'requestKind', 'exceptionType', 'errorKind', 'vueInfo',
 ]
 const evidenceLabels = new Set([
   'peerUid', 'chatType', 'msgId', 'msgSeq', 'msgTime', 'record',
   'missing', 'str', 'int', 'float', 'dict', 'list', 'NoneType', 'bool', 'other',
   'before', 'after', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'image', 'copy', 'models', 'connection',
+  'Error', 'TypeError', 'ReferenceError', 'RangeError', 'SyntaxError', 'URIError', 'EvalError',
+  'AggregateError', 'DOMException', 'cannot_read_property', 'not_callable', 'undefined_variable',
+  'failed_fetch', 'other', 'render', 'component_update', 'lifecycle', 'watcher', 'event_handler',
+  'scheduler', 'setup', 'unknown',
 ])
+const safeEvidenceText: Record<string, RegExp> = {
+  componentName: /^[A-Za-z][A-Za-z0-9_.-]{0,79}$/,
+  sourceFile: /^[A-Za-z0-9_.-]{1,120}$/,
+}
 
 // The local server builds diagnostic text from a fixed catalog. Never copy its
 // separate HTTP message/detail, or extend this object with the original payload.
@@ -65,6 +73,10 @@ export function readDiagnostic(value: unknown): Diagnostic | undefined {
     if (typeof value === 'number' && Number.isSafeInteger(value)) record.evidence[key] = value
     if (typeof value === 'string' && evidenceLabels.has(value)) record.evidence[key] = value
   }
+  for (const [key, pattern] of Object.entries(safeEvidenceText)) {
+    const value = evidence?.[key]
+    if (typeof value === 'string' && pattern.test(value)) record.evidence[key] = value
+  }
   // The local service admits item identifiers only from the analysis registry.
   if (typeof evidence?.itemId === 'string' && token.test(evidence.itemId)) record.evidence.itemId = evidence.itemId
   return record
@@ -90,14 +102,15 @@ export function surfaceDiagnostic(diagnostic?: Diagnostic) {
     row.id !== diagnostic.id && (row.createdAt || 0) >= now() - maxAge)].slice(0, 50)
 }
 
-export function localDiagnostic(code: FallbackCode, status?: number, operation?: string): Diagnostic {
+export function localDiagnostic(code: FallbackCode, status?: number, operation?: string,
+  evidence: Record<string, string | number> = {}): Diagnostic {
   const [message, nextAction] = fallback[code]
   return {
     id: Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join(''),
     code, message, nextAction, component: 'client', stage: code === 'client.runtime' ? 'render' : 'request',
     recoveryState: 'unknown', createdAt: now(),
     ...(operation && identifier.test(operation) ? { operationId: operation } : {}),
-    evidence: status && status >= 100 && status <= 599 ? { httpStatus: status } : {},
+    evidence: { ...evidence, ...(status && status >= 100 && status <= 599 ? { httpStatus: status } : {}) },
   }
 }
 

@@ -53,3 +53,10 @@ export const wechatJob = (id: string) => requestJSON<WechatJob>(`/wechat/archive
   { signal: AbortSignal.timeout(8000) }, false)
 export const cancelWechat = (id: string) => post<WechatJob>(`/archive-jobs/${id}/cancel`)
 export const wechatArchives = () => requestJSON<{ archives: WechatArchive[]; diagnostics?: Diagnostic[] }>('/wechat/archives')
+export type DeletedWechatArchive = {
+  corpusId: string; datasetId: string; removed: boolean; archiveRemoved: boolean; reclaimedBytes: number
+}
+export const deleteWechatArchive = (corpusId: string, datasetId: string) =>
+  requestJSON<DeletedWechatArchive>(`/wechat/archives/${encodeURIComponent(corpusId)}/${encodeURIComponent(datasetId)}`, {
+    method: 'DELETE',
+  })

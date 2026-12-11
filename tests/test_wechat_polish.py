@@ -304,3 +304,117 @@ def test_media_plan_custom_max_total_caps_selected_images():
     assert len(capped["selected"]) == 5
     # Group images are prioritized first
     assert capped["selected"] == [f"{i:032x}" for i in range(1, 6)]
+
+
+def test_delete_wechat_archive_reclaims_unreferenced_corpus_and_respects_pins(tmp_path):
+    from app.corpus.store import Corpus, corpus_path
+
+    group_id = "delete-test@chatroom"
+    table = "Msg_" + md5(group_id.encode()).hexdigest()
+    shard = tmp_path / "message_0.db"
+    db = sqlite3.connect(shard)
+    db.execute("CREATE TABLE Name2Id(user_name TEXT PRIMARY KEY, is_session INTEGER)")
+    db.execute("INSERT INTO Name2Id(rowid, user_name, is_session) VALUES(1, 'wx_a', 0)")
+    db.execute(
+        f'CREATE TABLE "{table}"(local_id INTEGER, server_id INTEGER, local_type INTEGER, sort_seq INTEGER, '
+        "real_sender_id INTEGER, create_time INTEGER, message_content TEXT, compress_content BLOB, source TEXT)"
+    )
+    t0 = 1767225600
+    db.executemany(
+        f'INSERT INTO "{table}" VALUES(?,?,?,?,?,?,?,?,?)',
+        [
+            (1, 101, 1, 1, 1, t0 + 60, "wx_a:\n第一天消息", None, None),
+            (2, 102, 1, 2, 1, t0 + 90000, "wx_a:\n第二天消息", None, None),
+        ],
+    )
+    db.commit()
+    db.close()
+
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "format": "grouprecap-wechat-sqlite-v1",
+                "archiveKey": "delete-wx",
+                "wechatVersion": "4.2.0.53",
+                "observedAt": "2026-12-10T12:00:00+08:00",
+                "groups": [{"id": group_id, "name": "可删除微信群", "members": {}}],
+                "shards": [{"id": "message-0", "path": "message_0.db"}],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    snap = load(manifest_path)
+    grp = snap.group(group_id)
+    data_root = tmp_path / "data"
+    corpora_root = data_root / "napcat"
+
+    cov1 = preview(snap, grp, t0, t0 + 3600)
+    arch1 = acquire(corpora_root, snap, grp, t0, t0 + 3600, cov1)
+    cov2 = preview(snap, grp, t0, t0 + 100000)
+    arch2 = acquire(corpora_root, snap, grp, t0, t0 + 100000, cov2)
+
+    corpus_id = arch1["dataset"]["corpusId"]
+    ds1 = arch1["dataset"]["datasetId"]
+    ds2 = arch2["dataset"]["datasetId"]
+    assert corpus_id == arch2["dataset"]["corpusId"] and ds1 != ds2
+    corpus_file = corpus_path(corpora_root, corpus_id)
+    assert corpus_file.is_file()
+
+    app = create_app(str(data_root))
+    with TestClient(app) as client:
+        assert client.delete("/api/wechat/archives/bad/id").status_code == 400
+        assert client.delete(f"/api/wechat/archives/{'0' * 32}/{'1' * 32}").status_code == 404
+
+        app.state.wechat.running = True
+        try:
+            assert client.delete(f"/api/wechat/archives/{corpus_id}/{ds1}").status_code == 409
+        finally:
+            app.state.wechat.running = False
+
+        # Deleting one of two publications keeps the shared corpus intact.
+        res1 = client.delete(f"/api/wechat/archives/{corpus_id}/{ds1}")
+        assert res1.status_code == 200
+        assert res1.json() == {
+            "corpusId": corpus_id,
+            "datasetId": ds1,
+            "removed": True,
+            "archiveRemoved": False,
+            "reclaimedBytes": 0,
+        }
+        remaining = [row["dataset"]["datasetId"] for row in client.get("/api/wechat/archives").json()["archives"]]
+        assert remaining == [ds2]
+        assert corpus_file.is_file()
+
+        # Deleting an already-deleted publication returns 404.
+        assert client.delete(f"/api/wechat/archives/{corpus_id}/{ds1}").status_code == 404
+
+        # Pin ds2 from a report; deleting the chat record keeps the corpus alive for the report.
+        with Corpus(corpus_file) as store:
+            store.pin("report-pin-1", store.dataset(ds2))
+        res2 = client.delete(f"/api/wechat/archives/{corpus_id}/{ds2}")
+        assert res2.status_code == 200
+        assert res2.json()["removed"] is True
+        assert res2.json()["archiveRemoved"] is False
+        assert client.get("/api/wechat/archives").json()["archives"] == []
+        assert corpus_file.is_file()
+
+        # Once the report pin is also removed, the corpus becomes reclaimable; re-acquiring and deleting
+        # the sole publication reclaims the entire corpus directory immediately.
+        with Corpus(corpus_file) as store:
+            store.unpin("report-pin-1")
+        unreferenced = client.get("/api/napcat/corpora/unreferenced").json()
+        assert [row["corpusId"] for row in unreferenced] == [corpus_id]
+
+        arch3 = acquire(corpora_root, snap, grp, t0, t0 + 3600, cov1)
+        ds3 = arch3["dataset"]["datasetId"]
+        res3 = client.delete(f"/api/wechat/archives/{corpus_id}/{ds3}")
+        assert res3.status_code == 200
+        body3 = res3.json()
+        assert body3["removed"] is True
+        assert body3["archiveRemoved"] is True
+        assert body3["reclaimedBytes"] > 0
+        assert not corpus_file.parent.exists()
+        assert client.get("/api/wechat/archives").json()["archives"] == []

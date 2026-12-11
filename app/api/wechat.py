@@ -435,3 +435,65 @@ def analyze(request: Request, corpus_id: str, dataset_id: str, body: dict = Body
         raise HTTPException(400, '归档标识无效')
     from .providers import submit_archive
     return submit_archive(request, corpus_id, dataset_id, body, expected_provider=PROVIDER)
+
+
+@router.delete('/archives/{corpus_id}/{dataset_id}')
+def delete_archive(request: Request, corpus_id: str, dataset_id: str):
+    if not (IDENT.fullmatch(corpus_id) and IDENT.fullmatch(dataset_id)):
+        raise HTTPException(400, '归档标识无效')
+    state = request.app.state
+    paths = state.paths
+    workspace = state.wechat
+    path = corpus_path(paths.corpora_root.resolve(), corpus_id)
+    with state.analysis_input_lock, workspace.lock:
+        if workspace.running:
+            raise HTTPException(409, '请等待当前微信任务完成或取消后再删除')
+        if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
+            raise HTTPException(404, '找不到所选归档')
+        if path.parent.resolve() != path.parent:
+            raise HTTPException(404, '找不到所选归档')
+        lease = Lease(path.parent / 'wechat.lock')
+        if not lease.acquire():
+            raise HTTPException(409, '该群归档正在写入，请稍后重试')
+        try:
+            try:
+                with Corpus(path) as store:
+                    if store.meta.get('provider') != PROVIDER:
+                        raise HTTPException(404, '找不到所选归档')
+                    has_table = store.db.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='wechat_publications'"
+                    ).fetchone()
+                    if not has_table:
+                        raise HTTPException(404, '找不到所选归档')
+                    row = store.db.execute(
+                        'SELECT 1 FROM wechat_publications WHERE dataset_id=?', (dataset_id,)
+                    ).fetchone()
+                    if row is None:
+                        raise HTTPException(404, '找不到所选归档')
+                    with store.db:
+                        store.db.execute('DELETE FROM wechat_publications WHERE dataset_id=?', (dataset_id,))
+                        store.db.execute('DELETE FROM dataset_pins WHERE owner=?', ('wechat-' + dataset_id,))
+            except HTTPException:
+                raise
+            except (OSError, ValueError, sqlite3.Error):
+                raise HTTPException(500, '无法删除聊天记录，请检查数据目录后重试') from None
+        finally:
+            lease.release()
+        archive_result = None
+        manager = state.napcat_tasks
+        with manager.lock:
+            if not manager.thread or not manager.thread.is_alive():
+                from ..corpus.archive_cleanup import delete_unreferenced
+                try:
+                    archive_result = delete_unreferenced(
+                        paths.root, corpus_id, capture_lease=manager.lease
+                    )
+                except (RuntimeError, OSError):
+                    pass
+    return {
+        'corpusId': corpus_id,
+        'datasetId': dataset_id,
+        'removed': True,
+        'archiveRemoved': bool(archive_result),
+        'reclaimedBytes': archive_result['reclaimedBytes'] if archive_result else 0,
+    }
