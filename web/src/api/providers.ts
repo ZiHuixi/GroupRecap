@@ -1,5 +1,6 @@
 import { requestJSON } from './http'
 import { type Diagnostic } from '../lib/diagnostics'
+import type { InputSettings, MemberFilterResponse } from '../types/analysis'
 
 export type ProviderPrivacyLabels = Record<string, [string, string]>
 
@@ -52,9 +53,21 @@ export function fetchAllArchives(): Promise<{ archives: ArchiveEntry[]; diagnost
   return requestJSON('/archives')
 }
 
-export function analyzeArchive(dataset: Pick<ArchiveEntry['dataset'], 'corpusId' | 'datasetId'>, privacy: unknown) {
+export function fetchArchiveMembers(
+  dataset: Pick<ArchiveEntry['dataset'], 'corpusId' | 'datasetId'>,
+): Promise<MemberFilterResponse> {
+  const path = `/archives/${encodeURIComponent(dataset.corpusId)}/${encodeURIComponent(dataset.datasetId)}/members`
+  return requestJSON<MemberFilterResponse>(path)
+}
+
+export function analyzeArchive(
+  dataset: Pick<ArchiveEntry['dataset'], 'corpusId' | 'datasetId'>,
+  privacy: unknown,
+  inputSettings?: InputSettings,
+) {
   const path = `/archives/${encodeURIComponent(dataset.corpusId)}/${encodeURIComponent(dataset.datasetId)}/analyze`
+  const payload = inputSettings ? { privacy, inputSettings } : { privacy }
   return requestJSON<{ analysisId: string }>(path, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ privacy }),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
   })
 }

@@ -1,7 +1,7 @@
 import type { Diagnostic } from '../lib/diagnostics'
 import { requestJSON } from './http'
 import type { StorageRow } from './settings'
-import type { Privacy } from '../types/analysis'
+import type { MemberFilterResponse, Privacy } from '../types/analysis'
 
 export interface MediaMapping {
   container: string
@@ -117,6 +117,15 @@ export const fetchQQConnection = () => requestJSON<QQConnection>('/napcat/status
 export const fetchExternalPluginSetup = () => requestJSON<ExternalPluginSetup>('/napcat/external/plugin')
 export const fetchQQGroups = (cached = false) => requestJSON<QQGroup[]>(`/napcat/groups${cached ? '?cached=true' : ''}`)
 export const fetchHistory = () => requestJSON<HistoryTask[]>('/napcat/tasks')
+export function fetchTaskMembers(jobId: string, range?: { startMs?: number; endMs?: number }): Promise<MemberFilterResponse> {
+  const params = new URLSearchParams()
+  if (range?.startMs) params.set('startMs', String(range.startMs))
+  if (range?.endMs) params.set('endMs', String(range.endMs))
+  const query = params.toString()
+  return requestJSON<MemberFilterResponse>(
+    `/napcat${historyTaskPath(jobId)}/members${query ? `?${query}` : ''}`,
+  )
+}
 export const historyTaskPath = (id: string) => `/tasks/${encodeURIComponent(id)}`
 export const fetchHistoryStorage = (id: string) => requestJSON<{ rows: StorageRow[] }>(
   `/napcat${historyTaskPath(id)}/storage`, { cache: 'no-store' },

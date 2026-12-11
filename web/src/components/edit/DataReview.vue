@@ -249,6 +249,7 @@ onBeforeUnmount(()=>{alive=false;serial++;clearTimeout(timer);window.removeEvent
           <details>
 <summary>已生效的校对</summary>
 <p>账号：{{ (state?.inputSettings.filters?.exclude_uins as string[] || []).join('、') || '无' }}</p>
+<p v-if="(state?.inputSettings.filters?.exclude_interaction_uins as string[] || []).length">含互动屏蔽：{{ (state?.inputSettings.filters?.exclude_interaction_uins as string[]).join('、') }}</p>
 <p>词语：{{ state?.inputSettings.excludedWords?.join('、') || '无' }}</p><p>梗候选：{{ state?.inputSettings.excludedMemes?.join('、') || '无' }}</p>
 </details>
           <p v-if="state?.parentAnalysisId">当前结果来自一次重新分析。<button class="btn btn-sm" :disabled="busy" @click="emit('restore',state!.parentAnalysisId!)">恢复上次结果，保留当前排版</button>

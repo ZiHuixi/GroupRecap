@@ -61,7 +61,8 @@ let source=readFileSync(new URL('../src/views/TextAudit.vue',import.meta.url),'u
 const {descriptor}=parse(source)
 const require=createRequire(import.meta.url),vueURL=pathToFileURL(require.resolve('vue/dist/vue.runtime.esm-bundler.js')).href
 let compiled=transpile(compileScript(descriptor,{id:'audit-test'}).content)
-for(const [from,to] of [['vue',vueURL],['../components/WorkspaceIcon.vue',moduleURL('export default {}')],['vue-router',routerURL],['../api/http',httpURL],['../lib/diagnostics',diagnosticsURL],['../lib/context-stream',streamURL],['../lib/text-audit',rulesURL],['../lib/expression-review',helperURL]])compiled=compiled.replaceAll(`from '${from}'`,`from '${to}'`).replaceAll(`from "${from}"`,`from '${to}'`)
+const analysisApiURL=moduleURL(`export async function fetchAnalysisMembers(){return {addressing:'uin',members:[]}}`)
+for(const [from,to] of [['vue',vueURL],['../components/WorkspaceIcon.vue',moduleURL('export default {}')],['../components/MemberFilterPanel.vue',moduleURL('export default {}')],['vue-router',routerURL],['../api/http',httpURL],['../api/analysis',analysisApiURL],['../lib/diagnostics',diagnosticsURL],['../lib/context-stream',streamURL],['../lib/text-audit',rulesURL],['../lib/expression-review',helperURL]])compiled=compiled.replaceAll(`from '${from}'`,`from '${to}'`).replaceAll(`from "${from}"`,`from '${to}'`)
 const component=(await import(moduleURL(compiled+'\n//# sourceURL=text-audit-check.js'))).default
 async function templateRenderer(template){const compiled=compileTemplate({source:template,id:'audit-variant-check'});assert.deepEqual(compiled.errors,[]);return (await import(moduleURL(compiled.code.replaceAll('from "vue"', "from '"+vueURL+"'")))).render}
 const numericTemplate=descriptor.template.content.match(/<section v-if="independentNumeric&&context"[\s\S]*?<\/section>/)[0]

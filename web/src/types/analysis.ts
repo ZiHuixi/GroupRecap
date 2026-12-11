@@ -162,6 +162,27 @@ export interface ReportCompatibility {
   message?: string
   canRecover?: boolean
 }
+export type MemberShieldMode = 'normal' | 'self' | 'all'
+export interface MemberFilterCandidate {
+  pid: string
+  address: string
+  name: string
+  aliases: string[]
+  messages: number
+  isBot: boolean
+  botReasons: string[]
+}
+export interface MemberFilterResponse {
+  analysisId?: string
+  addressing: 'uin' | 'uid' | 'alias'
+  privacyRedacted?: boolean
+  dropBots?: boolean
+  excludeUins?: string[]
+  excludeInteractionUins?: string[]
+  redactedExcludedCount?: number
+  members: MemberFilterCandidate[]
+}
+
 export interface AnalysisTask {
   analysisId: string
   stage: string

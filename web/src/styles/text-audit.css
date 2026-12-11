@@ -17,6 +17,7 @@
 }
 .audit-main { background: var(--panel-2); display: flex; flex-direction: column; gap: 12px; max-height: var(--audit-body-max); }
 .audit-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.audit-toolbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .audit-search { display: flex; align-items: stretch; gap: 8px; }
 .audit-search .input { flex: 1; min-width: 0; }
 .audit-search .btn { flex-shrink: 0; }
@@ -128,7 +129,8 @@
 .example-card mark { padding: 1px 0; background: #fff0bd; color: inherit; border-radius: 3px; }
 .example-meta, .analysis-text { color: var(--muted); font-size: var(--text-xs); }
 .example-footer:not(:empty) { margin-top: 4px; }
-.example-footer button { margin-left: auto; font-size: var(--text-xs); }
+.example-footer-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.example-footer-actions button { font-size: var(--text-xs); }
 .example-pagination { margin-top: 10px; }
 .context-count-note, .empty-hint, .small-copy { color: var(--muted); font-size: var(--text-sm); line-height: 1.7; overflow-wrap: anywhere; }
 .empty-hint { margin-top: 10px; }
@@ -241,3 +243,10 @@
 .audit-choice-list > * { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 .audit-choice-list .check-label { flex: 1 1 100%; }
 .audit-choice-list .btn[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.member-modal-backdrop { position: fixed; inset: 0; z-index: 1000; background: var(--veil); display: grid; place-items: center; padding: 20px; }
+.member-modal { width: min(760px, 96vw); max-height: min(760px, 90vh); background: var(--panel); color: var(--fg); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; }
+.member-modal > header, .member-modal > footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+.member-modal > header strong { font-size: var(--text-section); }
+.member-modal > header p { margin-top: 3px; }
+.member-modal-body { padding: 16px 18px; overflow: auto; min-height: 0; flex: 1; }
+.member-modal > footer { border-bottom: 0; border-top: 1px solid var(--border); background: var(--panel-2); flex-wrap: wrap; }

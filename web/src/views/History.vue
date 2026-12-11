@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { deleteHistoryTask, deleteUnreferencedArchive, fetchHistory, fetchUnreferencedArchives, historyBusy, historyDate, historyReady, historyTaskPath, napcatAction, qqGroupAvatar, type HistoryTask, type UnreferencedArchive } from '../api/napcat'
-import { analyzeArchive, fetchAllArchives, fetchProviders, type ArchiveEntry, type ProviderMeta } from '../api/providers'
+import { fetchHistory, fetchTaskMembers, deleteHistoryTask, deleteUnreferencedArchive, fetchUnreferencedArchives, historyBusy, historyDate, historyReady, historyTaskPath, napcatAction, qqGroupAvatar, type HistoryTask, type UnreferencedArchive } from '../api/napcat'
+import { analyzeArchive, fetchAllArchives, fetchArchiveMembers, fetchProviders, type ArchiveEntry, type ProviderMeta } from '../api/providers'
 import { deleteWechatArchive } from '../api/wechat'
 import DiagnosticCard from '../components/DiagnosticCard.vue'
 import { readDiagnostic, type Diagnostic } from '../lib/diagnostics'
@@ -11,11 +11,12 @@ import AnalysisPrivacy from '../components/AnalysisPrivacy.vue'
 import ChatSource from '../components/ChatSource.vue'
 import DeleteListAction from '../components/DeleteListAction.vue'
 import GroupAvatar from '../components/GroupAvatar.vue'
+import MemberFilterPanel from '../components/MemberFilterPanel.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { bytes, duration } from '../lib/format'
 import { analysisDateRange, analysisProgressLocation, forgetAnalysis, progressRoute } from '../lib/report-workflow'
 import type { HistoryAnalysis } from '../api/napcat'
-import type { Privacy } from '../types/analysis'
+import type { InputSettings, MemberFilterCandidate, Privacy } from '../types/analysis'
 
 const route = useRoute(), router = useRouter()
 const tasks = ref<HistoryTask[]>([])
@@ -71,6 +72,15 @@ const panel = ref<'analysis' | 'range' | ''>('')
 const privacy = ref<Privacy>({ mode: 'share', hide: [] })
 const startDate = ref(''), endDate = ref('')
 const analysisStart = ref(''), analysisEnd = ref('')
+const memberCandidates = ref<MemberFilterCandidate[]>([])
+const memberAddressing = ref<'uin' | 'uid' | 'alias'>('uin')
+const membersLoading = ref(false)
+const membersError = ref('')
+const membersLoadedKey = ref('')
+const membersOpen = ref(false)
+const excludeSelf = ref<string[]>([])
+const excludeAll = ref<string[]>([])
+let memberRequestId = 0
 const now = ref(Date.now() / 1000)
 const earliest = computed(() => selected.value ? historyDate(selected.value.spec.start) : '')
 const latest = computed(() => selected.value ? historyDate(selected.value.spec.end) : '')
@@ -83,6 +93,20 @@ const analysisSettings = computed(() => analysisDateRange(
   analysisStart.value === earliest.value ? '' : analysisStart.value,
   analysisEnd.value === latest.value ? '' : analysisEnd.value,
 ))
+const memberFilterInput = computed<InputSettings | undefined>(() => {
+  if (!excludeSelf.value.length && !excludeAll.value.length) return undefined
+  return {
+    filters: {
+      exclude_uins: excludeSelf.value,
+      exclude_interaction_uins: excludeAll.value,
+    },
+  }
+})
+const fullAnalysisSettings = computed<InputSettings>(() => ({
+  ...analysisSettings.value,
+  ...(memberFilterInput.value ?? {}),
+}))
+const shieldedMemberCount = computed(() => new Set([...excludeSelf.value, ...excludeAll.value]).size)
 const capture = computed(() => selected.value?.captureProgress)
 const corpusSize = computed(() => selected.value?.corpusDbBytes == null ? '暂不可用' : bytes(selected.value.corpusDbBytes))
 const overall = computed(() => capture.value?.overallFraction)
@@ -160,7 +184,16 @@ watch(() => route.query.archive, archive => {
   activeArchiveKey.value = String(archive || '')
   if (activeArchiveKey.value) activeId.value = ''
 })
-watch(() => selected.value?.id ?? selectedArchive.value?.dataset.datasetId, () => { panel.value = ''; actionError.value = '' })
+watch(() => selected.value?.id ?? selectedArchive.value?.dataset.datasetId, () => {
+  panel.value = ''
+  actionError.value = ''
+  resetMembers()
+})
+watch([analysisStart, analysisEnd], () => {
+  if (membersOpen.value && selected.value && analysisRangeValid.value) {
+    void loadMembers()
+  }
+})
 
 function select(task: HistoryTask) {
   activeArchiveKey.value = ''
@@ -186,7 +219,7 @@ async function analyzeExternalArchive(entry: ArchiveEntry) {
   busy.value = true
   actionError.value = ''
   try {
-    const result = await analyzeArchive(entry.dataset, privacy.value)
+    const result = await analyzeArchive(entry.dataset, privacy.value, memberFilterInput.value)
     if (!closed) await router.push(progressRoute(result.analysisId, 'archive'))
   } catch (error) {
     actionError.value = (error as Error).message
@@ -294,11 +327,63 @@ function openRange(task: HistoryTask) {
   endDate.value = historyDate(Math.max(Date.now() / 1000, task.spec.end))
 }
 
+function resetMembers() {
+  memberRequestId++
+  membersOpen.value = false
+  membersLoading.value = false
+  membersError.value = ''
+  membersLoadedKey.value = ''
+  memberCandidates.value = []
+  excludeSelf.value = []
+  excludeAll.value = []
+}
+
+async function loadMembers(force = false) {
+  let key = ''
+  if (selected.value) {
+    if (!analysisRangeValid.value) return
+    key = `task:${selected.value.id}:${analysisSettings.value.startMs || 0}:${analysisSettings.value.endMs || 0}`
+  } else if (selectedArchive.value) {
+    key = `archive:${selectedArchive.value.provider}:${selectedArchive.value.dataset.corpusId}:${selectedArchive.value.dataset.datasetId}`
+  } else {
+    return
+  }
+  if (!force && membersLoadedKey.value === key) return
+  const requestId = ++memberRequestId
+  membersLoading.value = true
+  membersError.value = ''
+  try {
+    const result = selected.value
+      ? await fetchTaskMembers(selected.value.id, {
+          startMs: analysisSettings.value.startMs || undefined,
+          endMs: analysisSettings.value.endMs || undefined,
+        })
+      : await fetchArchiveMembers(selectedArchive.value!.dataset)
+    if (closed || requestId !== memberRequestId) return
+    memberCandidates.value = result.members
+    memberAddressing.value = result.addressing
+    membersLoadedKey.value = key
+  } catch (error) {
+    if (!closed && requestId === memberRequestId) {
+      membersError.value = (error as Error).message
+    }
+  } finally {
+    if (!closed && requestId === memberRequestId) membersLoading.value = false
+  }
+}
+
+function onMembersToggle(event: Event) {
+  const open = (event.target as HTMLDetailsElement).open
+  membersOpen.value = open
+  if (open) void loadMembers()
+}
+
 function openAnalysis() {
   panel.value = 'analysis'
   analysisStart.value = earliest.value
   analysisEnd.value = latest.value
   privacy.value = { mode: 'share', hide: [] }
+  resetMembers()
 }
 
 async function run(task: HistoryTask, action: string, body?: unknown) {
@@ -438,6 +523,25 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
             <div><dt>参与分析消息</dt><dd>{{ (selectedArchive.analyzed ?? 0).toLocaleString('zh-CN') }} <small>条</small></dd></div>
           </dl>
           <form v-if="panel === 'analysis'" id="external-analysis" class="analysis-config" @submit.prevent="analyzeExternalArchive(selectedArchive)">
+            <details class="analysis-dates analysis-members" :open="membersOpen" @toggle="onMembersToggle">
+              <summary>
+                屏蔽群成员 / 机器人
+                <span v-if="shieldedMemberCount" class="pill pill-accent">已屏蔽 {{ shieldedMemberCount }} 人</span>
+              </summary>
+              <div class="analysis-members-body">
+                <MemberFilterPanel
+                  v-model:exclude-self="excludeSelf"
+                  v-model:exclude-all="excludeAll"
+                  :members="memberCandidates"
+                  :addressing="memberAddressing"
+                  :loading="membersLoading"
+                  :error="membersError"
+                  :disabled="busy"
+                  compact
+                  @retry="loadMembers(true)"
+                />
+              </div>
+            </details>
             <h3>分析隐私设置</h3>
             <AnalysisPrivacy v-model="privacy" :disabled="busy" :labels="selectedProviderPrivacyLabels" />
           </form>
@@ -451,7 +555,7 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
           <template v-else>
             <RouterLink class="btn" :to="providerList.find(p => p.id === selectedArchive?.provider)?.acquireRoute || '/wechat'">补充或重新获取</RouterLink>
             <div class="desk-actions">
-              <button class="btn btn-primary" :disabled="busy || !selectedArchive.archived" @click="panel = 'analysis'; privacy = { mode: 'share', hide: [] }">开始分析</button>
+              <button class="btn btn-primary" :disabled="busy || !selectedArchive.archived" @click="panel = 'analysis'; privacy = { mode: 'share', hide: [] }; resetMembers()">开始分析</button>
             </div>
           </template>
         </footer>
@@ -533,7 +637,7 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
             <label class="field">最早日期<input v-model="startDate" class="input" type="date" required /></label>
             <label class="field">获取到<input v-model="endDate" class="input" type="date" required /></label>
           </form>
-          <form v-if="panel === 'analysis'" id="history-analysis" class="analysis-config" @submit.prevent="run(selected, 'analyze', { privacy, inputSettings: analysisSettings })">
+          <form v-if="panel === 'analysis'" id="history-analysis" class="analysis-config" @submit.prevent="run(selected, 'analyze', { privacy, inputSettings: fullAnalysisSettings })">
             <h3>分析设置</h3>
             <p class="muted">统计范围 <strong class="num">{{ analysisStart || earliest }} — {{ analysisEnd || latest }}</strong></p>
             <details class="analysis-dates">
@@ -541,6 +645,25 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
               <div class="history-range">
                 <label class="field">统计起始日期<input v-model="analysisStart" class="input" type="date" :min="earliest" :max="latest" :disabled="busy" /></label>
                 <label class="field">统计结束日期<input v-model="analysisEnd" class="input" type="date" :min="earliest" :max="latest" :disabled="busy" /></label>
+              </div>
+            </details>
+            <details class="analysis-dates analysis-members" :open="membersOpen" @toggle="onMembersToggle">
+              <summary>
+                屏蔽群成员 / 机器人
+                <span v-if="shieldedMemberCount" class="pill pill-accent">已屏蔽 {{ shieldedMemberCount }} 人</span>
+              </summary>
+              <div class="analysis-members-body">
+                <MemberFilterPanel
+                  v-model:exclude-self="excludeSelf"
+                  v-model:exclude-all="excludeAll"
+                  :members="memberCandidates"
+                  :addressing="memberAddressing"
+                  :loading="membersLoading"
+                  :error="membersError"
+                  :disabled="busy"
+                  compact
+                  @retry="loadMembers(true)"
+                />
               </div>
             </details>
             <p v-if="!analysisRangeValid" class="desk-alert" role="alert">请选择记录范围内的日期，起始日期应早于或等于结束日期。</p>
@@ -634,6 +757,8 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
 .analysis-config { display: grid; gap: 10px; }
 .analysis-dates { padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .analysis-dates .history-range { margin-top: 10px; }
+.analysis-members > summary { display: flex; align-items: center; gap: 8px; }
+.analysis-members-body { margin-top: 10px; }
 .history-range { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
 .history-actions { flex-wrap: wrap; }
 .history-actions > .desk-actions { margin-left: auto; }

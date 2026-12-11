@@ -5,7 +5,7 @@ import type { StorageRow } from './settings'
 import { streamProgress } from './progress'
 import type { ProgressEvent } from './progress'
 import type { AnalysisSource } from '../lib/report-workflow'
-import type { Analysis, AnalysisCatalog, AnalysisSummary, AnalysisTask, Member } from '../types/analysis'
+import type { Analysis, AnalysisCatalog, AnalysisSummary, AnalysisTask, Member, MemberFilterResponse } from '../types/analysis'
 
 export function cancelAnalysis(id: string): Promise<AnalysisTask> {
   return requestJSON('/analysis/' + encodeURIComponent(id) + '/cancel', { method: 'POST' })
@@ -105,6 +105,10 @@ function normalizeBlocks(raw: unknown): BlockCatalog {
     domains,
     items
   }
+}
+
+export function fetchAnalysisMembers(id: string): Promise<MemberFilterResponse> {
+  return requestJSON<MemberFilterResponse>(`/analysis/${encodeURIComponent(id)}/members`)
 }
 
 /** Small editor input: no legacy report conversion or complete measure download. */

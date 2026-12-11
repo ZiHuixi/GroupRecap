@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import { readDiagnostic, surfaceDiagnostic } from '../lib/diagnostics'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
+import MemberFilterPanel from '../components/MemberFilterPanel.vue'
 import {computed,nextTick,onBeforeUnmount,watch,ref} from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
+import { fetchAnalysisMembers } from '../api/analysis'
 import {API_BASE,fetchLocal,readError,requestJSON} from '../api/http'
 import {contextProgressLabel,readContextStream,type ContextProgress} from '../lib/context-stream'
 import {expressionView,orderExpressions,type ExpressionView,type ExpressionOrder} from '../lib/expression-review'
 import {expressionForms,highlighted,parseRule,ruleNames,ruleRows,ruleDomain,ruleValueLabel,rulesFromRows,rulesKey,type AuditDomain,type RuleKind,type RuleRow,type Rules} from '../lib/text-audit'
+import type { MemberFilterResponse } from '../types/analysis'
 type Evidence={source:string;kind:string;label:string;value:number|string;unit?:string;numerator?:number;denominator?:number}
 type Candidate={supportScope?:string;domain:AuditDomain;word:string;count:number;counts?:Record<string,number>;wordFrequency?:number|null;deduplicatedWordFrequency?:number|null;sources:string[];reasons?:string[];warnings?:string[];evidence?:Evidence[];variants?:{text:string;count:number}[];expressionFamilies?:FamilyGroup[]}
 type FamilyGroup={id:string;template:string;members:{text:string;count:number}[];count:number;senders:number;days:number;bursts:number;scope?:'group'|'subset';reviewStatus:string;evidence:Record<string,unknown>}
-type Review=Rules&{total?:number;hasMore?:boolean;analysisId:string;token:string;confirmed:boolean;candidates:Candidate[];familyGroups?:FamilyGroup[]}
-type Context={analysisId:string;word:string;available:boolean;reason:string|null;totalMatches:number;matchedMessages:number;independentMatches?:number;independentMessages?:number;embeddedMatches?:number;embeddedMessages?:number;exampleScope?:'independent-numeric'|'variant'|'counted-word';relatedExpressions?:{word:string;count:number;embeddedMatches:number;embeddedMessages:number}[];examples:{id:string;name:string;time:string;text:string;highlights:{start:number;end:number}[];tokens:string[];analysisText:string;truncated:boolean}[];hasMore:boolean}
+type Review=Rules&{total?:number;hasMore?:boolean;analysisId:string;token:string;confirmed:boolean;candidates:Candidate[];familyGroups?:FamilyGroup[];excludedMemberCount?:number}
+type Context={analysisId:string;word:string;available:boolean;reason:string|null;totalMatches:number;matchedMessages:number;independentMatches?:number;independentMessages?:number;embeddedMatches?:number;embeddedMessages?:number;exampleScope?:'independent-numeric'|'variant'|'counted-word';relatedExpressions?:{word:string;count:number;embeddedMatches:number;embeddedMessages:number}[];examples:{id:string;name:string;senderKey?:string;time:string;text:string;highlights:{start:number;end:number}[];tokens:string[];analysisText:string;truncated:boolean}[];hasMore:boolean}
 type Preview={original:string;before:{text:string;tokens:string[]};after:{text:string;tokens:string[]};changed:boolean}
 const catalogBusy=ref(false)
 let catalogRequest=0,catalogTimer:ReturnType<typeof setTimeout>|undefined,catalogAbort:AbortController|undefined
@@ -35,6 +38,9 @@ const pageSize=40,examplePageSize=5,maxExamples=20
 const domain=ref<AuditDomain>('word')
 const memeView=ref<ExpressionView>('expression'),memeOrder=ref<ExpressionOrder>('recap')
 const contextProgress=ref<ContextProgress>({stage:'source'}),contextElapsed=ref(0),contextStatus=ref('')
+const memberModalOpen=ref(false),memberLoading=ref(false),memberError=ref(''),memberData=ref<MemberFilterResponse|null>(null)
+const draftExcludeSelf=ref<string[]>([]),draftExcludeAll=ref<string[]>([]),focusMemberPid=ref('')
+let memberRequest=0
 let generation=0,contextRequest=0,previewRequest=0,loadAbort:AbortController|undefined,contextAbort:AbortController|undefined,previewAbort:AbortController|undefined
 const sourceNames:Record<string,string>={'word.cloud':'常用词','word.abbrev':'缩写','word.kaomoji':'颜文字','word.pairs':'相邻词组','meme.hot':'热门表达候选','meme.numeric':'数字串','meme.stats':'表达候选'}
 const allDomainCandidates=computed(()=>review.value?.candidates.filter(row=>row.domain===domain.value)||[])
@@ -75,6 +81,14 @@ const pendingCount=computed(()=>{
   const next=new Map(rules.value.map(row=>[ruleKey(row),ruleId(row)]))
   return [...new Set([...saved.keys(),...next.keys()])].filter(key=>saved.get(key)!==next.get(key)).length
 })
+function sortedMemberKey(list:string[]){return [...new Set(list)].sort().join('\0')}
+const memberChanged=computed(()=>{
+  if(!memberData.value)return false
+  return sortedMemberKey(draftExcludeSelf.value)!==sortedMemberKey(memberData.value.excludeUins||[])
+    || sortedMemberKey(draftExcludeAll.value)!==sortedMemberKey(memberData.value.excludeInteractionUins||[])
+})
+const shieldedMemberCount=computed(()=>review.value?.excludedMemberCount??0)
+const draftShieldedCount=computed(()=>new Set([...draftExcludeSelf.value,...draftExcludeAll.value]).size)
 let resumeReview: {domain:AuditDomain;kind:ExpressionView;word:string}|undefined
 let committedNavigation = false
 function canLeave() {
@@ -105,6 +119,7 @@ async function load(id:string){
  resumeReview=undefined
  clearTimeout(catalogTimer);catalogAbort?.abort();catalogRequest++;catalogBusy.value=false
  loadAbort?.abort();abortRead();loadAbort=new AbortController();review.value=null;domain.value=resume?.domain??'word';memeView.value=resume?.kind??'expression';memeOrder.value='recap';busy.value=true;operation.value='正在读取文字审核';error.value='';active.value='';context.value=null;contextError.value='';exampleNotice.value='';evidenceWord.value='';ruleFormOpen.value=false;showTokens.value=false;contextVariantOnly.value=false;previewError.value='';ruleError.value='';message.value='';sample.value='';rules.value=[];selected.value=[];query.value='';source.value='all';rememberedCandidate.value=undefined;customOpen.value=false;preview.value=null;processing.value='keep';editor.value={kind:'join',word:'',value:''}
+ memberModalOpen.value=false;memberLoading.value=false;memberError.value='';memberData.value=null;draftExcludeSelf.value=[];draftExcludeAll.value=[];focusMemberPid.value='';memberRequest++
  const params=new URLSearchParams({domain:domain.value,limit:'200',admitted:'true'})
  if(domain.value==='meme')params.set('kind',memeView.value)
  try{const next=await requestJSON<Review>('/analysis/'+encodeURIComponent(id)+'/text-review?'+params,{signal:loadAbort.signal});if(version!==generation)return;review.value={...next,joinedWords:next.joinedWords||[],splitWords:next.splitWords||{},excludedMemes:next.excludedMemes||[]};rules.value=ruleRows(review.value);page.value=0}
@@ -157,7 +172,9 @@ watch([domain,memeView],()=>{
 })
 watch(rules,invalidate,{deep:true})
 watch(sample,()=>{preview.value=null;previewError.value='';previewAbort?.abort();previewRequest++;previewBusy.value=false})
-onBeforeUnmount(()=>{clearTimeout(catalogTimer);catalogAbort?.abort();generation++;loadAbort?.abort();abortRead()})
+function onWindowKeydown(event:KeyboardEvent){if(event.key==='Escape'&&memberModalOpen.value&&!busy.value)closeMemberModal()}
+if(typeof window!=='undefined')window.addEventListener('keydown',onWindowKeydown)
+onBeforeUnmount(()=>{if(typeof window!=='undefined')window.removeEventListener('keydown',onWindowKeydown);clearTimeout(catalogTimer);catalogAbort?.abort();generation++;loadAbort?.abort();abortRead()})
 async function inspect(word:string,limit=examplePageSize,variantOnly=false,offset=0,preserveEvidence=false,rawWordSearch=false){
  const term=word.trim()
  if(busy.value||!term)return
@@ -422,6 +439,68 @@ async function confirm(){
  if(busy.value||!review.value||changed.value)return;busy.value=true;operation.value='正在确认审核';abortRead();error.value='';const version=generation,id=props.id
  try{await requestJSON('/analysis/'+encodeURIComponent(id)+'/text-review/confirm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:review.value.token})});if(version===generation) { review.value.confirmed = true; committedNavigation = true; await router.push({ name: 'editor', params: { id } }) }}catch(e){if(version===generation)error.value=err(e)}finally{committedNavigation=false;if(version===generation){busy.value=false;operation.value=''}}
 }
+async function loadMembers(force=false){
+ if(memberData.value&&!force)return
+ const version=generation,req=++memberRequest
+ memberLoading.value=true;memberError.value=''
+ try{
+  const res=await fetchAnalysisMembers(props.id)
+  if(version!==generation||req!==memberRequest)return
+  memberData.value=res
+  draftExcludeSelf.value=[...(res.excludeUins||[])]
+  draftExcludeAll.value=[...(res.excludeInteractionUins||[])]
+ }catch(e){
+  if(version===generation&&req===memberRequest)memberError.value=err(e)
+ }finally{
+  if(version===generation&&req===memberRequest)memberLoading.value=false
+ }
+}
+async function openMemberFilter(focusPid=''){
+ focusMemberPid.value=focusPid
+ memberError.value=''
+ memberModalOpen.value=true
+ await loadMembers()
+ if(focusPid&&memberData.value){
+  const inSelf=draftExcludeSelf.value.includes(focusPid)
+  const inAll=draftExcludeAll.value.includes(focusPid)
+  if(!inSelf&&!inAll){
+   draftExcludeAll.value=[...draftExcludeAll.value,focusPid]
+  }
+ }
+}
+function closeMemberModal(){
+ if(busy.value)return
+ memberModalOpen.value=false
+ focusMemberPid.value=''
+}
+async function applyMemberFilters(){
+ if(busy.value||!review.value||!memberChanged.value)return
+ if(changed.value&&!draft.value.value){
+  memberError.value=draft.value.error||'当前文字审核规则存在冲突，请先修正后再应用'
+  return
+ }
+ busy.value=true;operation.value='正在应用成员屏蔽并重新分析';abortRead();error.value='';memberError.value=''
+ const version=generation,id=props.id
+ const merged=activeRules.value.find(row=>row.kind==='merge'||row.kind==='mergeMeme')
+ const payload:Record<string,unknown>={
+  token:review.value.token,
+  filters:{exclude_uins:draftExcludeSelf.value,exclude_interaction_uins:draftExcludeAll.value},
+  ...(changed.value&&draft.value.value?{mergedMemes:{},splitMemes:{},addedMemes:[],...draft.value.value}:{}),
+ }
+ try{
+  const next=await requestJSON<{analysisId:string}>('/analysis/'+encodeURIComponent(id)+'/text-review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+  if(version!==generation)return
+  memberModalOpen.value=false
+  resumeReview={domain:domain.value,kind:memeView.value,word:merged?.value??evidenceWord.value}
+  if(next.analysisId===id)await load(id)
+  else{committedNavigation=true;await router.replace({name:'candidates',params:{id:next.analysisId}})}
+ }catch(e){
+  if(version===generation)memberError.value=err(e)
+ }finally{
+  committedNavigation=false
+  if(version===generation){busy.value=false;operation.value=''}
+ }
+}
 </script>
 
 <template>
@@ -441,9 +520,14 @@ async function confirm(){
         <button :aria-pressed="domain==='meme'&&memeView==='expression'" :disabled="locked" @click="domain='meme';memeView='expression'">表达</button>
         <button :aria-pressed="domain==='meme'&&memeView==='numeric'" :disabled="locked" @click="domain='meme';memeView='numeric'">数字</button>
       </div>
-        <button v-if="customAllowed" type="button" class="btn btn-sm audit-add" :disabled="locked" @click="openCustom">
-          <WorkspaceIcon name="new" :size="16" />{{ customLabel }}
-        </button>
+        <div class="audit-toolbar-actions">
+          <button type="button" class="btn btn-sm" :disabled="locked" @click="openMemberFilter()">
+            成员屏蔽<span v-if="shieldedMemberCount" class="pill pill-accent">{{ shieldedMemberCount }}</span>
+          </button>
+          <button v-if="customAllowed" type="button" class="btn btn-sm audit-add" :disabled="locked" @click="openCustom">
+            <WorkspaceIcon name="new" :size="16" />{{ customLabel }}
+          </button>
+        </div>
       </div>
 
       <fieldset :disabled="locked" class="audit-workspace">
@@ -615,7 +699,10 @@ async function confirm(){
                     <p v-if="example.truncated" class="example-meta">仅显示匹配位置附近的内容。</p>
                     <div class="example-footer">
                       <span v-if="example.name||example.time" class="example-meta">{{ [example.name,example.time].filter(Boolean).join(' · ') }}</span>
-                      <button v-if="domain==='word'&&showTokens" class="text-button" @click="tryExample(example.text)">用这句试分词</button>
+                      <div class="example-footer-actions">
+                        <button v-if="example.senderKey" type="button" class="text-button" :disabled="locked" @click="openMemberFilter(example.senderKey!)">屏蔽此人</button>
+                        <button v-if="domain==='word'&&showTokens" class="text-button" @click="tryExample(example.text)">用这句试分词</button>
+                      </div>
                     </div>
                     <template v-if="domain==='word'&&showTokens">
                       <div class="token-line"><span class="token-label">基础分词</span><span v-for="(token,i) in example.tokens" :key="i" class="token">{{ token }}</span></div>
@@ -729,6 +816,49 @@ async function confirm(){
           <button v-else class="btn btn-primary" :disabled="locked" @click="confirm">确认文字结果，继续</button>
         </div>
       </footer>
+      <Teleport to="body">
+        <div v-if="memberModalOpen" class="member-modal-backdrop" @click.self="closeMemberModal">
+          <section class="member-modal" role="dialog" aria-modal="true" aria-label="成员屏蔽设置">
+            <header>
+              <div>
+                <strong>成员精细屏蔽</strong>
+                <p class="tiny muted">支持区分「仅屏蔽本人」与「屏蔽本人及互动（@、引用回复、拍一拍）」。</p>
+              </div>
+              <button type="button" class="btn btn-sm" :disabled="busy" @click="closeMemberModal">关闭</button>
+            </header>
+            <div class="member-modal-body">
+              <MemberFilterPanel
+                v-model:exclude-self="draftExcludeSelf"
+                v-model:exclude-all="draftExcludeAll"
+                :members="memberData?.members||[]"
+                :addressing="memberData?.addressing"
+                :drop-bots="memberData?.dropBots"
+                :privacy-redacted="memberData?.privacyRedacted"
+                :redacted-excluded-count="memberData?.redactedExcludedCount"
+                :focus-pid="focusMemberPid"
+                :loading="memberLoading"
+                :error="memberError"
+                :disabled="busy"
+                @retry="loadMembers(true)"
+              />
+            </div>
+            <footer>
+              <span class="tiny muted">
+                <template v-if="memberChanged">
+                  已选 {{ draftShieldedCount }} 人<template v-if="changed"> · 将同时应用 {{ pendingCount }} 项待应用文字规则</template>
+                </template>
+                <template v-else>调整任意成员屏蔽状态后可重新统计。</template>
+              </span>
+              <div class="audit-actions">
+                <button type="button" class="btn btn-sm" :disabled="busy" @click="closeMemberModal">取消</button>
+                <button type="button" class="btn btn-primary btn-sm" :disabled="busy||memberLoading||!memberChanged" @click="applyMemberFilters">
+                  {{ busy ? '正在重新分析…' : '应用屏蔽并重新分析' }}
+                </button>
+              </div>
+            </footer>
+          </section>
+        </div>
+      </Teleport>
     </template>
   </section>
 </template>
