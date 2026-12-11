@@ -1,11 +1,15 @@
 """Windows job ownership: launcher exit does not orphan its QQ children."""
 import ctypes
 from ctypes import wintypes
+from pathlib import Path
 import subprocess
 import threading
 import sys
 
 DLL_LOCK = threading.Lock()
+TH32CS_SNAPPROCESS = 0x00000002
+INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+MAX_PATH = 260
 
 
 def _sid_integrity(advapi, sid):
@@ -96,11 +100,110 @@ class Accounting(ctypes.Structure):
         (name, wintypes.DWORD) for name in ('TotalPageFaultCount', 'TotalProcesses', 'ActiveProcesses', 'TotalTerminatedProcesses')]
 
 
+class _ProcessIdList(ctypes.Structure):
+    _fields_ = [('NumberOfAssignedProcesses', wintypes.DWORD),
+                ('NumberOfProcessIdsInList', wintypes.DWORD),
+                ('ProcessIdList', ctypes.c_size_t * 64)]
+
+
+class ProcessEntry32W(ctypes.Structure):
+    _fields_ = [('dwSize', wintypes.DWORD),
+                ('cntUsage', wintypes.DWORD),
+                ('th32ProcessID', wintypes.DWORD),
+                ('th32DefaultHeapID', ctypes.c_size_t),
+                ('th32ModuleID', wintypes.DWORD),
+                ('cntThreads', wintypes.DWORD),
+                ('th32ParentProcessID', wintypes.DWORD),
+                ('pcPriClassBase', wintypes.LONG),
+                ('dwFlags', wintypes.DWORD),
+                ('szExeFile', wintypes.WCHAR * MAX_PATH)]
+
+
+class FixedFileInfo(ctypes.Structure):
+    _fields_ = [(name, wintypes.DWORD) for name in (
+        'dwSignature', 'dwStrucVersion', 'dwFileVersionMS', 'dwFileVersionLS',
+        'dwProductVersionMS', 'dwProductVersionLS', 'dwFileFlagsMask', 'dwFileFlags',
+        'dwFileOS', 'dwFileType', 'dwFileSubtype', 'dwFileDateMS', 'dwFileDateLS')]
+
+
+def find_running_processes(name='QQ.exe', exclude_pids=()):
+    """Return PIDs of running Windows processes matching executable name."""
+    if sys.platform != 'win32':
+        return []
+    k = ctypes.WinDLL('kernel32', use_last_error=True)
+    k.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry32W)]
+    k.Process32FirstW.restype = wintypes.BOOL
+    k.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry32W)]
+    k.Process32NextW.restype = wintypes.BOOL
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    snapshot = k.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+    if not snapshot or snapshot == INVALID_HANDLE_VALUE:
+        return []
+    excluded = {int(pid) for pid in exclude_pids if pid is not None}
+    target = name.lower()
+    pids = []
+    try:
+        entry = ProcessEntry32W()
+        entry.dwSize = ctypes.sizeof(ProcessEntry32W)
+        if k.Process32FirstW(snapshot, ctypes.byref(entry)):
+            while True:
+                if entry.szExeFile.lower() == target and entry.th32ProcessID not in excluded:
+                    pids.append(int(entry.th32ProcessID))
+                if not k.Process32NextW(snapshot, ctypes.byref(entry)):
+                    break
+    finally:
+        k.CloseHandle(snapshot)
+    return pids
+
+
+def file_version(executable):
+    """Read Windows PE FileVersion string, or None when unavailable."""
+    if sys.platform != 'win32' or not executable:
+        return None
+    try:
+        version = ctypes.WinDLL('version', use_last_error=True)
+        version.GetFileVersionInfoSizeW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.DWORD)]
+        version.GetFileVersionInfoSizeW.restype = wintypes.DWORD
+        version.GetFileVersionInfoW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+        version.GetFileVersionInfoW.restype = wintypes.BOOL
+        version.VerQueryValueW.argtypes = [
+            ctypes.c_void_p, wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.UINT)]
+        version.VerQueryValueW.restype = wintypes.BOOL
+        path = str(executable)
+        dummy = wintypes.DWORD()
+        size = version.GetFileVersionInfoSizeW(path, ctypes.byref(dummy))
+        if not size:
+            return None
+        buf = ctypes.create_string_buffer(size)
+        if not version.GetFileVersionInfoW(path, 0, size, buf):
+            return None
+        ptr = ctypes.c_void_p()
+        length = wintypes.UINT()
+        if not version.VerQueryValueW(buf, '\\', ctypes.byref(ptr), ctypes.byref(length)):
+            return None
+        if not ptr.value or length.value < ctypes.sizeof(FixedFileInfo):
+            return None
+        info = FixedFileInfo.from_address(ptr.value)
+        if info.dwSignature != 0xFEEF04BD:
+            return None
+        major = (info.dwFileVersionMS >> 16) & 0xFFFF
+        minor = info.dwFileVersionMS & 0xFFFF
+        patch = (info.dwFileVersionLS >> 16) & 0xFFFF
+        build = info.dwFileVersionLS & 0xFFFF
+        return f'{major}.{minor}.{patch}.{build}' if build else f'{major}.{minor}.{patch}'
+    except OSError:
+        return None
+
+
 class OwnedProcess:
-    def __init__(self, command, cwd, env):
+    def __init__(self, command, cwd, env, log_path=None):
         issue = startup_issue(command[0])
         if issue:
             raise ValueError(issue)
+        self.log_path = Path(log_path) if log_path else None
+        self.process = None
         self.kernel = ctypes.WinDLL('kernel32', use_last_error=True)
         k = self.kernel
         k.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
@@ -120,21 +223,32 @@ class OwnedProcess:
             self.close()
             raise OSError('无法设置 NapCat 进程管理组')
         try:
-            # PyInstaller changes the DLL search directory to its _internal.
-            # QQ must inherit the system search path, not Python's bundled DLLs.
-            with DLL_LOCK:
-                directory = ctypes.create_unicode_buffer(32768)
-                length = k.GetDllDirectoryW(len(directory), directory)
-                if length >= len(directory):
-                    raise OSError('程序 DLL 路径过长，无法启动 QQ')
-                if not k.SetDllDirectoryW(None):
-                    raise OSError('无法为 QQ 恢复系统 DLL 搜索目录')
-                try:
-                    self.process = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                        creationflags=subprocess.CREATE_NO_WINDOW | 0x00000004)  # CREATE_SUSPENDED
-                finally:
-                    k.SetDllDirectoryW(directory.value or None)
+            log_file = None
+            if self.log_path is not None:
+                self.log_path.parent.mkdir(parents=True, exist_ok=True)
+                log_file = self.log_path.open('wb')
+            try:
+                # PyInstaller changes the DLL search directory to its _internal.
+                # QQ must inherit the system search path, not Python's bundled DLLs.
+                with DLL_LOCK:
+                    directory = ctypes.create_unicode_buffer(32768)
+                    length = k.GetDllDirectoryW(len(directory), directory)
+                    if length >= len(directory):
+                        raise OSError('程序 DLL 路径过长，无法启动 QQ')
+                    if not k.SetDllDirectoryW(None):
+                        raise OSError('无法为 QQ 恢复系统 DLL 搜索目录')
+                    try:
+                        stdout_target = log_file if log_file is not None else subprocess.DEVNULL
+                        stderr_target = subprocess.STDOUT if log_file is not None else subprocess.DEVNULL
+                        self.process = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                            stdout=stdout_target, stderr=stderr_target,
+                            creationflags=subprocess.CREATE_NO_WINDOW | 0x00000004)  # CREATE_SUSPENDED
+                    finally:
+                        k.SetDllDirectoryW(directory.value or None)
+            finally:
+                # Child inherits the file handle on CreateProcess; close parent copy immediately.
+                if log_file is not None:
+                    log_file.close()
             if not k.AssignProcessToJobObject(self.handle, int(self.process._handle)):
                 self.process.terminate()
                 raise OSError('无法管理 NapCat 子进程，启动已停止')
@@ -150,6 +264,18 @@ class OwnedProcess:
     def running(self):
         info = Accounting()
         return bool(self.handle and self.kernel.QueryInformationJobObject(self.handle, 1, ctypes.byref(info), ctypes.sizeof(info), None) and info.ActiveProcesses)
+
+    def pids(self):
+        """Return PIDs currently owned by this job object."""
+        if not self.handle:
+            return set()
+        info = _ProcessIdList()
+        if self.kernel.QueryInformationJobObject(self.handle, 3, ctypes.byref(info), ctypes.sizeof(info), None):
+            count = min(int(info.NumberOfProcessIdsInList), len(info.ProcessIdList))
+            return {int(info.ProcessIdList[index]) for index in range(count) if info.ProcessIdList[index]}
+        if self.process is not None and self.process.pid:
+            return {int(self.process.pid)}
+        return set()
 
     def close(self):
         if self.handle:

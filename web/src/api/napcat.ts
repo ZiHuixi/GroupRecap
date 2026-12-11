@@ -41,6 +41,9 @@ export interface QQConnection {
   message: string
   frameworkSource?: string
   qqPath?: string
+  qqVersion?: string
+  qqVersionWarning?: string
+  injectionTimedOut?: boolean
   runtimeHome?: string
   integrationVersion?: string
 }

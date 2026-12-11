@@ -2008,3 +2008,269 @@ def test_gap_probe_tolerates_small_time_skew_and_skips_non_peer_probe_anomaly(tm
         assert '缺口补查' in state['message']
     finally:
         h2.close()
+
+
+def test_runtime_distinguishes_waiting_login_from_injection_timeout(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app.napcat import process as process_module
+    from app.napcat import runtime as runtime_module
+
+    source, qq = synthetic_framework(tmp_path)
+    runtime = runtime_module.Runtime(SimpleNamespace(root=tmp_path / 'data'))
+    monkeypatch.setattr(runtime, 'configured', lambda: True)
+    monkeypatch.setattr(runtime.client, 'status', lambda: (_ for _ in ()).throw(ConnectionError('offline')))
+    monkeypatch.setattr(process_module, 'file_version', lambda _path: '9.9.38.10000')
+    monkeypatch.setattr(runtime, 'saved_qq', lambda: qq)
+
+    now = [100.0]
+    monkeypatch.setattr(runtime_module.time, 'monotonic', lambda: now[0])
+    running_flag = [True]
+    runtime.owner = SimpleNamespace(running=lambda: running_flag[0], close=lambda: None, pids=lambda: {101})
+    runtime.started_at = 100.0
+
+    try:
+        now[0] = 105.0
+        early = runtime.status()
+        assert early['running'] is True
+        assert early['connected'] is False
+        assert early['injectionTimedOut'] is False
+        assert early['message'] == '正在启动或等待 QQ 登录'
+
+        now[0] = 125.0
+        timed_out = runtime.status()
+        assert timed_out['running'] is True
+        assert timed_out['connected'] is False
+        assert timed_out['injectionTimedOut'] is True
+        assert '注入未生效' in timed_out['message']
+        assert '火绒' in timed_out['message']
+        assert '托盘' in timed_out['message']
+        assert 'runtime/logs/napcat-launcher.log' in timed_out['message']
+        assert timed_out['qqVersion'] == '9.9.38.10000'
+        assert '高于' in timed_out['qqVersionWarning']
+        assert '高于' in timed_out['message']
+
+        running_flag[0] = False
+        exited = runtime.status()
+        assert exited['injectionTimedOut'] is False
+        assert '已退出' in exited['message']
+        assert runtime.started_at is None
+
+        runtime.started_at = 100.0
+        running_flag[0] = True
+        monkeypatch.setattr(runtime.client, 'status', lambda: {'account': {'uin': '123', 'nick': 'Bot', 'online': True}})
+        recovered = runtime.status()
+        assert recovered['connected'] is True
+        assert recovered['injectionTimedOut'] is False
+
+        runtime.stop()
+        assert runtime.started_at is None
+    finally:
+        runtime.close()
+
+
+def test_start_rejects_lingering_qq_process_and_allows_clean_start(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app.napcat import process as process_module
+    from app.napcat import runtime as runtime_module
+
+    source, qq = synthetic_framework(tmp_path)
+    runtime = runtime_module.Runtime(SimpleNamespace(root=tmp_path / 'data'))
+    monkeypatch.setattr(process_module, 'file_version', lambda _path: '9.9.30.12345')
+    runtime.prepare(source, str(qq))
+    endpoint = runtime.root / 'endpoint.json'
+    endpoint.write_text('{"stale": true}', encoding='utf-8')
+
+    spawned = []
+    monkeypatch.setattr(runtime_module, 'sys', SimpleNamespace(platform='win32'))
+    monkeypatch.setattr(process_module, 'find_running_processes', lambda name='QQ.exe', exclude_pids=(): [4242])
+    monkeypatch.setattr(process_module, 'OwnedProcess', lambda *args, **kwargs: spawned.append((args, kwargs)))
+
+    try:
+        with pytest.raises(ValueError, match='已有运行中的 QQ 进程.*系统托盘完全退出 QQ'):
+            runtime.start()
+        assert not spawned
+        assert endpoint.is_file()
+        assert '已有运行中的 QQ 进程' in runtime.error
+        assert runtime.lease.handle is None
+
+        monkeypatch.setattr(process_module, 'find_running_processes', lambda name='QQ.exe', exclude_pids=(): [])
+        class FakeOwner:
+            def __init__(self, command, cwd, env, log_path=None):
+                self.command = command
+                self.cwd = cwd
+                self.env = env
+                self.log_path = log_path
+                self.process = SimpleNamespace(pid=999)
+                spawned.append((command, log_path))
+            def running(self):
+                return True
+            def pids(self):
+                return {999}
+            def close(self):
+                pass
+        monkeypatch.setattr(process_module, 'OwnedProcess', FakeOwner)
+        monkeypatch.setattr(runtime.client, 'status', lambda: (_ for _ in ()).throw(ConnectionError('offline')))
+
+        status = runtime.start()
+        assert len(spawned) == 1
+        assert spawned[0][1] == runtime.launcher_log_path()
+        assert not endpoint.exists()
+        assert runtime.started_at is not None
+        assert status['running'] is True
+    finally:
+        runtime.close()
+
+
+def test_find_running_processes_filters_excluded_pids(tmp_path, monkeypatch):
+    import sys
+    import os
+    if sys.platform != 'win32':
+        pytest.skip('Windows process enumeration')
+    from app.napcat import process as process_module
+
+    exe_name = Path(sys.executable).name
+    pid = os.getpid()
+    found = process_module.find_running_processes(exe_name)
+    assert pid in found
+    filtered = process_module.find_running_processes(exe_name, exclude_pids={pid})
+    assert pid not in filtered
+
+
+def test_owned_process_writes_and_overwrites_launcher_log_without_leaking_handle(tmp_path):
+    import sys
+    import os
+    if sys.platform != 'win32':
+        pytest.skip('Windows QQ process ownership')
+    from app.napcat.process import OwnedProcess
+
+    log_path = tmp_path / 'logs' / 'napcat-launcher.log'
+    first = OwnedProcess(
+        [sys.executable, '-c', 'import sys; print("first-stdout"); print("first-stderr", file=sys.stderr)'],
+        tmp_path, os.environ.copy(), log_path=log_path,
+    )
+    try:
+        first.process.wait(timeout=20)
+        assert first.process.returncode == 0
+    finally:
+        first.close()
+
+    first_text = log_path.read_text(encoding='utf-8')
+    assert 'first-stdout' in first_text and 'first-stderr' in first_text
+
+    second = OwnedProcess(
+        [sys.executable, '-c', 'print("second-run")'],
+        tmp_path, os.environ.copy(), log_path=log_path,
+    )
+    try:
+        second.process.wait(timeout=20)
+        assert second.process.returncode == 0
+    finally:
+        second.close()
+
+    second_text = log_path.read_text(encoding='utf-8')
+    assert 'second-run' in second_text
+    assert 'first-stdout' not in second_text
+    log_path.unlink()
+    assert not log_path.exists()
+
+
+def test_owned_process_closes_log_handle_on_popen_failure(tmp_path, monkeypatch):
+    import sys
+    if sys.platform != 'win32':
+        pytest.skip('Windows QQ process ownership')
+    from app.napcat import process as process_module
+
+    log_path = tmp_path / 'logs' / 'napcat-launcher.log'
+    monkeypatch.setattr(process_module, 'startup_issue', lambda _: '')
+    def fail_popen(*args, **kwargs):
+        raise OSError('synthetic spawn error')
+    monkeypatch.setattr(process_module.subprocess, 'Popen', fail_popen)
+
+    with pytest.raises(OSError, match='synthetic spawn error'):
+        process_module.OwnedProcess(['synthetic.exe'], tmp_path, {}, log_path=log_path)
+
+    log_path.unlink()
+    assert not log_path.exists()
+
+
+def test_prepare_enables_info_file_log_level(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app.napcat import process as process_module
+    from app.napcat.runtime import Runtime
+
+    source, qq = synthetic_framework(tmp_path)
+    monkeypatch.setattr(process_module, 'file_version', lambda _path: '9.9.30.12345')
+    runtime = Runtime(SimpleNamespace(root=tmp_path / 'data'))
+    monkeypatch.setattr(runtime, 'status', lambda: {})
+    try:
+        runtime.prepare(source, str(qq))
+        cfg = json.loads((runtime.home / 'config' / 'napcat.json').read_text(encoding='utf-8'))
+        assert cfg['fileLog'] is True
+        assert cfg['consoleLog'] is False
+        assert cfg['fileLogLevel'] == 'info'
+    finally:
+        runtime.close()
+
+
+@pytest.mark.parametrize('raw, expected_tuple, expected_kind', [
+    ('9.9.21', (9, 9, 21), 'low'),
+    ('9.9.21.99999', (9, 9, 21), 'low'),
+    ('9.9.22', (9, 9, 22), 'ok'),
+    ('9.9.22.39038', (9, 9, 22), 'ok'),
+    ('9.9.30.12345', (9, 9, 30), 'ok'),
+    ('9.9.37', (9, 9, 37), 'ok'),
+    ('9.9.37.54276', (9, 9, 37), 'ok'),
+    ('9.9.37-54276', (9, 9, 37), 'ok'),
+    ('9.9.38', (9, 9, 38), 'high'),
+    ('9.9.38.10000', (9, 9, 38), 'high'),
+    ('10.0.0.1', (10, 0, 0), 'high'),
+    ('', None, 'ok'),
+    (None, None, 'ok'),
+    ('invalid', None, 'ok'),
+])
+def test_qq_version_parsing_and_compatibility_warnings(raw, expected_tuple, expected_kind):
+    from app.napcat.runtime import parse_qq_version, qq_version_warning
+
+    assert parse_qq_version(raw) == expected_tuple
+    warning = qq_version_warning(raw)
+    if expected_kind == 'ok':
+        assert warning == ''
+    elif expected_kind == 'low':
+        assert '低于' in warning and '9.9.22 ~ 9.9.37' in warning
+    else:
+        assert '高于' in warning and '9.9.22 ~ 9.9.37' in warning
+
+
+def test_file_version_reads_executable_and_handles_synthetic_file(tmp_path):
+    import sys
+    if sys.platform != 'win32':
+        pytest.skip('Windows PE version info')
+    from app.napcat.process import file_version
+
+    py_ver = file_version(sys.executable)
+    assert py_ver is not None and len(py_ver.split('.')) >= 3
+
+    fake_exe = tmp_path / 'QQ.exe'
+    fake_exe.write_bytes(b'not-a-pe-file')
+    assert file_version(fake_exe) is None
+    assert file_version(tmp_path / 'missing.exe') is None
+
+
+def test_prepare_and_status_expose_non_blocking_qq_version_warning(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app.napcat import process as process_module
+    from app.napcat.runtime import Runtime
+
+    source, qq = synthetic_framework(tmp_path)
+    monkeypatch.setattr(process_module, 'file_version', lambda _path: '9.9.40.60000')
+    runtime = Runtime(SimpleNamespace(root=tmp_path / 'data'))
+    monkeypatch.setattr(runtime.client, 'status', lambda: (_ for _ in ()).throw(ConnectionError('offline')))
+    try:
+        status = runtime.prepare(source, str(qq))
+        assert runtime.configured()
+        manifest = json.loads((runtime.root / 'runtime-manifest.json').read_text(encoding='utf-8'))
+        assert manifest['qqVersion'] == '9.9.40.60000'
+        assert status['qqVersion'] == '9.9.40.60000'
+        assert '高于' in status['qqVersionWarning'] and '9.9.22 ~ 9.9.37' in status['qqVersionWarning']
+    finally:
+        runtime.close()

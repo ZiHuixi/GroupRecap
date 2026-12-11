@@ -6,6 +6,7 @@ import errno
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import subprocess
@@ -15,6 +16,7 @@ import threading
 import time
 
 from . import bridge
+from . import process as process_module
 from .client import Client, ConnectionError
 from .locking import Lease
 from ..infra.paths import program_dir
@@ -23,6 +25,11 @@ CORE_FILES = ('napcat.mjs', 'napimain.exe', 'napiloader.dll', 'nativeLoader.cjs'
 COPY_DIRS = ('native', 'node_modules', 'worker', 'static')
 COPY_FILES = CORE_FILES + ('napcat.cjs', 'package.json')
 INTEGRATION_REVISION = '2026-11-14.5'
+INJECT_TIMEOUT_SECONDS = 20.0
+BUNDLED_NAPCAT_VERSION = '4.18.42'
+SUPPORTED_QQ_MIN = (9, 9, 22)
+SUPPORTED_QQ_MAX = (9, 9, 37)
+LAUNCHER_LOG_NAME = 'napcat-launcher.log'
 
 
 def error_message(error):
@@ -104,6 +111,38 @@ def find_qq():
 AUTO_PREPARE_SETTING = 'napcat_auto_prepare'
 
 
+def parse_qq_version(value):
+    """Parse a QQ version string like '9.9.37.54276' or '9.9.37-54276' into (major, minor, patch)."""
+    if not value:
+        return None
+    match = re.fullmatch(r'\s*(\d+)\.(\d+)\.(\d+)(?:[.-]\d+)?\s*', str(value))
+    if not match:
+        return None
+    return int(match.group(1)), int(match.group(2)), int(match.group(3))
+
+
+def qq_version_warning(version):
+    """Return a non-blocking compatibility warning when QQ version falls outside NapCat's tested range."""
+    parsed = parse_qq_version(version)
+    if parsed is None:
+        return ''
+    min_str = '.'.join(str(part) for part in SUPPORTED_QQ_MIN)
+    max_str = '.'.join(str(part) for part in SUPPORTED_QQ_MAX)
+    if parsed < SUPPORTED_QQ_MIN:
+        return (f'检测到本地 QQ 版本为 {version}，低于随包 NapCat v{BUNDLED_NAPCAT_VERSION} '
+                f'适配区间（{min_str} ~ {max_str}），建议升级 QQ 后重试；如使用兼容补丁可继续尝试启动')
+    if parsed > SUPPORTED_QQ_MAX:
+        return (f'检测到本地 QQ 版本为 {version}，高于随包 NapCat v{BUNDLED_NAPCAT_VERSION} '
+                f'适配区间（{min_str} ~ {max_str}），可能出现注入失败或无法加载；如仍失败请留意插件/QQ 版本兼容性')
+    return ''
+
+
+def read_qq_version(qq_path):
+    if not qq_path:
+        return ''
+    return process_module.file_version(qq_path) or ''
+
+
 class Runtime:
     def __init__(self, paths):
         self.root = paths.root / 'napcat'
@@ -111,10 +150,14 @@ class Runtime:
         self.bundled = program_dir() / 'napcat-runtime'
         self.process = None
         self.owner = None
+        self.started_at = None
         self.lock = threading.RLock()
         self.error = ''
         self.client = Client(self.root)
         self.lease = Lease(self.root / 'runtime.lock')
+
+    def launcher_log_path(self):
+        return self.home / 'logs' / LAUNCHER_LOG_NAME
 
     def mode(self):
         return bridge.load_config(self.root)['mode']
@@ -189,9 +232,11 @@ class Runtime:
                 shutil.copytree(source / name, stage / name, symlinks=False)
         for p in source.glob('conout-*.js'):
             shutil.copy2(p, stage / p.name)
+        qq_version = read_qq_version(qq_path)
         manifest = { 'source': str(source), 'upstream': 'https://github.com/ZiHuixi/NapCatQQ',
                      'files': {p.relative_to(stage).as_posix(): sha256(p) for p in stage.rglob('*') if p.is_file()},
                      'license': 'Limited Redistribution License for NapCat', 'qq': str(qq_path),
+                     'qqVersion': qq_version,
                      'runtimeHome': 'runtime' }
         license_file = source / 'LICENSE'
         if license_file.is_file():
@@ -202,7 +247,7 @@ class Runtime:
         for name in ('config', 'cache', 'logs'):
             (stage / name).mkdir(exist_ok=True)
         atomic_json(stage / 'config' / 'napcat.json', dict(fileLog=True, consoleLog=False,
-            fileLogLevel='error', consoleLogLevel='error', packetBackend='auto', packetServer='', o3HookMode=1))
+            fileLogLevel='info', consoleLogLevel='error', packetBackend='auto', packetServer='', o3HookMode=1))
         self._install_plugin(home=stage, manifest=manifest)
         # Prepare everything before replacing the old runtime. Restore it if
         # either directory replacement or manifest publication fails.
@@ -226,6 +271,9 @@ class Runtime:
             raise
         if backup.exists():
             shutil.rmtree(backup)
+        if warning := qq_version_warning(qq_version):
+            from ..infra.log import get
+            get('napcat').warning(warning)
         self.error = ''
         return self.status()
 
@@ -273,6 +321,7 @@ class Runtime:
                 self.owner.close()
                 self.owner = None
                 self.process = None
+                self.started_at = None
                 self.lease.release()
             try:
                 status = self.client.status()
@@ -301,6 +350,14 @@ class Runtime:
             manifest = json.loads((self.root / 'runtime-manifest.json').read_text(encoding='utf-8'))
             if any(sha256(self.home / name) != digest for name, digest in manifest['files'].items()):
                 raise ValueError('NapCat 运行文件已变化，请重新准备以核对版本')
+            if sys.platform == 'win32':
+                owned_pids = self.owner.pids() if self.owner is not None and hasattr(self.owner, 'pids') else ()
+                if process_module.find_running_processes('QQ.exe', exclude_pids=owned_pids):
+                    raise ValueError('检测到系统中已有运行中的 QQ 进程，NapCat 无法向已运行的 QQ 注入。'
+                                     '请先从系统托盘完全退出 QQ（必要时在任务管理器结束残留 QQ.exe），再点击“启动连接”。')
+            from ..infra.log import get
+            if warning := qq_version_warning(read_qq_version(manifest['qq'])):
+                get('napcat').warning(warning)
             self._install_plugin()
             (self.root / 'endpoint.json').unlink(missing_ok=True)
             env = os.environ.copy()
@@ -309,11 +366,11 @@ class Runtime:
                        NAPCAT_MAIN_PATH=(self.home / 'nativeLoader.cjs').as_posix(),
                        NAPCAT_WORKDIR=str(self.home))
             # Spawn the exact launcher directly; no shell interpolation or batch window.
-            from .process import OwnedProcess
-            self.owner = OwnedProcess([str(self.home / 'napimain.exe'), manifest['qq'],
-                str(self.home / 'napiloader.dll'), (self.home / 'nativeLoader.cjs').as_posix()], self.home, env)
+            self.owner = process_module.OwnedProcess([str(self.home / 'napimain.exe'), manifest['qq'],
+                str(self.home / 'napiloader.dll'), (self.home / 'nativeLoader.cjs').as_posix()],
+                self.home, env, log_path=self.launcher_log_path())
             self.process = self.owner.process
-            from ..infra.log import get
+            self.started_at = time.monotonic()
             get('napcat').info('QQ 连接已手动启动，等待登录或账号验证')
             self.error = ''
             return self.status()
@@ -326,6 +383,7 @@ class Runtime:
                 from ..infra.log import get
                 get('napcat').info('QQ 连接已停止')
             self.process = None
+            self.started_at = None
             self.lease.release()
 
     def saved_qq(self):
@@ -339,12 +397,16 @@ class Runtime:
         external = bridge.public_config(self.root)
         mode = external['mode']
         managed_running = self.owner is not None and self.owner.running()
+        qq_path = self.saved_qq() or find_qq()
+        qq_ver = read_qq_version(qq_path) if qq_path else ''
+        version_warn = qq_version_warning(qq_ver)
         result = dict(mode=mode, managedSupported=external['managedSupported'], external=external,
                       prepared=self.configured(), running=False if mode == 'external' else managed_running,
                       connected=False, account=None, message=self.error,
                       runtimeHome=str(self.home), integrationVersion=INTEGRATION_REVISION,
                       frameworkSource=str(self.bundled) if all((self.bundled / name).is_file() for name in CORE_FILES) else '',
-                      qqPath=str(self.saved_qq() or find_qq() or ''))
+                      qqPath=str(qq_path or ''), qqVersion=qq_ver, qqVersionWarning=version_warn,
+                      injectionTimedOut=False)
         try:
             status = self.client.status()
             result.update(connected=True, account=status.get('account'), busy=status.get('busy'),
@@ -364,9 +426,21 @@ class Runtime:
                     else:
                         result['message'] = '未连接到外部 NapCat，请确认容器或服务已启动且端口可达'
                 elif self.owner is not None and not result['running']:
+                    self.started_at = None
                     result['message'] = 'QQ/NapCat 已退出。请先正常退出其他 QQ，再点击“启动连接”；仍失败时查看本项目日志'
+                elif result['running']:
+                    if self.started_at is not None and (time.monotonic() - self.started_at) >= INJECT_TIMEOUT_SECONDS:
+                        result['injectionTimedOut'] = True
+                        detail = ('QQ 已启动，但 NapCat 注入未生效（插件服务未就绪）。'
+                                  '请先从系统托盘完全退出 QQ 后重试，检查火绒/360/Windows Defender 等安全软件是否拦截了 DLL 注入，'
+                                  '并确认本地 QQ 版本在适配范围内（9.9.22 ~ 9.9.37）。详细日志可查看 runtime/logs/napcat-launcher.log')
+                        if version_warn:
+                            detail = f'{detail}。{version_warn}'
+                        result['message'] = detail
+                    else:
+                        result['message'] = '正在启动或等待 QQ 登录'
                 else:
-                    result['message'] = '正在启动或等待 QQ 登录' if result['running'] else 'NapCat 未连接'
+                    result['message'] = 'NapCat 未连接'
         return result
 
     def close(self):

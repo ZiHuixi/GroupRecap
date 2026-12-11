@@ -56,6 +56,7 @@ const connectionLabel = computed(() => {
   if (status.value.connected && status.value.account?.uin !== '' && status.value.account?.online !== false) {
     return isExternal.value ? '外部 QQ 已连接' : 'QQ 已连接'
   }
+  if (status.value.injectionTimedOut) return 'NapCat 注入未生效'
   if (status.value.running) return '等待 QQ 登录'
   return isExternal.value ? '外部 QQ 未连接' : 'QQ 未连接'
 })
@@ -245,6 +246,7 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer); clearTimeout(copyTim
           <p v-if="connectionError" class="desk-alert" role="alert">{{ connectionError }}</p>
 
           <template v-if="!isExternal">
+            <p v-if="status?.qqVersionWarning" class="desk-note tiny" role="status">{{ status.qqVersionWarning }}</p>
             <p v-if="status?.prepared === false" class="muted">请先在下方准备运行环境。</p>
             <p v-else-if="status && !status.connected" class="muted">启动连接后，在 QQ 窗口完成登录。</p>
             <button v-if="!status?.running && !status?.connected" class="btn btn-primary" :disabled="!!busy || !status?.prepared" @click="connection('/start')">{{ busy === '/start' ? '正在启动…' : '启动连接' }}</button>
@@ -256,6 +258,7 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer); clearTimeout(copyTim
                 <label class="field">NapCat Framework 文件夹<input v-model="framework" class="input" placeholder="含 napcat.mjs 和 napimain.exe" /></label>
                 <label class="field">QQ.exe 路径<input v-model="qq" class="input" placeholder="留空自动发现" /></label>
                 <button class="btn" :disabled="!!busy || !framework.trim()" @click="connection('/prepare', { source: framework, qq })">准备运行环境</button>
+                <small v-if="status?.qqVersion" class="muted">QQ 版本 {{ status.qqVersion }}</small>
                 <small v-if="status?.runtimeHome" class="muted" :title="status.runtimeHome">运行目录 {{ status.runtimeHome }}</small>
                 <small v-if="status?.integrationVersion" class="muted">集成版本 {{ status.integrationVersion }}</small>
               </div>
