@@ -231,11 +231,13 @@ def social_recipe(operation, metric, ctx, out):
                 x={"x": verb},
             )
         if total:
-            out.facts(
-                "main",
-                note="共 %d 次互动，%d 种动词（动词由 QQ 随机分配，名字取最多那个）"
-                % (total, len(verbs)),
-            )
+            facts = {"note": "共 %d 次互动，%d 种动作" % (total, len(verbs))}
+            tails = getattr(metric, "interact_tails", None)
+            if tails:
+                facts["tailExamples"] = [
+                    {"text": tail, "count": count} for tail, count in tails.most_common(8)
+                ]
+            out.facts("main", **facts)
     elif operation == "forward":
         counts = metric["forwards"]
         values = {pid: int(counts.get(pid, 0)) for pid in out.roster}
