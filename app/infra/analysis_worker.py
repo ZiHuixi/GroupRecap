@@ -479,6 +479,7 @@ class AnalysisSupervisor:
         evidence_stage = 'start'
         evidence_item = None
         terminal = None
+        fallback_from = None
         provider = descriptor.get('providerId') or descriptor.get('historySource')
         if not provider and descriptor.get('historyTaskId'):
             provider = 'napcat'
@@ -494,14 +495,32 @@ class AnalysisSupervisor:
                 try:
                     usage = owner.usage() or {}
                     evidence.update(peakJobCommitBytes=usage.get('peakCommitBytes'),
-                                    jobMemoryLimitBytes=usage.get('memoryLimitBytes'))
+                                    jobMemoryLimitBytes=usage.get('memoryLimitBytes'),
+                                    totalProcesses=usage.get('totalProcesses'))
+                    peak = getattr(owner, 'peak_process_commit_bytes', None)
+                    if peak is not None:
+                        evidence['peakProcessCommitBytes'] = peak()
+                    evidence['memoryLimitHit'] = limit_hit()
                 except OSError:
                     pass
+            if fallback_from:
+                evidence.update(initialMaxWorkers=fallback_from, fallbackAttempted='serial')
             job.diagnostic = record(self.paths.root, code, 'analysis', stage, provider=provider,
                 recovery=recovery or ('archive_available' if descriptor.get('dataset') else 'retained'),
                 evidence=evidence, operation=job.operation_id)
             job.stage = 'error'
             job.error = job.message = job.diagnostic['message']
+            _LOG.warning('%s %s · 诊断 %s · %s/%s · %s', label, job.analysis_id[-8:],
+                         job.diagnostic['id'], job.diagnostic['code'], job.diagnostic['stage'],
+                         json.dumps(job.diagnostic['evidence'], ensure_ascii=False, sort_keys=True))
+
+        def limit_hit():
+            """Kernel notice that the Job's memory limit refused an allocation."""
+            probe = getattr(owner, 'memory_limit_hit', None)
+            try:
+                return probe() if probe is not None else 'none'
+            except OSError:
+                return 'none'
 
         def cancelled():
             return job.cancel_flag.is_set() or self.closing.is_set() or (self.root/(job.analysis_id+'.cancel')).exists()
@@ -517,60 +536,86 @@ class AnalysisSupervisor:
             if cancelled():
                 raise InterruptedError()
             context = multiprocessing.get_context('spawn')
-            events,cancel,gate = context.Queue(maxsize=32),context.Event(),context.Event()
-            process = context.Process(target=_worker,args=(descriptor,events,cancel,gate),name='groupreport-analysis')
-            process.start()
-            evidence_stage = 'limit'
-            owner = WindowsJob(process, memory_bytes=memory_limit_bytes(descriptor.get('execution')))
-            gate.set()
-            evidence_stage = 'bootstrap'
-            job.stage,job.message = 'load','正在打开已保存的数据集'
-            job.started_at = time.time()
-            job.push('progress',job.snapshot())
-            _LOG.info('%s %s · 开始', label, job.analysis_id[-8:])
-            cancel_at = None
-            while process.is_alive() or not events.empty():
-                if cancelled():
-                    cancel.set()
-                    cancel_at = cancel_at or time.monotonic()
-                    if time.monotonic()-cancel_at>3:
-                        owner.terminate()
-                        if owner.handle is None and process.is_alive():
-                            process.terminate()
-                try:
-                    value = events.get(timeout=.1)
-                except queue.Empty:
-                    continue
-                if value['kind'] == 'progress':
-                    evidence_stage = value.get('diagnosticStage', value['stage'])
-                    evidence_item = value.get('itemId')
-                    job.stage,job.message,job.progress = value['stage'],value['message'],value['progress']
-                    job.progress_detail = dict(value.get('detail', {}), diagnosticStage=evidence_stage, itemId=evidence_item)
-                    job.push('progress',job.snapshot())
-                    now = time.monotonic()
-                    if now - last_logged >= (3 if job.stage != last_stage else 15):
-                        _LOG.info('%s %s · %d%% · %s', label, job.analysis_id[-8:],
-                                  round(job.progress * 100), job.message)
-                        last_logged, last_stage = now, job.stage
+            retried = False
+            while True:
+                terminal = None
+                events,cancel,gate = context.Queue(maxsize=32),context.Event(),context.Event()
+                process = context.Process(target=_worker,args=(descriptor,events,cancel,gate),name='groupreport-analysis')
+                process.start()
+                evidence_stage = 'limit'
+                owner = WindowsJob(process, memory_bytes=memory_limit_bytes(descriptor.get('execution')))
+                gate.set()
+                evidence_stage = 'bootstrap'
+                job.stage,job.message = 'load','正在打开已保存的数据集'
+                job.started_at = time.time()
+                job.push('progress',job.snapshot())
+                _LOG.info('%s %s · 开始', label, job.analysis_id[-8:])
+                cancel_at = None
+                while process.is_alive() or not events.empty():
+                    if cancelled():
+                        cancel.set()
+                        cancel_at = cancel_at or time.monotonic()
+                        if time.monotonic()-cancel_at>3:
+                            owner.terminate()
+                            if owner.handle is None and process.is_alive():
+                                process.terminate()
+                    try:
+                        value = events.get(timeout=.1)
+                    except queue.Empty:
+                        continue
+                    if value['kind'] == 'progress':
+                        evidence_stage = value.get('diagnosticStage', value['stage'])
+                        evidence_item = value.get('itemId')
+                        job.stage,job.message,job.progress = value['stage'],value['message'],value['progress']
+                        job.progress_detail = dict(value.get('detail', {}), diagnosticStage=evidence_stage, itemId=evidence_item)
+                        job.push('progress',job.snapshot())
+                        now = time.monotonic()
+                        if now - last_logged >= (3 if job.stage != last_stage else 15):
+                            _LOG.info('%s %s · %d%% · %s', label, job.analysis_id[-8:],
+                                      round(job.progress * 100), job.message)
+                            last_logged, last_stage = now, job.stage
+                    else:
+                        terminal = value
+                process.join(timeout=1)
+                target = analysis_store.analysis_path(self.paths.analyses,job.analysis_id)
+                if target.is_file():
+                    job.stage,job.message,job.progress = 'done','分析已完成',1.0
+                    job.json_path,job.json_bytes = str(target),target.stat().st_size
+                    job.result = dict(analysisId=job.analysis_id)
+                elif cancelled() or (terminal and terminal['kind'] == 'cancelled'):
+                    raise InterruptedError()
                 else:
-                    terminal = value
-            process.join(timeout=1)
-            target = analysis_store.analysis_path(self.paths.analyses,job.analysis_id)
-            if target.is_file():
-                job.stage,job.message,job.progress = 'done','分析已完成',1.0
-                job.json_path,job.json_bytes = str(target),target.stat().st_size
-                job.result = dict(analysisId=job.analysis_id)
-            elif cancelled() or (terminal and terminal['kind'] == 'cancelled'):
-                raise InterruptedError()
-            else:
-                if terminal and terminal['kind'] == 'error':
-                    code = 'memory_allocation' if terminal.get('memoryAllocation') else 'failed'
-                    failure('analysis.worker.' + code, terminal.get('stage', evidence_stage))
-                else:
-                    # Windows may supply an explicit allocation-failure NTSTATUS.
+                    reported = bool(terminal and terminal['kind'] == 'error' and terminal.get('memoryAllocation'))
                     exit_code = (process.exitcode or 0) & 0xffffffff
-                    code = 'memory_allocation' if exit_code in (0xc0000017, 0xc000012d) else 'exit_unconfirmed'
-                    failure('analysis.worker.' + code, evidence_stage)
+                    # Windows may supply an explicit allocation-failure NTSTATUS, or the Job
+                    # may report that its memory limit refused an allocation.
+                    memory_failed = (reported or limit_hit() != 'none'
+                                     or (not (terminal and terminal['kind'] == 'error')
+                                         and exit_code in (0xc0000017, 0xc000012d, 0xc0000044)))
+                    workers = normalize_execution(descriptor.get('execution'))['maxWorkers']
+                    if memory_failed and not retried and workers > 1 and not cancelled():
+                        # One bounded fallback: same memory budget, one process. The first tree
+                        # must be confirmed gone before anything is started again.
+                        stop_computation(process,owner)
+                        for resource in (process,owner,events):
+                            try:
+                                resource.close()
+                            except (OSError,ValueError):
+                                logging.getLogger(__name__).exception('Cannot close stopped analysis handle')
+                        process = owner = events = cancel = None
+                        retried, fallback_from = True, workers
+                        descriptor = dict(descriptor,execution=dict(normalize_execution(descriptor.get('execution')),maxWorkers=1))
+                        job.stage,job.message,job.progress = 'load','工作内存不足，已自动降为单进程重试',0.
+                        job.push('progress',job.snapshot())
+                        _LOG.warning('%s %s · 内存分配失败，降为单进程重试（原 %d 个进程）', label, job.analysis_id[-8:], workers)
+                        continue
+                    if terminal and terminal['kind'] == 'error':
+                        code = 'memory_allocation' if reported or limit_hit() != 'none' else 'failed'
+                        failure('analysis.worker.' + code, terminal.get('stage', evidence_stage))
+                    else:
+                        code = 'memory_allocation' if memory_failed else 'exit_unconfirmed'
+                        failure('analysis.worker.' + code, evidence_stage)
+                break
         except InterruptedError:
             job.stage,job.message,job.cancelled = 'cancelled','已取消，已完成的源产物可复用',True
         except BaseException as error:

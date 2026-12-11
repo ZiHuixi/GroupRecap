@@ -72,7 +72,8 @@ NUMBERS = {
     'timeDigits': (0, 32), 'invalidCount': (0, 100_000), 'validCount': (0, 100_000),
     'msgType': (-1000, 100_000), 'subMsgType': (-1000, 100_000),
     'sendStatus': (-1000, 100_000), 'chatType': (-1000, 100_000),
-    'maxWorkers': (1, 8), 'maxMemoryGiB': (1, 64),
+    'maxWorkers': (1, 8), 'maxMemoryGiB': (1, 64), 'initialMaxWorkers': (1, 8),
+    'peakProcessCommitBytes': (0, 2**52), 'totalProcesses': (0, 100_000),
     'peakJobCommitBytes': (0, 2**52), 'jobMemoryLimitBytes': (0, 2**52),
     'exitCode': (-2**31, 2**32 - 1), 'failedCount': (0, 100_000_000),
     'providerHttpStatus': (100, 599),
@@ -85,6 +86,8 @@ ENUMS = {
     'valueShape': frozenset(('missing', 'wrong_type', 'empty', 'zero', 'negative',
                              'non_numeric', 'too_long', 'overflow', 'mismatch')),
     'direction': frozenset(('before', 'after')),
+    'memoryLimitHit': frozenset(('job', 'process', 'none')),
+    'fallbackAttempted': frozenset(('serial',)),
     'queryMode': frozenset(('initial', 'paged', 'after_boundary', 'edge_asc', 'edge_desc',
                             'history_by_id', 'gap_same_sec', 'gap_window')),
     'method': frozenset(('GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD')),
@@ -136,7 +139,11 @@ def sanitize(value):
         from ..declare.registry import ITEMS_BY_ID
         if item_id in ITEMS_BY_ID:
             facts['itemId'] = item_id
-    if code == 'analysis.worker.memory_allocation' and facts.get('maxMemoryGiB') == 3:
+    if code == 'analysis.worker.memory_allocation' and facts.get('fallbackAttempted') == 'serial':
+        action = ('已自动降为单进程重试仍超出工作内存。已使用最高工作内存设置，请缩小分析日期范围后重试'
+                  if facts.get('maxMemoryGiB') == 6 else
+                  '已自动降为单进程重试仍超出工作内存。请上调工作内存上限，或缩小分析日期范围后重试')
+    elif code == 'analysis.worker.memory_allocation' and facts.get('maxMemoryGiB') == 3:
         action = '系统有内存余量时可尝试将工作内存从 3 GiB 调到 4 GiB，保持范围和进程数一致'
     elif code == 'analysis.worker.memory_allocation' and facts.get('maxMemoryGiB') == 6:
         action = '已使用最高工作内存设置。可减少计算进程数或缩小分析范围后重试'

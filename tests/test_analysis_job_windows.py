@@ -213,6 +213,9 @@ def test_small_job_budget_rejects_sum_of_allocations_below_individual_limits():
         usage = owner.usage()
         assert usage['memoryLimitBytes'] == budget
         assert usage['peakCommitBytes'] > 0
+        # The refused allocation must leave kernel evidence for diagnostics.
+        assert owner.memory_limit_hit() in ('job', 'process')
+        assert owner.peak_process_commit_bytes() > 0
         # Check allocation refusal and the configured aggregate limit directly.
         # Historical peak accounting is diagnostic, not an enforcement oracle.
         finish.set()

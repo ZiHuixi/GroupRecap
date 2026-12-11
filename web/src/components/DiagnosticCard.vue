@@ -42,6 +42,22 @@ const runtimeDetails = computed(() => {
     details.push(`时间${dir} ${evidence.timeDeltaSeconds}s`)
   }
   if (typeof evidence.queryMode === 'string') details.push(`查询 ${evidence.queryMode}`)
+  const peak = evidence.peakJobCommitBytes, limit = evidence.jobMemoryLimitBytes
+  if (typeof peak === 'number' && typeof limit === 'number' && limit > 0) {
+    const gib = (value: number) => (value / 1024 ** 3).toFixed(2)
+    details.push(`峰值内存 ${gib(peak)} / ${gib(limit)} GiB (${Math.round(peak / limit * 100)}%)`)
+  }
+  if (typeof evidence.maxWorkers === 'number') {
+    details.push(typeof evidence.initialMaxWorkers === 'number' && evidence.initialMaxWorkers !== evidence.maxWorkers
+      ? `进程数 ${evidence.initialMaxWorkers}→${evidence.maxWorkers}（已降级重试）` : `进程数 ${evidence.maxWorkers}`)
+  }
+  if (evidence.memoryLimitHit === 'job' || evidence.memoryLimitHit === 'process') {
+    details.push('系统已拒绝超出内存上限的分配')
+  }
+  if (typeof evidence.itemId === 'string') details.push(`计算项 ${evidence.itemId}`)
+  if (typeof evidence.exitCode === 'number' && evidence.exitCode !== 0) {
+    details.push(`退出码 0x${(evidence.exitCode >>> 0).toString(16)}`)
+  }
   return details
 })
 watch(() => props.diagnostic.id, () => { manual.value = false; copied.value = false })
