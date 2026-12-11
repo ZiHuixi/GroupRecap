@@ -45,6 +45,7 @@ class RelationDataset:
     chain_targets: object
     necro_records: tuple
     question_examples: object
+    interact_tails: object
 
     @classmethod
     @spooled
@@ -175,7 +176,7 @@ class RelationDataset:
                     if pos < len(later)
                     else -(stamps[-1] - ts) / 1000 - 1
                 )
-        interactions, interaction_sent, interaction_received, verbs = (Counter() for _ in range(4))
+        interactions, interaction_sent, interaction_received, verbs, interact_tails = (Counter() for _ in range(5))
         personal_verbs = defaultdict(Counter)
         for message in event_facts(events, ('interact',), interactions=True):
             action = message.interact
@@ -195,6 +196,9 @@ class RelationDataset:
                 verbs[action.verb] += 1
                 if source:
                     personal_verbs[source][action.verb] += 1
+            tail = (getattr(action, "tail", "") or "").strip()[:60]
+            if tail:
+                interact_tails[tail] += 1
         combined = replies + at
         outgoing, adjacency, weighted, degree = (
             defaultdict(dict),
@@ -266,6 +270,7 @@ class RelationDataset:
                                text="原消息：" + messages[ref].text[:600] + "\n引用回复：" + messages[index].text[:600])
                           for days, index, ref in sorted(necro_records, reverse=True)),
                     question_examples,
+                    interact_tails,
                 )
             )
         )

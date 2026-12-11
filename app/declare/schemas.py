@@ -498,13 +498,25 @@ _SCHEMAS.update(
             obj(voice=INTEGER, video=INTEGER),
             facts=obj(note=TEXT, total=INTEGER, voice=INTEGER, video=INTEGER),
         ),
-        "share.miniApp/main": OutputSchema(obj(label=TEXT, people=INTEGER)),
+        "share.miniApp/main": OutputSchema(
+            obj(label=TEXT, people=INTEGER, samples=seq(TEXT)),
+            facts=obj(note=TEXT, total=INTEGER, shares=INTEGER),
+        ),
         "share.miniApp/personal": OutputSchema(obj(top=TEXT, topCount=INTEGER, distinct=INTEGER), facts=EMPTY),
-        "share.videoFeed/main": OutputSchema(obj(label=TEXT, people=INTEGER)),
+        "share.videoFeed/main": OutputSchema(
+            obj(label=TEXT, people=INTEGER, live=INTEGER, samples=seq(TEXT)),
+            facts=obj(note=TEXT, total=INTEGER, shares=INTEGER, live=INTEGER),
+        ),
         "share.videoFeed/personal": OutputSchema(obj(top=TEXT, topCount=INTEGER, distinct=INTEGER, live=INTEGER), facts=EMPTY),
-        "share.article/main": OutputSchema(obj(label=TEXT, people=INTEGER)),
+        "share.article/main": OutputSchema(
+            obj(label=TEXT, people=INTEGER, samples=seq(TEXT)),
+            facts=obj(note=TEXT, total=INTEGER, shares=INTEGER),
+        ),
         "share.article/personal": OutputSchema(obj(top=TEXT, topCount=INTEGER, distinct=INTEGER), facts=EMPTY),
-        "play.solitaire/main": OutputSchema(obj(count=INTEGER)),
+        "play.solitaire/main": OutputSchema(
+            obj(count=INTEGER),
+            facts=obj(note=TEXT, total=INTEGER, solitaireTotal=INTEGER, samples=seq(TEXT)),
+        ),
         "play.wallet/main": OutputSchema(
             obj(redPackets=INTEGER, transfers=INTEGER),
             facts=obj(note=TEXT, total=INTEGER, redPackets=INTEGER, transfers=INTEGER),
@@ -629,7 +641,10 @@ _SCHEMAS.update(
         ),
         "social.repeatFaction/main": OutputSchema(obj(a=PERSON, b=PERSON), facts=obj(note=TEXT)),
         "social.repeatFaction/personal": OutputSchema(obj(events=INTEGER), facts=EMPTY),
-        "social.interactVerbs/main": OutputSchema(obj(x=TEXT), facts=obj(note=TEXT)),
+        "social.interactVerbs/main": OutputSchema(
+            obj(x=TEXT),
+            facts=obj(note=TEXT, tailExamples=seq(obj(text=TEXT, count=INTEGER))),
+        ),
         "social.interactVerbs/personal": OutputSchema(
             obj(verb=TEXT, verbs=INTEGER, total=INTEGER), facts=EMPTY
         ),

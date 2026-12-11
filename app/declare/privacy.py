@@ -61,6 +61,11 @@ def schema_for(item_id, output):
         "topic.cooccur": (("from", "content"), ("to", "content"), ("fromName", "content"), ("toName", "content")),
         "topic.migration": (("from", "content"), ("to", "content")),
         "cmp.halfYear": (("from", "content"), ("to", "content")),
+        "share.miniApp": (("samples", "excerpt"),),
+        "share.videoFeed": (("samples", "excerpt"),),
+        "share.article": (("samples", "excerpt"),),
+        "play.solitaire": (("samples", "excerpt"),),
+        "social.interactVerbs": (("tailExamples", "excerpt"),),
     }
     return PrivacySchema(
         person_keys=output.subject == "person",

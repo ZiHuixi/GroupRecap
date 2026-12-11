@@ -30,6 +30,7 @@ def render_analysis(analysis, layout, *, root=None, avatars=None, preview=False,
     data = {key: deepcopy(analysis[key]) for key in
             ("analysisId", "group", "roster", "addressing", "privacy") if key in analysis}
     provider_id = (analysis.get("provenance") or {}).get("provider")
+    declared_caps = (analysis.get("provenance") or {}).get("capabilities")
     if provider_id:
         from .. import providers
         spec = providers.get(provider_id)
@@ -38,6 +39,10 @@ def render_analysis(analysis, layout, *, root=None, avatars=None, preview=False,
             data["faceCollection"] = spec.face_collection
         if spec.face_label:
             data["faceLabel"] = spec.face_label
+        caps = declared_caps if isinstance(declared_caps, list) else sorted(spec.static_capabilities)
+        data["capabilities"] = sorted(set(caps))
+    elif isinstance(declared_caps, list):
+        data["capabilities"] = sorted(set(declared_caps))
     hide = set(analysis.get("privacy", {}).get("hide", []))
     raw_avatars = {} if "avatar" in hide else deepcopy(avatars or {})
     group_avatar_uri = raw_avatars.pop("__group__", "")
