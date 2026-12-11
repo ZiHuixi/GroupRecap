@@ -1,4 +1,5 @@
 import base64
+from collections import OrderedDict
 import io
 from contextlib import nullcontext
 
@@ -7,7 +8,13 @@ from PIL import Image
 import httpx
 
 from app.compose.manifest import normalize_manifest, LayoutError
+from app.deliver import raster_avatars
 from app.deliver.raster_avatars import AvatarCache, prepare, fetch_avatar
+
+
+@pytest.fixture(autouse=True)
+def isolated_avatar_cache(monkeypatch):
+    monkeypatch.setattr(raster_avatars, '_cache', OrderedDict())
 
 
 def fixture():

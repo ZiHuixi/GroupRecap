@@ -32,7 +32,8 @@ def test_editor_and_exports_require_review_before_any_artifact_is_written(tmp_pa
         assert client.post(base + "/exports/jobs", json={"compressImages": "false"}).status_code == 400
         assert client.post(base + "/exports/png").status_code == 404
         assert client.get(base + "/html").status_code in (404, 405)
-        assert client.get(base + "/members").status_code == 404
+        members = client.get(base + "/members")
+        assert members.status_code == 200 and isinstance(members.json().get("members"), list)
         assert client.post(base + "/members/lookup", json={"uin": "10001"}).status_code == 404
         assert client.get("/api/settings/member-addressing").status_code == 404
         settings_url = "/api/settings/export-limits"
