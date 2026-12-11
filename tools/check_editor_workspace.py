@@ -278,7 +278,8 @@ def main():
             personal_count = len(api.post(report_url + '/scene', data={'scope': 'person', 'member': member, 'plan': editor_plan}).json()['scenes'])
             expect(page.locator('.outline-entry')).to_have_count(personal_count)
             page.locator('.outline-screen').first.click()
-            expect(page.frame_locator('iframe.pe-frame.is-front').locator('[data-scene]:visible .pr-name-button').filter(
+            expect(page.frame_locator('iframe.pe-frame.is-front').locator(
+                '[data-scene]:visible .pr-name-button, [data-scene]:visible .pr-name-static').filter(
                 has_text=first['roster'][0]['name']).first).to_be_visible(timeout=15000)
             page.locator('.outline-screen').nth(1).click()
             person_title = inspector.get_by_label('标题', exact=True)

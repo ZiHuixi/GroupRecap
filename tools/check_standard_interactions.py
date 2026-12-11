@@ -161,7 +161,7 @@ def main():
         finder.get_by_role('searchbox').fill(who['address'] if snapshot['addressing'] == 'uin' else who['name'])
         finder.get_by_role('button', name='查找', exact=True).click()
         personal = page.get_by_role('main', name='个人群聊报告')
-        expect(personal.locator('.pr-name-button')).to_contain_text(who['name'])
+        expect(personal.locator('.pr-name-button, .pr-name-static')).to_contain_text(who['name'])
         assert page.url.endswith('#personal/' + who['pid'])
         story_ids = personal.locator('[data-scene]').evaluate_all('nodes => nodes.map(n => n.dataset.scene)')
         assert story_ids == page.evaluate('pid => QQ_STAGE.personalScenes(pid).map(scene => scene.id)', who['pid'])
@@ -171,7 +171,7 @@ def main():
         switcher = page.get_by_role('dialog', name='换位群友')
         switcher.get_by_role('searchbox').fill(other['address'] if snapshot['addressing'] == 'uin' else other['name'])
         switcher.get_by_role('button', name='查找', exact=True).click()
-        expect(personal.locator('.pr-name-button')).to_contain_text(other['name'])
+        expect(personal.locator('.pr-name-button, .pr-name-static')).to_contain_text(other['name'])
         assert page.evaluate('STANDARD_PERSONAL.selected()') == who['pid']
         personal.get_by_role('button', name='返回群聊 Recap').click()
         expect(personal).to_be_hidden()
@@ -180,7 +180,7 @@ def main():
         assert abs(page.evaluate('window.scrollY') - group_y) < 3, (page.evaluate('window.scrollY'), group_y)
         assert page.title() == group_title
         page.go_forward()
-        expect(personal.locator('.pr-name-button')).to_contain_text(other['name'])
+        expect(personal.locator('.pr-name-button, .pr-name-static')).to_contain_text(other['name'])
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
         personal.get_by_role('button', name='返回群聊 Recap').click()
         expect(personal).to_be_hidden()
