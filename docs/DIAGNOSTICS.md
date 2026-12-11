@@ -24,7 +24,7 @@
 | `request.rejected`、`request.invalid`、`operation.failed` | API 业务校验、输入校验及未分类的底层故障。查看组件、步骤和允许分享的系统错误码。 |
 | `client.network`、`client.invalid_response`、`client.http`、`client.progress_unreachable`、`client.runtime` | 浏览器本地的连接、返回解析、HTTP、状态查询和运行时故障。进度暂不可读时，以重新连通后收到的任务状态为准。 |
 
-服务端文案和证据范围见[诊断模块](../app/infra/diagnostics.py)。浏览器本地诊断见[前端诊断模块](../web/src/lib/diagnostics.ts)。新增内置来源随服务和工作进程启动注册，通过 `ProviderSpec` 提供归档查询和分析能力。来源特有的错误由其适配层映射。
+服务端文案和证据范围见 [诊断模块](../app/infra/diagnostics.py)。浏览器本地诊断见 [前端诊断模块](../web/src/lib/diagnostics.ts)。新增内置来源随服务和工作进程启动注册，通过 `ProviderSpec` 提供归档查询和分析能力。来源特有的错误由其适配层映射。
 
 ## 验证覆盖
 
