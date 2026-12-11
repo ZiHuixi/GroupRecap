@@ -12,10 +12,10 @@ import shutil
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app.napcat.runtime import COPY_FILES, COPY_DIRS, CORE_FILES, sha256
+from app.napcat.runtime import COPY_FILES, COPY_DIRS, CORE_FILES, native_copy_ignore, sha256
 
 
-def package(source, app_dir):
+def package(source, app_dir, *, target_platform: str | None = 'win32', target_arch: str | None = 'x64'):
     source, app_dir = Path(source).resolve(), Path(app_dir).resolve()
     target = app_dir / 'napcat-runtime'
     if target.exists():
@@ -32,7 +32,8 @@ def package(source, app_dir):
             shutil.copy2(source / name, target / name)
     for name in COPY_DIRS:
         if (source / name).is_dir():
-            shutil.copytree(source / name, target / name)
+            ignore = native_copy_ignore(target_platform, target_arch or 'x64') if name == 'native' and target_platform else None
+            shutil.copytree(source / name, target / name, ignore=ignore)
     for file in source.glob('conout-*.js'):
         shutil.copy2(file, target / file.name)
     license_file = Path(__file__).resolve().parents[1] / 'app/napcat/NAPCAT-LICENSE'
@@ -48,6 +49,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', required=True)
     parser.add_argument('--app-dir', required=True)
+    parser.add_argument('--all-platforms', action='store_true', help='保留所有平台的原生二进制文件，不做 Windows x64 裁剪')
     args = parser.parse_args()
-    result = package(args.source, args.app_dir)
+    result = package(
+        args.source,
+        args.app_dir,
+        target_platform=None if args.all_platforms else 'win32',
+        target_arch=None if args.all_platforms else 'x64',
+    )
     print('已准备离线采集运行环境：', result)

@@ -2379,3 +2379,108 @@ def test_paged_all_zero_unsequenced_local_tail_closes_without_deadlock(tmp_path)
         assert 'savedUnsequenced' not in state.get('anomalies', {})
     finally:
         h.close()
+
+
+def _create_multiplatform_napcat_source(root: Path) -> tuple[Path, list[Path], list[Path]]:
+    from app.napcat.runtime import CORE_FILES
+
+    root.mkdir(parents=True, exist_ok=True)
+    for name in CORE_FILES:
+        (root / name).write_bytes(
+            b'const OFFICIAL_PLUGIN_IDS = /* @__PURE__ */ new Set([]);' if name == 'napcat.mjs' else b'synthetic'
+        )
+    native = root / 'native'
+    kept_rels = [
+        Path('dpapi/win32-x64/@primno+dpapi.node'),
+        Path('ffmpeg/ffmpegAddon.win32.x64.node'),
+        Path('napi2native/ffmpeg.dll'),
+        Path('napi2native/napi2native.win32.x64.node'),
+        Path('packet/MoeHoo.win32.x64.node'),
+        Path('pty/win32.x64/conpty.node'),
+        Path('pty/win32.x64/winpty-agent.exe'),
+        Path('pty/win32.x64/winpty.dll'),
+    ]
+    foreign_rels = [
+        Path('dpapi/win32-arm64/@primno+dpapi.node'),
+        Path('ffmpeg/ffmpegAddon.linux.x64.node'),
+        Path('ffmpeg/ffmpegAddon.darwin.arm64.node'),
+        Path('napi2native/napi2native.linux.x64.node'),
+        Path('napi2native/napi2native.darwin.arm64.node'),
+        Path('packet/MoeHoo.linux.arm64.node'),
+        Path('packet/MoeHoo.darwin.x64.node'),
+        Path('pty/linux.x64/pty.node'),
+    ]
+    for rel in kept_rels + foreign_rels:
+        path = native / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'bin')
+    return root, kept_rels, foreign_rels
+
+
+def test_package_napcat_prunes_foreign_native_binaries_by_default_and_passes_prepare(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app.napcat.runtime import Runtime
+    from tools.package_napcat import package
+
+    source, kept_rels, foreign_rels = _create_multiplatform_napcat_source(tmp_path / 'source')
+    qq = tmp_path / 'QQ.exe'
+    qq.write_bytes(b'synthetic')
+
+    deployment = package(source, tmp_path / 'deployment')
+    for rel in kept_rels:
+        assert (deployment / 'native' / rel).is_file()
+    for rel in foreign_rels:
+        assert not (deployment / 'native' / rel).exists()
+    assert not (deployment / 'native' / 'dpapi' / 'win32-arm64').exists()
+    assert not (deployment / 'native' / 'pty' / 'linux.x64').exists()
+
+    dist_manifest = json.loads((deployment / 'distribution.json').read_text(encoding='utf-8'))
+    for rel in kept_rels:
+        assert f'native/{rel.as_posix()}' in dist_manifest['files']
+    for rel in foreign_rels:
+        assert f'native/{rel.as_posix()}' not in dist_manifest['files']
+
+    runtime = Runtime(SimpleNamespace(root=tmp_path / 'data'))
+    runtime.home = tmp_path / 'managed'
+    monkeypatch.setattr(runtime, 'status', lambda: {})
+    try:
+        runtime.prepare(deployment, str(qq))
+        for rel in kept_rels:
+            assert (runtime.home / 'native' / rel).is_file()
+        for rel in foreign_rels:
+            assert not (runtime.home / 'native' / rel).exists()
+    finally:
+        runtime.close()
+
+
+def test_package_napcat_all_platforms_and_windows_runtime_prepare_pruning(tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from app.napcat.runtime import Runtime
+    from tools.package_napcat import package
+
+    source, kept_rels, foreign_rels = _create_multiplatform_napcat_source(tmp_path / 'source')
+    qq = tmp_path / 'QQ.exe'
+    qq.write_bytes(b'synthetic')
+
+    full_deployment = package(source, tmp_path / 'full', target_platform=None, target_arch=None)
+    for rel in kept_rels + foreign_rels:
+        assert (full_deployment / 'native' / rel).is_file()
+
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    runtime = Runtime(SimpleNamespace(root=tmp_path / 'data'))
+    runtime.home = tmp_path / 'managed'
+    monkeypatch.setattr(runtime, 'status', lambda: {})
+    try:
+        runtime.prepare(source, str(qq))
+        for rel in kept_rels:
+            assert (runtime.home / 'native' / rel).is_file()
+        for rel in foreign_rels:
+            assert not (runtime.home / 'native' / rel).exists()
+        runtime_manifest = json.loads((runtime.root / 'runtime-manifest.json').read_text(encoding='utf-8'))
+        for rel in kept_rels:
+            assert f'native/{rel.as_posix()}' in runtime_manifest['files']
+        for rel in foreign_rels:
+            assert f'native/{rel.as_posix()}' not in runtime_manifest['files']
+    finally:
+        runtime.close()

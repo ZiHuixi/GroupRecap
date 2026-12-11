@@ -31,6 +31,40 @@ SUPPORTED_QQ_MIN = (9, 9, 22)
 SUPPORTED_QQ_MAX = (9, 9, 37)
 LAUNCHER_LOG_NAME = 'napcat-launcher.log'
 
+_NATIVE_TOKEN_RE = re.compile(
+    r'(?<![a-z0-9])(win32|linux|darwin|macos|osx|freebsd|android|x86_64|amd64|x64|arm64|aarch64|ia32|x86)(?![a-z0-9])',
+    re.IGNORECASE,
+)
+_NATIVE_TOKEN_ALIASES = {
+    'macos': 'darwin',
+    'osx': 'darwin',
+    'x86_64': 'x64',
+    'amd64': 'x64',
+    'aarch64': 'arm64',
+}
+_NATIVE_OS_TOKENS = frozenset({'win32', 'linux', 'darwin', 'freebsd', 'android'})
+_NATIVE_ARCH_TOKENS = frozenset({'x64', 'arm64', 'ia32', 'x86'})
+
+
+def is_foreign_native_entry(name: str, target_platform: str = 'win32', target_arch: str = 'x64') -> bool:
+    """Return True if a file or directory name under native/ targets a non-matching OS or arch."""
+    tokens = {_NATIVE_TOKEN_ALIASES.get(match.group(1).lower(), match.group(1).lower())
+              for match in _NATIVE_TOKEN_RE.finditer(name)}
+    if not tokens:
+        return False
+    os_tokens = tokens & _NATIVE_OS_TOKENS
+    if os_tokens and target_platform not in os_tokens:
+        return True
+    arch_tokens = tokens & _NATIVE_ARCH_TOKENS
+    return bool(arch_tokens and target_arch not in arch_tokens)
+
+
+def native_copy_ignore(target_platform: str = 'win32', target_arch: str = 'x64'):
+    """Build a shutil.copytree ignore callback pruning foreign platform/arch binaries under native/."""
+    def _ignore(_directory: str, names: list[str]) -> list[str]:
+        return [name for name in names if is_foreign_native_entry(name, target_platform, target_arch)]
+    return _ignore
+
 
 def error_message(error):
     if isinstance(error, ValueError):
@@ -229,7 +263,8 @@ class Runtime:
                 shutil.copy2(source / name, stage / name)
         for name in COPY_DIRS:
             if (source / name).is_dir():
-                shutil.copytree(source / name, stage / name, symlinks=False)
+                ignore = native_copy_ignore('win32', 'x64') if name == 'native' and sys.platform == 'win32' else None
+                shutil.copytree(source / name, stage / name, symlinks=False, ignore=ignore)
         for p in source.glob('conout-*.js'):
             shutil.copy2(p, stage / p.name)
         qq_version = read_qq_version(qq_path)

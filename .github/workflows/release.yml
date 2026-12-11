@@ -210,7 +210,7 @@ jobs:
 
           from app.infra.update_package import UPDATE_KEY_NAME, verify_package
           from app.infra.updates import RELEASE_INDEX_NAME
-          from app.napcat.runtime import CORE_FILES
+          from app.napcat.runtime import CORE_FILES, is_foreign_native_entry
           from app.versioning import parse_release_version
 
           ver = os.environ["RELEASE_VERSION"]
@@ -250,6 +250,15 @@ jobs:
               missing = [item for item in required if item not in names]
               if missing:
                   raise SystemExit(f"发行 ZIP 缺少必需文件: {missing}")
+              native_prefix = "GroupRecap/napcat-runtime/native/"
+              foreign = sorted(
+                  item for item in names
+                  if item.startswith(native_prefix)
+                  and any(is_foreign_native_entry(part, "win32", "x64")
+                          for part in item[len(native_prefix):].split("/") if part)
+              )
+              if foreign:
+                  raise SystemExit(f"发行 ZIP 包含非 Windows x64 原生二进制: {foreign[:10]}")
               pub_bytes = zf.read(f"GroupRecap/{UPDATE_KEY_NAME}")
 
           with tempfile.TemporaryDirectory() as tmp:
