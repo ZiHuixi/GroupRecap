@@ -6,6 +6,8 @@ from pathlib import Path
 
 import httpx
 
+from .bridge import client_target
+
 
 class ConnectionError(ValueError):
     pass
@@ -41,13 +43,9 @@ class Client:
 
     def _request(self, method, route, body=None, request_timeout=190):
         try:
-            cfg = json.loads((self.root / 'connection.json').read_text(encoding='utf-8'))
-            ep = json.loads((self.root / 'endpoint.json').read_text(encoding='utf-8'))
-            port = ep['port']
-            if type(port) is not int or not 1 <= port <= 65535 or ep.get('service') != 'groupreport-napcat':
-                raise ValueError()
-            with self.http.stream(method, f'http://127.0.0.1:{port}{route}', json=body,
-                                  headers={'Authorization': 'Bearer ' + cfg['token']}, timeout=3 if route == '/status' else request_timeout) as response:
+            base_url, token = client_target(self.root)
+            with self.http.stream(method, f'{base_url}{route}', json=body,
+                                  headers={'Authorization': 'Bearer ' + token}, timeout=3 if route == '/status' else request_timeout) as response:
                 data = bytearray()
                 for block in response.iter_bytes():
                     data.extend(block)

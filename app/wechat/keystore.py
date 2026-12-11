@@ -12,11 +12,15 @@ against the current first page of the database it claims to open.
 from __future__ import annotations
 
 import ctypes
-import ctypes.wintypes as wt
 import json
 import os
 from pathlib import Path
 import sys
+
+if sys.platform == 'win32':
+    import ctypes.wintypes as wt
+else:
+    wt = None
 
 from .cipher import KEY_SIZE, verify_key
 
@@ -27,26 +31,26 @@ DESCRIPTION = 'GroupRecap WeChat database keys'
 ENTROPY = b'grouprecap-wechat-keystore-v1'
 UI_FORBIDDEN = 0x1
 
-if sys.platform != 'win32':  # pragma: no cover - the product only ships for Windows.
-    raise ImportError('Windows DPAPI needs the Windows API')
+if sys.platform == 'win32':
+    _crypt32 = ctypes.WinDLL('crypt32', use_last_error=True)
+    _kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
 
-_crypt32 = ctypes.WinDLL('crypt32', use_last_error=True)
-_kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    class _Blob(ctypes.Structure):
+        _fields_ = [('cbData', wt.DWORD), ('pbData', ctypes.POINTER(ctypes.c_char))]
 
-
-class _Blob(ctypes.Structure):
-    _fields_ = [('cbData', wt.DWORD), ('pbData', ctypes.POINTER(ctypes.c_char))]
-
-
-_crypt32.CryptProtectData.argtypes = [ctypes.POINTER(_Blob), wt.LPCWSTR, ctypes.POINTER(_Blob),
-                                      ctypes.c_void_p, ctypes.c_void_p, wt.DWORD, ctypes.POINTER(_Blob)]
-_crypt32.CryptProtectData.restype = wt.BOOL
-_crypt32.CryptUnprotectData.argtypes = [ctypes.POINTER(_Blob), ctypes.POINTER(wt.LPWSTR),
-                                        ctypes.POINTER(_Blob), ctypes.c_void_p, ctypes.c_void_p,
-                                        wt.DWORD, ctypes.POINTER(_Blob)]
-_crypt32.CryptUnprotectData.restype = wt.BOOL
-_kernel32.LocalFree.argtypes = [ctypes.c_void_p]
-_kernel32.LocalFree.restype = ctypes.c_void_p
+    _crypt32.CryptProtectData.argtypes = [ctypes.POINTER(_Blob), wt.LPCWSTR, ctypes.POINTER(_Blob),
+                                          ctypes.c_void_p, ctypes.c_void_p, wt.DWORD, ctypes.POINTER(_Blob)]
+    _crypt32.CryptProtectData.restype = wt.BOOL
+    _crypt32.CryptUnprotectData.argtypes = [ctypes.POINTER(_Blob), ctypes.POINTER(wt.LPWSTR),
+                                            ctypes.POINTER(_Blob), ctypes.c_void_p, ctypes.c_void_p,
+                                            wt.DWORD, ctypes.POINTER(_Blob)]
+    _crypt32.CryptUnprotectData.restype = wt.BOOL
+    _kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    _kernel32.LocalFree.restype = ctypes.c_void_p
+else:  # pragma: no cover - Windows DPAPI requires the Windows API.
+    _crypt32 = None
+    _kernel32 = None
+    _Blob = None
 
 
 class KeystoreError(RuntimeError):
@@ -66,6 +70,8 @@ def _free(blob):
 
 def protect(data):
     """Encrypt bytes for the current user. The result is unreadable elsewhere."""
+    if _crypt32 is None:
+        raise KeystoreError('Windows 凭据密钥保护仅支持 Windows')
     source, keep = _blob(data)
     extra, keep_extra = _blob(ENTROPY)
     output = _Blob()
@@ -81,6 +87,8 @@ def protect(data):
 
 def unprotect(data):
     """Decrypt bytes protected by `protect`. Raises when they are not ours to read."""
+    if _crypt32 is None:
+        raise KeystoreError('Windows 凭据密钥保护仅支持 Windows')
     source, keep = _blob(data)
     extra, keep_extra = _blob(ENTROPY)
     output = _Blob()

@@ -51,6 +51,28 @@ def prepare(request: Request, body: dict = Body(...)):
                                   'prepare', provider='napcat', evidence=error_evidence(error)) from None
 
 
+@router.post('/bridge')
+def configure_bridge(request: Request, body: dict = Body(...)):
+    try:
+        runtime = local(request)
+        result = runtime.configure_bridge(body)
+        _LOG.info('QQ 连接 · 桥接模式已更新为 %s', result.get('mode'))
+        return result
+    except (ValueError, OSError) as error:
+        logging.getLogger(__name__).exception('NapCat bridge configuration failed')
+        raise DiagnosticHTTPError(400, error_message(error), 'acquire.source.unavailable', 'acquire',
+                                  'prepare', provider='napcat', evidence=error_evidence(error)) from None
+
+
+@router.get('/external/plugin')
+def external_plugin(request: Request):
+    try:
+        return local(request).external_plugin_setup()
+    except (ValueError, OSError) as error:
+        raise DiagnosticHTTPError(400, error_message(error), 'acquire.source.unavailable', 'acquire',
+                                  'prepare', provider='napcat', evidence=error_evidence(error)) from None
+
+
 @router.post('/start')
 def start(request: Request):
     try:

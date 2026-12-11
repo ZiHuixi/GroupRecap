@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 
+from . import bridge
 from .client import Client, ConnectionError
 from .locking import Lease
 from ..infra.paths import program_dir
@@ -115,8 +116,31 @@ class Runtime:
         self.client = Client(self.root)
         self.lease = Lease(self.root / 'runtime.lock')
 
-    def configured(self):
+    def mode(self):
+        return bridge.load_config(self.root)['mode']
+
+    def managed_configured(self):
         return (self.root / 'runtime-manifest.json').is_file() and all((self.home / p).is_file() for p in CORE_FILES)
+
+    def configured(self):
+        if self.mode() == 'external':
+            return bridge.external_configured(self.root)
+        return self.managed_configured()
+
+    def configure_bridge(self, payload):
+        with self.lock:
+            if self.owner is not None and self.owner.running() and payload.get('mode') == 'external':
+                raise ValueError('请先停止由本项目启动的 NapCat，再切换到外部桥接模式')
+            saved = bridge.save_config(self.root, payload)
+            self.error = ''
+            result = self.status()
+            if saved['mode'] == 'external':
+                result['externalSetup'] = bridge.plugin_setup_details(self.root)
+            return result
+
+    def external_plugin_setup(self):
+        with self.lock:
+            return bridge.plugin_setup_details(self.root)
 
     def prepare(self, source, qq=''):
         with self.lock:
@@ -243,6 +267,8 @@ class Runtime:
 
     def start(self):
         with self.lock:
+            if self.mode() == 'external':
+                raise ValueError('外部 NapCat 模式不由本程序启动，请在外部环境或 Docker 中启动 NapCat')
             if self.owner is not None and not self.owner.running():
                 self.owner.close()
                 self.owner = None
@@ -310,7 +336,11 @@ class Runtime:
             return None
 
     def status(self):
-        result = dict(prepared=self.configured(), running=self.owner is not None and self.owner.running(),
+        external = bridge.public_config(self.root)
+        mode = external['mode']
+        managed_running = self.owner is not None and self.owner.running()
+        result = dict(mode=mode, managedSupported=external['managedSupported'], external=external,
+                      prepared=self.configured(), running=False if mode == 'external' else managed_running,
                       connected=False, account=None, message=self.error,
                       runtimeHome=str(self.home), integrationVersion=INTEGRATION_REVISION,
                       frameworkSource=str(self.bundled) if all((self.bundled / name).is_file() for name in CORE_FILES) else '',
@@ -318,12 +348,22 @@ class Runtime:
         try:
             status = self.client.status()
             result.update(connected=True, account=status.get('account'), busy=status.get('busy'),
-                          capabilities=status.get('capabilities'), message='已连接 NapCat')
+                          capabilities=status.get('capabilities'),
+                          message='已连接外部 NapCat' if mode == 'external' else '已连接 NapCat')
             if not (status.get('account') or {}).get('uin') or (status.get('account') or {}).get('online') is False:
-                result['message'] = 'NapCat 已启动，请在 QQ 窗口登录或完成账号验证'
+                result['message'] = (
+                    '已连接外部 NapCat，请在外部 NapCat / QQ 中完成登录或验证'
+                    if mode == 'external'
+                    else 'NapCat 已启动，请在 QQ 窗口登录或完成账号验证'
+                )
         except (ValueError, ConnectionError):
             if not result['message']:
-                if self.owner is not None and not result['running']:
+                if mode == 'external':
+                    if not result['prepared']:
+                        result['message'] = '请先配置外部 NapCat 连接并加载 GroupRecap 插件'
+                    else:
+                        result['message'] = '未连接到外部 NapCat，请确认容器或服务已启动且端口可达'
+                elif self.owner is not None and not result['running']:
                     result['message'] = 'QQ/NapCat 已退出。请先正常退出其他 QQ，再点击“启动连接”；仍失败时查看本项目日志'
                 else:
                     result['message'] = '正在启动或等待 QQ 登录' if result['running'] else 'NapCat 未连接'

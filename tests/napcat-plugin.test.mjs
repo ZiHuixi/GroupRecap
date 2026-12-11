@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { makeHandler } from '../app/napcat/plugin/index.mjs';
+import { mkdtempSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { makeHandler, resolveBridgeConfig, plugin_init, plugin_cleanup } from '../app/napcat/plugin/index.mjs';
 
 test('authentication, origin, allowlist, busy gate and original ID preservation', async () => {
   let release;
@@ -118,4 +121,47 @@ test('URL fallback uses account-scoped native QQ keys and never the engine rkey 
     await query();assert.equal(fetches,2);
     assert.equal(external,0);
   }finally{server.closeAllConnections();await new Promise(r=>server.close(r))}
+});
+
+test('resolveBridgeConfig supports optional host, port, endpoint and env overrides', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gr-plugin-'));
+  const token = 'a'.repeat(64);
+  const envToken = 'b'.repeat(64);
+  try {
+    assert.throws(() => resolveBridgeConfig(dir, {}), /invalid_configuration/);
+    const envOnly = resolveBridgeConfig(dir, {
+      GROUPRECAP_NAPCAT_TOKEN: envToken,
+      GROUPRECAP_NAPCAT_HOST: '0.0.0.0',
+      GROUPRECAP_NAPCAT_PORT: '18980',
+    });
+    assert.deepEqual(envOnly, { token: envToken, host: '0.0.0.0', port: 18980, endpoint: '' });
+
+    writeFileSync(join(dir, 'bridge.json'), JSON.stringify({ token, endpoint: join(dir, 'ep.json') }));
+    assert.deepEqual(resolveBridgeConfig(dir, {}), { token, host: '127.0.0.1', port: 0, endpoint: join(dir, 'ep.json') });
+
+    writeFileSync(join(dir, 'bridge.json'), JSON.stringify({ token, host: '0.0.0.0', port: 18981 }));
+    assert.deepEqual(resolveBridgeConfig(dir, {}), { token, host: '0.0.0.0', port: 18981, endpoint: '' });
+
+    assert.throws(() => resolveBridgeConfig(dir, { GROUPRECAP_NAPCAT_PORT: '70000' }), /invalid_configuration/);
+    assert.throws(() => resolveBridgeConfig(dir, { GROUPRECAP_NAPCAT_PORT: 'abc' }), /invalid_configuration/);
+
+    const probe = http.createServer();
+    await new Promise(r => probe.listen(0, '127.0.0.1', r));
+    const freePort = probe.address().port;
+    await new Promise(r => probe.close(r));
+    writeFileSync(join(dir, 'bridge.json'), JSON.stringify({ token, host: '127.0.0.1', port: freePort }));
+    await plugin_init({ pluginPath: dir, core: { selfInfo: { uin: '123', nick: 'docker' }, context: {}, apis: {} } });
+    try {
+      const res = await fetch(`http://127.0.0.1:${freePort}/status`, { headers: { Authorization: `Bearer ${token}` } });
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.equal(body.service, 'groupreport-napcat');
+      assert.equal(body.account.uin, '123');
+      assert.equal(existsSync(join(dir, 'ep.json')), false);
+    } finally {
+      await plugin_cleanup();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

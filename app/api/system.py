@@ -349,11 +349,13 @@ def reveal_storage(request: Request, body: dict = Body(...)):
     try:
         relative = body.get('path')
         if relative == '':
-            os.startfile(root)
+            if not exports_module.open_in_file_manager(root):
+                raise OSError('file manager unavailable')
         else:
             path, info = storage_path(root, relative)
             if stat.S_ISDIR(info.st_mode):
-                os.startfile(path)
+                if not exports_module.open_in_file_manager(path):
+                    raise OSError('file manager unavailable')
             elif not exports_module.reveal_in_explorer(path):
                 raise OSError('file manager unavailable')
     except ValueError as error:

@@ -1067,6 +1067,7 @@ class History:
         media = None
         if self.spec.get('prefetchMedia') and not self.cancel.is_set():
             from ..corpus.snapshot import open_export
+            from .bridge import media_mappings
             from .media import prefetch_originals
             from ..infra.log import get
             logger = get('history')
@@ -1075,7 +1076,8 @@ class History:
             try:
                 export = open_export(self.root.parents[1], dataset.as_dict())
                 cache = self.root.parents[2] / 'cache' / 'napcat-media'
-                media = prefetch_originals(export, cache, self.cancel, limit=100, seconds=30)
+                mappings = media_mappings(self.root.parents[1])
+                media = prefetch_originals(export, cache, self.cancel, limit=100, seconds=30, mappings=mappings)
                 logger.info('素材预取 %s · 缓存就绪 %d 张 · 尝试 %d 张',
                             self.job_id[:8], media['ready'], media['attempted'])
             except (OSError, ValueError, sqlite3.Error):

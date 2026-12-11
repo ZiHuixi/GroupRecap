@@ -5,7 +5,10 @@ import os
 from pathlib import Path
 import re
 import string
-import winreg
+try:
+    import winreg
+except ImportError:
+    winreg = None
 
 XWECHAT_DIRNAME = 'xwechat_files'
 DB_STORAGE = 'db_storage'
@@ -19,6 +22,8 @@ class DiscoveryError(ValueError):
 
 
 def _reg_value(path, name):
+    if winreg is None:
+        return None
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_READ) as key:
             return winreg.QueryValueEx(key, name)[0]

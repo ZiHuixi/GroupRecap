@@ -8,10 +8,14 @@ against the first page HMAC of the database it claims to open before it is used.
 from __future__ import annotations
 
 import ctypes
-import ctypes.wintypes as wt
 import re
 import struct
 import sys
+
+if sys.platform == 'win32':
+    import ctypes.wintypes as wt
+else:
+    wt = None
 
 from .cipher import KEY_SIZE, PAGE_SIZE, SALT_SIZE, verify_key
 
@@ -33,68 +37,63 @@ MEM_COMMIT = 0x1000
 READABLE_PROTECT = {0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80}
 TH32CS_SNAPPROCESS = 0x00000002
 
-if sys.platform != 'win32':  # pragma: no cover - the product only ships for Windows.
-    raise ImportError('Windows WeChat key recovery needs the Windows API')
+if sys.platform == 'win32':
+    _kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    _advapi32 = ctypes.WinDLL('advapi32', use_last_error=True)
 
-_kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
-_advapi32 = ctypes.WinDLL('advapi32', use_last_error=True)
+    class _Luid(ctypes.Structure):
+        _fields_ = [('LowPart', wt.DWORD), ('HighPart', wt.LONG)]
 
+    class _LuidAndAttributes(ctypes.Structure):
+        _fields_ = [('Luid', _Luid), ('Attributes', wt.DWORD)]
 
-class _Luid(ctypes.Structure):
-    _fields_ = [('LowPart', wt.DWORD), ('HighPart', wt.LONG)]
+    class _TokenPrivileges(ctypes.Structure):
+        _fields_ = [('PrivilegeCount', wt.DWORD), ('Privileges', _LuidAndAttributes * 1)]
 
+    class _MemoryBasicInformation(ctypes.Structure):
+        _fields_ = [('BaseAddress', ctypes.c_uint64), ('AllocationBase', ctypes.c_uint64),
+                    ('AllocationProtect', wt.DWORD), ('_pad1', wt.DWORD),
+                    ('RegionSize', ctypes.c_uint64), ('State', wt.DWORD),
+                    ('Protect', wt.DWORD), ('Type', wt.DWORD), ('_pad2', wt.DWORD)]
 
-class _LuidAndAttributes(ctypes.Structure):
-    _fields_ = [('Luid', _Luid), ('Attributes', wt.DWORD)]
+    class _ProcessEntry32(ctypes.Structure):
+        _fields_ = [('dwSize', wt.DWORD), ('cntUsage', wt.DWORD), ('th32ProcessID', wt.DWORD),
+                    ('th32DefaultHeapID', ctypes.c_size_t), ('th32ModuleID', wt.DWORD),
+                    ('cntThreads', wt.DWORD), ('th32ParentProcessID', wt.DWORD),
+                    ('pcPriClassBase', ctypes.c_long), ('dwFlags', wt.DWORD),
+                    ('szExeFile', ctypes.c_char * 260)]
 
-
-class _TokenPrivileges(ctypes.Structure):
-    _fields_ = [('PrivilegeCount', wt.DWORD), ('Privileges', _LuidAndAttributes * 1)]
-
-
-class _MemoryBasicInformation(ctypes.Structure):
-    _fields_ = [('BaseAddress', ctypes.c_uint64), ('AllocationBase', ctypes.c_uint64),
-                ('AllocationProtect', wt.DWORD), ('_pad1', wt.DWORD),
-                ('RegionSize', ctypes.c_uint64), ('State', wt.DWORD),
-                ('Protect', wt.DWORD), ('Type', wt.DWORD), ('_pad2', wt.DWORD)]
-
-
-class _ProcessEntry32(ctypes.Structure):
-    _fields_ = [('dwSize', wt.DWORD), ('cntUsage', wt.DWORD), ('th32ProcessID', wt.DWORD),
-                ('th32DefaultHeapID', ctypes.c_size_t), ('th32ModuleID', wt.DWORD),
-                ('cntThreads', wt.DWORD), ('th32ParentProcessID', wt.DWORD),
-                ('pcPriClassBase', ctypes.c_long), ('dwFlags', wt.DWORD),
-                ('szExeFile', ctypes.c_char * 260)]
-
-
-_kernel32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
-_kernel32.OpenProcess.restype = wt.HANDLE
-_kernel32.GetCurrentProcess.argtypes = []
-_kernel32.GetCurrentProcess.restype = wt.HANDLE
-_kernel32.CloseHandle.argtypes = [wt.HANDLE]
-_kernel32.CloseHandle.restype = wt.BOOL
-_kernel32.ReadProcessMemory.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_void_p,
-                                        ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
-_kernel32.ReadProcessMemory.restype = wt.BOOL
-_kernel32.VirtualQueryEx.argtypes = [wt.HANDLE, ctypes.c_void_p,
-                                    ctypes.POINTER(_MemoryBasicInformation), ctypes.c_size_t]
-_kernel32.VirtualQueryEx.restype = ctypes.c_size_t
-_kernel32.CreateToolhelp32Snapshot.argtypes = [wt.DWORD, wt.DWORD]
-_kernel32.CreateToolhelp32Snapshot.restype = wt.HANDLE
-_kernel32.Process32First.argtypes = [wt.HANDLE, ctypes.POINTER(_ProcessEntry32)]
-_kernel32.Process32First.restype = wt.BOOL
-_kernel32.Process32Next.argtypes = [wt.HANDLE, ctypes.POINTER(_ProcessEntry32)]
-_kernel32.Process32Next.restype = wt.BOOL
-_kernel32.K32GetProcessMemoryInfo.argtypes = [wt.HANDLE, ctypes.c_void_p, wt.DWORD]
-_kernel32.K32GetProcessMemoryInfo.restype = wt.BOOL
-_advapi32.OpenProcessToken.argtypes = [wt.HANDLE, wt.DWORD, ctypes.POINTER(wt.HANDLE)]
-_advapi32.OpenProcessToken.restype = wt.BOOL
-_advapi32.LookupPrivilegeValueW.argtypes = [wt.LPCWSTR, wt.LPCWSTR, ctypes.POINTER(_Luid)]
-_advapi32.LookupPrivilegeValueW.restype = wt.BOOL
-_advapi32.AdjustTokenPrivileges.argtypes = [wt.HANDLE, wt.BOOL, ctypes.POINTER(_TokenPrivileges),
-                                           wt.DWORD, ctypes.POINTER(_TokenPrivileges),
-                                           ctypes.POINTER(wt.DWORD)]
-_advapi32.AdjustTokenPrivileges.restype = wt.BOOL
+    _kernel32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+    _kernel32.OpenProcess.restype = wt.HANDLE
+    _kernel32.GetCurrentProcess.argtypes = []
+    _kernel32.GetCurrentProcess.restype = wt.HANDLE
+    _kernel32.CloseHandle.argtypes = [wt.HANDLE]
+    _kernel32.CloseHandle.restype = wt.BOOL
+    _kernel32.ReadProcessMemory.argtypes = [wt.HANDLE, ctypes.c_void_p, ctypes.c_void_p,
+                                            ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+    _kernel32.ReadProcessMemory.restype = wt.BOOL
+    _kernel32.VirtualQueryEx.argtypes = [wt.HANDLE, ctypes.c_void_p,
+                                         ctypes.POINTER(_MemoryBasicInformation), ctypes.c_size_t]
+    _kernel32.VirtualQueryEx.restype = ctypes.c_size_t
+    _kernel32.CreateToolhelp32Snapshot.argtypes = [wt.DWORD, wt.DWORD]
+    _kernel32.CreateToolhelp32Snapshot.restype = wt.HANDLE
+    _kernel32.Process32First.argtypes = [wt.HANDLE, ctypes.POINTER(_ProcessEntry32)]
+    _kernel32.Process32First.restype = wt.BOOL
+    _kernel32.Process32Next.argtypes = [wt.HANDLE, ctypes.POINTER(_ProcessEntry32)]
+    _kernel32.Process32Next.restype = wt.BOOL
+    _kernel32.K32GetProcessMemoryInfo.argtypes = [wt.HANDLE, ctypes.c_void_p, wt.DWORD]
+    _kernel32.K32GetProcessMemoryInfo.restype = wt.BOOL
+    _advapi32.OpenProcessToken.argtypes = [wt.HANDLE, wt.DWORD, ctypes.POINTER(wt.HANDLE)]
+    _advapi32.OpenProcessToken.restype = wt.BOOL
+    _advapi32.LookupPrivilegeValueW.argtypes = [wt.LPCWSTR, wt.LPCWSTR, ctypes.POINTER(_Luid)]
+    _advapi32.LookupPrivilegeValueW.restype = wt.BOOL
+    _advapi32.AdjustTokenPrivileges.argtypes = [wt.HANDLE, wt.BOOL, ctypes.POINTER(_TokenPrivileges),
+                                                wt.DWORD, ctypes.POINTER(_TokenPrivileges),
+                                                ctypes.POINTER(wt.DWORD)]
+    _advapi32.AdjustTokenPrivileges.restype = wt.BOOL
+else:  # pragma: no cover - Windows WeChat key recovery requires the Windows API.
+    _kernel32 = None
+    _advapi32 = None
 
 
 class KeyRecoveryError(RuntimeError):
@@ -103,6 +102,8 @@ class KeyRecoveryError(RuntimeError):
 
 def enable_debug_privilege():
     """Best effort. Reading another process's memory usually needs an elevated token."""
+    if _kernel32 is None or _advapi32 is None:
+        return False
     token = wt.HANDLE()
     if not _advapi32.OpenProcessToken(_kernel32.GetCurrentProcess(), 0x0020 | 0x0008, ctypes.byref(token)):
         return False
@@ -129,6 +130,8 @@ def client_processes():
     The client starts helper processes; the main one holds the configuration object
     and is the largest by a wide margin.
     """
+    if _kernel32 is None:
+        return []
     snapshot = _kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
     if not snapshot:
         return []
@@ -295,6 +298,8 @@ class KeyRecoverer:
                     position = data.find(pattern, position + 1)
 
     def recover(self):
+        if sys.platform != 'win32' or _kernel32 is None:
+            raise KeyRecoveryError('微信数据库自动读取仅支持 Windows 客户端')
         if not self.salts:
             raise KeyRecoveryError('没有找到需要解密的微信数据库')
         # Reading another process's memory usually works without elevation when the

@@ -13,6 +13,7 @@ import uuid
 
 from PIL import Image
 
+from .bridge import map_media_path, media_mappings
 from .client import Client, AccountChanged, BridgeBusy, BridgeTimeout, ConnectionError, LoginRequired
 from .runtime import atomic_json
 from ..media import cdn
@@ -30,17 +31,24 @@ class ImageDecodeError(ValueError):
     pass
 
 
-def local_path(value):
+def local_path(value, mappings=()):
     # Native QQ caches are local. Never follow a supplied network share.
-    if not isinstance(value, str) or not value or value.startswith(('\\\\', '//')):
+    if isinstance(value, Path):
+        if not value.is_absolute():
+            raise ValueError('图片源文件必须是本机绝对路径')
+        return value
+    if not isinstance(value, str) or not value or '\0' in value or value.startswith(('\\\\', '//')):
         raise ValueError('缺少本机图片源文件')
+    mapped = map_media_path(value, mappings)
+    if mapped is not None:
+        return mapped
     path = Path(value)
     if not path.is_absolute():
         raise ValueError('图片源文件必须是本机绝对路径')
     return path
 
 
-def accept_image(data, key, pic, *, source=None, bound=False):
+def accept_image(data, key, pic, *, source=None, bound=False, mappings=()):
     """Exact bytes first; tightly linked full-size static QQ transcodes second.
 
     picType=2000 is GIF in QQ's native enum. Never replace its animation with
@@ -57,12 +65,20 @@ def accept_image(data, key, pic, *, source=None, bound=False):
                 or getattr(image, 'n_frames', 1) != 1):
             raise ValueError('图片尺寸或类型与原消息不符')
     if source is not None:
-        path = local_path(source)
+        path = local_path(source, mappings=mappings)
         thumbs = pic.get('thumbPath') or {}
         # QQ's size 0 entry is the original, even though the map is named
         # thumbPath; nonzero sizes are previews.
-        thumbs = [v for k, v in thumbs.items() if str(k) != '0'] if isinstance(thumbs, dict) else [thumbs]
-        if (any(str(path).casefold() == str(x).casefold() for x in thumbs)
+        raw_thumbs = [v for k, v in thumbs.items() if str(k) != '0'] if isinstance(thumbs, dict) else [thumbs]
+        thumb_candidates = set()
+        for item in raw_thumbs:
+            thumb_candidates.add(str(item).casefold())
+            try:
+                thumb_candidates.add(str(local_path(item, mappings=mappings)).casefold())
+            except ValueError:
+                pass
+        source_keys = {str(path).casefold(), str(source).casefold()}
+        if (bool(source_keys & thumb_candidates)
                 or any('thumb' in part.casefold() for part in path.parts)):
             raise ValueError('不能用缩略图代替原图')
         # QQ keeps re-encoded originals in Ori under the message's digest name.
@@ -115,7 +131,7 @@ def original_paths(pic):
     return (pic.get('sourcePath'), thumbs.get('0') if isinstance(thumbs, dict) else None)
 
 
-def prefetch_originals(export, folder, cancel, *, limit, seconds):
+def prefetch_originals(export, folder, cancel, *, limit, seconds, mappings=()):
     """Warm the same original-image cache used by the report editor."""
     deadline = time.monotonic() + seconds
     def stopped():
@@ -138,9 +154,9 @@ def prefetch_originals(export, folder, cancel, *, limit, seconds):
                 if stopped():
                     return None
                 try:
-                    path = local_path(name)
+                    path = local_path(name, mappings=mappings)
                     data = read_image(path)
-                    kind = accept_image(data, key, pic, source=path)
+                    kind = accept_image(data, key, pic, source=name, mappings=mappings)
                     return data, 'napcat-message-source-reencoded' if kind == 'reencoded' else 'napcat-local-md5'
                 except (OSError, ValueError):
                     continue
@@ -218,6 +234,7 @@ def fetch(paths, snapshot, selected, export, job):
     with store.LOCK:
         saved = store.state(paths, snapshot['analysisId'])
     options = settings(selected['options'])
+    mappings = media_mappings(paths.root / 'napcat')
     client, remote = Client(paths.root / 'napcat'), cdn.Client()
     last_query = 0.0
     online_skip_reason = ''
@@ -259,11 +276,11 @@ def fetch(paths, snapshot, selected, export, job):
                     continue
                 seen.add(value.casefold())
                 try:
-                    path = local_path(value)
+                    path = local_path(value, mappings=mappings)
                     if root := qq_original_root(path):
                         roots.add(root)
                     source = read_image(path)
-                    kind = accept_image(source, key, pic, source=value)
+                    kind = accept_image(source, key, pic, source=value, mappings=mappings)
                     evidence = 'napcat-local-md5' if kind == 'md5' else 'napcat-message-source-reencoded'
                     return render_local(key, source, evidence)
                 except (OSError, ValueError):
@@ -317,7 +334,7 @@ def fetch(paths, snapshot, selected, export, job):
             ident, pic = refs[key][pos]
             try:
                 result = query(ident, key, deadline, download=True, downloadTimeoutMs=7000)
-                candidate = read_image(local_path(result.get('path')))
+                candidate = read_image(local_path(result.get('path'), mappings=mappings))
                 binding = result.get('binding') or {}
                 bound = (binding.get('account') == str(account) and binding.get('group') == str(group)
                          and binding.get('message') == ident and binding.get('md5') == key
