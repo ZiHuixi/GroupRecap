@@ -28,7 +28,10 @@
   function identity(inst,pid,box){
     var who=member(pid),mbti=row(inst,'play.mbti::main',pid),count=row(inst,'msg.count::main',pid),days=row(inst,'life.activePeople::personal',pid),chars=row(inst,'msg.chars::main',pid),names=row(inst,'person.rename::main',pid);
     var front=E('div','pr-identity-front'),back=E('div','pr-identity-back');back.hidden=true;
-    var ident=E('div','pr-ident pr-reveal'),label=E('div');A(label,E('p','pr-kicker','PERSONAL RECAP'),btn(U.iconText(who.name,'up-right'),function(){var list=E('div','pr-names');(valid(names)&&names.names||[who.name]).forEach(function(n){A(list,E('p','',n));});A(list,E('small','','记录中出现过的名字，排列不代表时间顺序。'));dialog('这些名字，都是这位',list);},'pr-name-button'));A(ident,face(pid,'pr-self'),label);A(front,ident);
+    var ident=E('div','pr-ident pr-reveal'),label=E('div');
+    var hasHistory=valid(names)&&Array.isArray(names.names)&&names.names.length>1;
+    A(label,E('p','pr-kicker','PERSONAL RECAP'),hasHistory?btn(U.iconText(who.name,'up-right'),function(){var list=E('div','pr-names');names.names.forEach(function(n){A(list,E('p','',n));});A(list,E('small','','记录中出现过的名字，排列不代表时间顺序。'));dialog('这些名字，都是这位',list);},'pr-name-button'):E('p','pr-name-static',who.name));
+    A(ident,face(pid,'pr-self'),label);A(front,ident);
     var letters=E('div','pr-letter-block pr-reveal');
     if(valid(mbti)&&mbti.type){var type=btn('',function(){flip(true);},'pr-type');type.setAttribute('aria-label',mbti.type+'，查看行为坐标');A(type,E('h1','',mbti.type),E('span','pr-type-hint',U.iconText('群聊行为字母卡','up-right')));A(letters,type);}
     else{A(letters,E('h1','pr-no-type','这次，\n你说了'),E('p','pr-no-type-note',mbti&&mbti.state==='insufficient'?'字母卡样本还不够，先看实际记录。':'从这段群聊里的实际记录开始。'));}
@@ -51,7 +54,19 @@
     var top=row(inst,'pack.top::personal',pid),total=row(inst,'pack.count::main',pid),emoji=row(inst,'emoji.top::personal',pid),faceTop=row(inst,'face.top::personal',pid),media=data.media||{},images=media.images||{},selected=(media.personal||{})[pid]||[],published=valid(top)?top.top||[]:[],items=published.filter(function(r){return images[r.md5]&&selected.some(function(s){return s.md5===r.md5;});}),batch=0;
     var head=heading('THE REACTION FOLDER',inst.options.title);head.classList.add('pr-reveal');A(box,head);var metrics=E('div','pr-gallery-metrics pr-reveal');A(metrics,E('strong','',valid(total)?num(total.value):'—'),E('span','','次表情包'),rank(inst,total),E('span','pr-inventory',valid(top)&&top.distinct!=null?num(top.distinct)+' 种用过的图':''));A(box,metrics);
     var wall=E('div','pr-sticker-wall pr-reveal');wall.classList.toggle('pr-six-images',items.length===6);A(box,wall);var bar=E('div','pr-gallery-bar pr-reveal');A(bar,face(pid,'pr-gallery-self'),E('span','pr-gallery-caption','常用原图 '+Math.min(8,items.length)+' / '+selected.length+' · 保留实际次数'));if(items.length>8)A(bar,btn('换一组',function(){batch++;paint();}));A(box,bar,commentary(inst,pid));
-    function paint(){U.clear(wall);wall.classList.toggle('pr-few-images',items.length<4);if(!items.length){var fallback=E('div','pr-gallery-fallback');if(valid(emoji)&&emoji.glyph)A(fallback,E('strong','',emoji.glyph),E('p','','常用 Emoji · '+num(emoji.value)+' 次'));else if(valid(faceTop))A(fallback,E('strong','','☺'),E('p','',faceTop.display));else A(fallback,E('strong','','…'));A(fallback,E('p','pr-note',valid(total)&&total.value===0?'这段记录里，没有发送表情包。':'这次没有可展示的个人原图，已有次数仍保留。'));A(wall,fallback);return;}
+    function paint(){U.clear(wall);wall.classList.toggle('pr-few-images',items.length<4);if(!items.length){
+      var fallback=E('div','pr-gallery-fallback');
+      var faceCollection=data.faceCollection||'qq-faces';
+      var faceKey=valid(faceTop)?(faceTop.faceId||String(faceTop.label||'').replace(/^\/|^\[|\]$/g,'')):'';
+      if(!faceKey&&valid(faceTop)&&Array.isArray(faceTop.top)&&faceTop.top[0])faceKey=faceTop.top[0].faceId||String(faceTop.top[0].label||'').replace(/^\/|^\[|\]$/g,'');
+      var faceUrl=faceKey&&window.REPORT_SHARED_ASSETS?window.REPORT_SHARED_ASSETS.image(faceCollection,faceKey):'';
+      var preferFace=valid(faceTop)&&faceUrl&&(!valid(emoji)||!emoji.glyph||(Number(faceTop.value)||0)>=(Number(emoji.value)||0));
+      if(preferFace){var faceImg=E('img','pr-gallery-face');faceImg.src=faceUrl;faceImg.alt=faceTop.label||data.faceLabel||'自带表情';A(fallback,faceImg,E('p','',faceTop.display));}
+      else if(valid(emoji)&&emoji.glyph)A(fallback,E('strong','',emoji.glyph),E('p','','常用 Emoji · '+num(emoji.value)+' 次'));
+      else if(valid(faceTop)){if(faceUrl){var fImg=E('img','pr-gallery-face');fImg.src=faceUrl;fImg.alt=faceTop.label||data.faceLabel||'自带表情';A(fallback,fImg);}else A(fallback,E('span','pr-gallery-face-tag',String(faceTop.label||faceKey||data.faceLabel||'自带表情').replace(/^\//,'')));A(fallback,E('p','',faceTop.display));}
+      else A(fallback,E('strong','','…'));
+      A(fallback,E('p','pr-note',valid(total)&&total.value===0?'这段记录里，没有发送表情包。':'这次没有可展示的个人原图，已有次数仍保留。'));A(wall,fallback);return;
+    }
       var start=batch*8%items.length,show=items.slice(start,start+8);if(show.length<Math.min(8,items.length))show=show.concat(items.slice(0,Math.min(8,items.length)-show.length));show.forEach(function(r,i){var tile=E('figure','pr-sticker tile-'+i),source=images[r.md5];if(source){var b=btn('',function(){var content=E('div','pr-lightbox'),img=E('img');img.src=source;img.alt='个人常用表情包';A(content,img,E('p','','实际发送 '+num(r.count)+' 次'));dialog('常用的这一张',content);},'pr-sticker-image');b.setAttribute('aria-label','放大表情包，发送 '+r.count+' 次');var image=E('img');image.src=source;image.alt='';image.loading='lazy';image.onerror=function(){image.remove();b.textContent='原图未加载';};A(b,image);A(tile,b);}else A(tile,E('span','pr-image-missing','原图未收录'));A(tile,E('figcaption','',num(r.count)+' 次'));A(wall,tile);});}
     paint();
   }
@@ -138,8 +153,17 @@
     }
   }
   function extras(inst,pid,box){
-    A(box,title(inst,'AND A FEW MORE NUMBERS'));var picks=[['emote.count::main','四类表情'],['social.replySent::main','发出回复'],['social.replyRecv::main','收到回复'],['msg.recall::main','撤回次数'],['word.punctOnly::main','纯标点消息'],['rec.copyPaste::main','重复粘贴'],['social.forward::main','合并消息搬运工'],['time.night::main','深夜份额']],grid=E('div','pr-extra-grid pr-reveal');
-    picks.forEach(function(p){var r=row(inst,p[0],pid),tile=btn('',function(){var content=E('div','pr-stat-detail'),spec=data.reader.outputs[p[0]];A(content,E('strong','',display(r)),E('p','',spec.description));if(valid(r)&&r.rank!=null)A(content,note('全群第 '+r.rank+' / '+r.of+' 名'));if(r&&r.state==='insufficient')A(content,note('已有 '+num(r.n)+' 个样本，需要 '+num(r.minN)+' 个。'));dialog(p[1],content);},'pr-extra');A(tile,E('span','',p[1]),E('strong','',display(r)),rank(inst,r));A(grid,tile);});A(box,grid);var newcomer=row(inst,'life.newcomers::people',pid);if(valid(newcomer)&&newcomer.joined)A(box,note('这段时间加入群聊 · 入群后发言 '+num(newcomer.value)+' 条 · '+num(newcomer.days)+' 天活跃'));
+    A(box,title(inst,'AND A FEW MORE NUMBERS'));
+    var emoteLabel=(data.capabilities&&!data.capabilities.includes('emote.market_face'))?'表情总计':'四类表情';
+    var picks=[['emote.count::main',emoteLabel],['social.replySent::main','发出回复'],['social.replyRecv::main','收到回复'],['msg.recall::main','撤回次数'],['word.punctOnly::main','纯标点消息'],['rec.copyPaste::main','重复粘贴'],['social.forward::main','合并消息搬运工'],['time.night::main','深夜份额']];
+    var extrasPool=[['media.voiceLength::main','语音总时长'],['share.miniApp::personal','常发小程序'],['share.videoFeed::personal','常发视频号'],['share.article::personal','常发公众号'],['play.wallet::main','红包与转账'],['play.solitaire::main','群接龙'],['media.call::main','音视频通话']];
+    var activeExtras=extrasPool.filter(function(item){var r=row(inst,item[0],pid);return valid(r)&&Number(r.value)>0;});
+    if(activeExtras.length){
+      var replaceable=[4,5,6].filter(function(idx){var cur=row(inst,picks[idx][0],pid);return !(valid(cur)&&Number(cur.value)>0);});
+      activeExtras.slice(0,Math.min(3,replaceable.length)).forEach(function(item,i){picks[replaceable[i]]=item;});
+    }
+    var grid=E('div','pr-extra-grid pr-reveal');
+    picks.forEach(function(p){var r=row(inst,p[0],pid),tile=btn('',function(){var content=E('div','pr-stat-detail'),spec=(data.reader.outputs||{})[p[0]];A(content,E('strong','',display(r)),E('p','',spec?spec.description:''));if(valid(r)&&r.rank!=null)A(content,note('全群第 '+r.rank+' / '+r.of+' 名'));if(r&&r.state==='insufficient')A(content,note('已有 '+num(r.n)+' 个样本，需要 '+num(r.minN)+' 个。'));dialog(p[1],content);},'pr-extra');A(tile,E('span','',p[1]),E('strong','',display(r)),rank(inst,r));A(grid,tile);});A(box,grid);var newcomer=row(inst,'life.newcomers::people',pid);if(valid(newcomer)&&newcomer.joined)A(box,note('这段时间加入群聊 · 入群后发言 '+num(newcomer.value)+' 条 · '+num(newcomer.days)+' 天活跃'));
     A(box,btn(U.iconText('查看全部个人数据','up-right'),function(){var content=E('div','pr-all-data'),groups=new Map();Object.entries(inst.inputs||{}).forEach(function(p){var source=p[1].personalSource,spec=data.reader.outputs[source];if(!spec)return;if(!groups.has(spec.domain))groups.set(spec.domain,[]);groups.get(spec.domain).push([source,spec]);});groups.forEach(function(items,domain){var d=E('details');A(d,E('summary','',domain+' · '+items.length+' 项'));d.addEventListener('toggle',function(){if(!d.open||d.dataset.loaded)return;d.dataset.loaded='true';items.forEach(function(p){var r=row(inst,p[0],pid),line=E('div','pr-data-line');A(line,E('span','',p[1].name),E('strong','',display(r)),rank(inst,r));if(r&&r.state==='insufficient')A(line,note('样本 '+num(r.n)+' / '+num(r.minN)));A(d,line);});});A(content,d);});dialog('个人数据明细',content);},'pr-all-data-open pr-button'),stamp(pid),commentary(inst,pid));
   }
   function closing(inst,pid,box){

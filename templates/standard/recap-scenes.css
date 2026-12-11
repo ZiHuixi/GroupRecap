@@ -220,3 +220,221 @@ body:has(.recap-sc) #navigation{display:none}
 .rc-page-memes .rc-expression-wall .rc-quote-meta { font-size: 2.65cqw; line-height: 1.25; }
 .rc-page-memes .rc-expression-wall .rc-quote .rc-text-button { line-height: 1.15; min-height: 0; }
 .rc-batch-unneeded { visibility: hidden; }
+
+/* Group avatar in cover and ending. */
+.rc-group-header { display: flex; align-items: center; gap: 3cqw; min-width: 0; flex: none; }
+.rc-group-header .rc-group-name { flex: 1; min-width: 0; }
+.rc-group-avatar {
+  position: relative; display: inline-flex; flex: none;
+  width: 12cqw; height: 12cqw; border-radius: 50%; overflow: hidden;
+  background: var(--rc-soft); border: 1px solid var(--rc-line);
+}
+.rc-group-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.rc-page-ending .rc-group-avatar { width: 11cqw; height: 11cqw; }
+
+/* Pat-tail pills in recap-actions. */
+.rc-pat-tails { display: flex; flex-wrap: wrap; gap: 1.5cqw; flex: none; }
+.rc-pat-tail {
+  display: inline-flex; align-items: center;
+  padding: .8cqw 2.4cqw; border-radius: 99px;
+  background: #f2f3fc; border: 1px solid #dfe2fa;
+  font-size: 2.5cqw; line-height: 1.4; color: var(--rc-accent);
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* Zero-sticker text-only fallback in recap-stickers. */
+.rc-sticker-text-list { display: flex; flex-direction: column; flex: 1; justify-content: center; gap: 3.2cqw; min-height: 0; }
+.rc-sticker-text-row { display: flex; flex-direction: column; gap: 1.2cqw; }
+.rc-sticker-text-head { display: flex; align-items: baseline; gap: 2.5cqw; }
+.rc-sticker-text-count { font-size: 5.2cqw; font-weight: 500; letter-spacing: -.04em; color: var(--rc-ink); }
+.rc-sticker-text-head .rc-note { margin-left: auto; font-size: 2.6cqw; }
+.rc-sticker-text-row .rc-track { margin: 0; height: 3px; }
+
+/* Ending builtin-face fallback when sticker images are absent. */
+.rc-ending-faces {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3cqw;
+  margin: 3cqw 0; transform: rotate(-2deg); flex: none;
+}
+.rc-ending-face {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2cqw;
+  padding: 2.5cqw 2cqw; background: var(--rc-soft); border: 1px solid var(--rc-line); border-radius: 2cqw;
+}
+.rc-ending-face:nth-child(2) { transform: translateY(-2cqw) rotate(4deg); background: #f0f1ff; border-color: #dfe2fa; }
+.rc-ending-face img { width: 12cqw; height: 12cqw; object-fit: contain; display: block; }
+.rc-ending-face span { font-size: 2.4cqw; color: var(--rc-muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Curated WeChat scene 1: Voice (acoustic waveform bars + longest strip). */
+.rc-page-voice .rc-content { gap: 2.6cqw; }
+.rc-page-voice .rc-switch-body { gap: 2.4cqw; }
+.rc-voice-hero {
+  display: flex; align-items: center; justify-content: space-between; gap: 3cqw; flex: none;
+  padding: 2.8cqw 3.5cqw; background: #f2f3fc; border-left: 3px solid var(--rc-accent);
+  border-radius: 0 2cqw 2cqw 0;
+}
+.rc-voice-hero-meta { display: flex; flex-direction: column; gap: 1.2cqw; min-width: 0; }
+.rc-voice-hero-label { font-size: 2.4cqw; letter-spacing: .04em; color: var(--rc-accent); font-weight: 500; }
+.rc-voice-hero-meta .rc-person { font-size: 2.9cqw; }
+.rc-voice-hero-meta .rc-avatar { width: 6cqw; height: 6cqw; font-size: 2.6cqw; }
+.rc-voice-hero-val { font-size: 9.2cqw; line-height: 1; font-weight: 500; letter-spacing: -.06em; color: var(--rc-accent); white-space: nowrap; }
+.rc-voice-bars { display: flex; flex-direction: column; flex: 1; justify-content: space-evenly; gap: 2cqw; min-height: 0; }
+.rc-voice-bar-row { display: flex; flex-direction: column; gap: 1.2cqw; min-width: 0; }
+.rc-voice-bar-head { display: grid; grid-template-columns: 4.5cqw 7.5cqw minmax(0, 1fr) auto; align-items: center; gap: 2cqw; }
+.rc-voice-bar-head .rc-avatar { width: 7.5cqw; height: 7.5cqw; font-size: 2.9cqw; }
+.rc-voice-bar-head .rc-name { font-size: 3.1cqw; }
+.rc-voice-bar-metrics { display: flex; align-items: baseline; gap: 1.5cqw; white-space: nowrap; }
+.rc-voice-bar-val { font-size: 4.6cqw; font-weight: 500; letter-spacing: -.04em; color: var(--rc-ink); }
+.rc-voice-bar-sub { font-size: 2.4cqw; color: var(--rc-muted); }
+.rc-voice-wave {
+  position: relative; height: 3.2cqw; margin-left: 14cqw;
+  background: repeating-linear-gradient(90deg, #e7e7ef 0 2px, transparent 2px 5px);
+  overflow: hidden;
+}
+.rc-voice-wave-fill {
+  display: block; height: 100%;
+  background: repeating-linear-gradient(90deg, var(--rc-accent) 0 2px, transparent 2px 5px);
+}
+.rc-voice-bar-row:first-child .rc-voice-bar-val { color: var(--rc-accent); }
+.rc-page-voice .rc-text-button { font-size: 2.6cqw; min-height: 5cqw; padding: 0; }
+
+/* Curated WeChat scene 2: Shares (Mini-App & Articles stacked editorial cards). */
+.rc-page-shares .rc-content { gap: 2.4cqw; }
+.rc-page-shares .rc-switch-body { gap: 2.2cqw; }
+.rc-share-summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 2cqw; flex: none;
+  font-size: 2.6cqw; color: var(--rc-muted); padding-bottom: 1.2cqw; border-bottom: 1px solid var(--rc-line);
+}
+.rc-share-stack {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: 1.35fr 1fr 1fr; gap: 2.8cqw; flex: 1; min-height: 0;
+}
+.rc-share-card {
+  display: flex; flex-direction: column; justify-content: space-between; gap: 1.4cqw;
+  text-align: left; font: inherit; color: var(--rc-ink); cursor: pointer;
+  background: #f4f4f8; border: 1px solid var(--rc-line); border-radius: 2cqw;
+  padding: 2.4cqw 3cqw; min-width: 0; min-height: 0; transform: rotate(-1.4deg);
+  transition: border-color .2s, background .2s;
+}
+.rc-share-card:hover { border-color: var(--rc-accent); }
+.rc-share-card:nth-child(2n) { transform: rotate(1.4deg); }
+.rc-share-card:first-child {
+  grid-column: 1 / -1; transform: rotate(-.8deg);
+  background: var(--rc-accent); border-color: var(--rc-accent); color: #fff;
+}
+.rc-share-bar {
+  display: flex; justify-content: space-between; align-items: center; gap: 1.5cqw;
+  padding-bottom: 1.2cqw; border-bottom: 1px solid var(--rc-line);
+  font-size: 2.1cqw; color: var(--rc-muted);
+}
+.rc-share-card:first-child .rc-share-bar { border-bottom-color: #ffffff40; color: #dfe2ff; }
+.rc-share-name {
+  font-size: 3.7cqw; font-weight: 500; line-height: 1.28; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.rc-share-card:first-child .rc-share-name { font-size: 6cqw; }
+.rc-share-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 1.5cqw; }
+.rc-share-count { font-size: 5.8cqw; font-weight: 500; letter-spacing: -.05em; line-height: 1.1; }
+.rc-share-card:first-child .rc-share-count { font-size: 9cqw; }
+.rc-share-card:first-child .rc-value-unit { color: #dfe2ff; }
+.rc-share-hint { font-size: 2.2cqw; color: var(--rc-muted); white-space: nowrap; }
+.rc-share-card:first-child .rc-share-hint { color: #dfe2ff; }
+.rc-page-shares .rc-text-button { font-size: 2.6cqw; min-height: 5cqw; padding: 0; }
+
+/* Curated WeChat scene 3: VideoFeed (cinema-ticket / reel stack). */
+.rc-page-videofeed .rc-content { gap: 2.4cqw; }
+.rc-reel-summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 2cqw; flex: none;
+  font-size: 2.6cqw; color: var(--rc-muted); padding-bottom: 1.2cqw; border-bottom: 1px solid var(--rc-line);
+}
+.rc-live-badge {
+  display: inline-flex; align-items: center; padding: .5cqw 2cqw; border-radius: 99px;
+  background: #eceeff; color: var(--rc-accent); font-size: 2.3cqw; font-weight: 500; white-space: nowrap;
+}
+.rc-reel-stack { display: flex; flex-direction: column; flex: 1; justify-content: space-between; gap: 2cqw; min-height: 0; }
+.rc-reel-card {
+  position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 1cqw;
+  flex: 1; min-height: 0; padding: 2.2cqw 3.2cqw; text-align: left; font: inherit; color: var(--rc-ink);
+  cursor: pointer; background: #fff; border: 1px solid var(--rc-line); border-left: 3px solid #202026;
+  border-radius: 1.2cqw; transition: border-color .2s;
+}
+.rc-reel-card:hover { border-color: var(--rc-accent); }
+.rc-reel-card:nth-child(2n) { margin-left: 2.5cqw; background: #f8f8fb; }
+.rc-reel-card:first-child {
+  flex: 1.35; background: var(--rc-accent); border-color: var(--rc-accent); color: #fff;
+  transform: rotate(-.7deg);
+}
+.rc-reel-top { display: flex; align-items: center; justify-content: space-between; gap: 2cqw; }
+.rc-reel-no { font-size: 2.1cqw; letter-spacing: .06em; color: var(--rc-muted); }
+.rc-reel-card:first-child .rc-reel-no { color: #dfe2ff; }
+.rc-live-pill {
+  padding: .3cqw 1.6cqw; border-radius: 99px; font-size: 2cqw; font-weight: 500;
+  background: #eceeff; color: var(--rc-accent);
+}
+.rc-reel-card:first-child .rc-live-pill { background: #ffffff28; color: #fff; }
+.rc-reel-creator {
+  font-size: 4cqw; font-weight: 500; line-height: 1.25;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.rc-reel-card:first-child .rc-reel-creator { font-size: 5.6cqw; }
+.rc-reel-bottom { display: flex; align-items: baseline; justify-content: space-between; gap: 2cqw; }
+.rc-reel-people { font-size: 2.4cqw; color: var(--rc-muted); }
+.rc-reel-card:first-child .rc-reel-people { color: #dfe2ff; }
+.rc-reel-count { font-size: 5.2cqw; font-weight: 500; letter-spacing: -.045em; line-height: 1; }
+.rc-reel-card:first-child .rc-reel-count { font-size: 7.4cqw; }
+.rc-reel-card:first-child .rc-value-unit { color: #dfe2ff; }
+.rc-page-videofeed .rc-text-button { font-size: 2.6cqw; min-height: 5cqw; padding: 0; }
+
+/* Curated WeChat scene 4: Wallet (editorial ledger + two-segment proportion bars). */
+.rc-page-wallet .rc-content { gap: 2.6cqw; }
+.rc-wallet-hero {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 2cqw 4cqw; flex: none;
+  padding: 3cqw 3.5cqw; background: var(--rc-soft); border-top: 2px solid var(--rc-ink);
+}
+.rc-wallet-stat { display: flex; flex-direction: column; gap: .8cqw; min-width: 0; }
+.rc-wallet-stat + .rc-wallet-stat { border-left: 1px solid var(--rc-line); padding-left: 4cqw; }
+.rc-wallet-stat span { font-size: 2.6cqw; color: var(--rc-muted); }
+.rc-wallet-stat strong { font-size: 8.8cqw; line-height: 1.08; font-weight: 500; letter-spacing: -.06em; color: var(--rc-ink); }
+.rc-wallet-stat:first-child strong { color: var(--rc-accent); }
+.rc-wallet-caption { grid-column: 1 / -1; margin: 0; padding-top: 1.4cqw; border-top: 1px solid var(--rc-line); font-size: 2.4cqw; color: var(--rc-muted); }
+.rc-wallet-list { display: flex; flex-direction: column; flex: 1; justify-content: space-evenly; gap: 1.8cqw; min-height: 0; }
+.rc-wallet-row { display: flex; flex-direction: column; gap: .9cqw; min-width: 0; }
+.rc-wallet-head { display: grid; grid-template-columns: 4.5cqw 7.5cqw minmax(0, 1fr) auto; align-items: center; gap: 2cqw; }
+.rc-wallet-head .rc-avatar { width: 7.5cqw; height: 7.5cqw; font-size: 2.9cqw; }
+.rc-wallet-head .rc-name { font-size: 3.1cqw; }
+.rc-wallet-head .rc-rank-value { font-size: 4.5cqw; }
+.rc-wallet-bar { display: flex; height: 4px; margin-left: 14cqw; background: #eeeeF5; overflow: hidden; border-radius: 2px; }
+.rc-wallet-seg-rp { display: block; height: 100%; background: var(--rc-accent); }
+.rc-wallet-seg-tr { display: block; height: 100%; background: #202026; }
+.rc-wallet-sub { margin: 0 0 0 14cqw; font-size: 2.35cqw; color: var(--rc-muted); line-height: 1.4; }
+.rc-page-wallet .rc-text-button { font-size: 2.6cqw; min-height: 5cqw; padding: 0; }
+
+/* Curated WeChat scene 5: Gatherings (Solitaire & Voice/Video Calls). */
+.rc-page-gatherings .rc-content { gap: 2.4cqw; }
+.rc-page-gatherings .rc-switch-body { gap: 2.4cqw; }
+.rc-gathering-hero {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4cqw; flex: none;
+  padding: 2.6cqw 3.2cqw; background: var(--rc-soft); border-left: 3px solid var(--rc-accent);
+}
+.rc-gathering-hero > div { display: flex; flex-direction: column; gap: .8cqw; min-width: 0; }
+.rc-gathering-hero > div + div { border-left: 1px solid var(--rc-line); padding-left: 4cqw; }
+.rc-gathering-hero span { font-size: 2.5cqw; color: var(--rc-muted); }
+.rc-gathering-hero strong { font-size: 8.2cqw; line-height: 1.1; font-weight: 500; letter-spacing: -.055em; color: var(--rc-ink); }
+.rc-gathering-hero > div:first-child strong { color: var(--rc-accent); }
+.rc-solitaire-chips {
+  display: flex; flex-wrap: nowrap; gap: 1.6cqw; overflow-x: auto; flex: none;
+  padding-bottom: 1cqw; scrollbar-width: thin;
+}
+.rc-solitaire-chip {
+  flex: none; max-width: 56cqw; padding: 1.4cqw 2.8cqw; border-radius: 99px;
+  border: 1px solid var(--rc-line); background: #fff; color: var(--rc-ink);
+  font: inherit; font-size: 2.5cqw; line-height: 1.4; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.rc-solitaire-chip:hover { border-color: var(--rc-accent); color: var(--rc-accent); }
+.rc-call-list { display: flex; flex-direction: column; flex: 1; justify-content: space-evenly; gap: 2cqw; min-height: 0; }
+.rc-call-row { display: flex; flex-direction: column; gap: .8cqw; padding-bottom: 1.4cqw; border-bottom: 1px solid var(--rc-line); }
+.rc-call-row:last-child { border-bottom: 0; }
+.rc-call-row .rc-rank-head { grid-template-columns: 4.5cqw 7.5cqw minmax(0, 1fr) auto; gap: 2cqw; }
+.rc-call-row .rc-avatar { width: 7.5cqw; height: 7.5cqw; font-size: 2.9cqw; }
+.rc-call-row .rc-name { font-size: 3.1cqw; }
+.rc-call-row .rc-rank-value { font-size: 4.5cqw; }
+.rc-call-sub { margin: 0 0 0 14cqw; font-size: 2.4cqw; color: var(--rc-muted); line-height: 1.4; }
