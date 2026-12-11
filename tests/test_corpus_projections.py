@@ -288,3 +288,36 @@ def test_native_gap_summary_restores_original_evidence(tmp_path):
         finally:
             CURRENT_BUILD.reset(token)
             close_readers()
+
+
+def test_report_quality_observations_exclude_zero_seq_from_seq_low(tmp_path):
+    from app.measure.datasets.report import ReportDataset, quality_observations
+
+    with Corpus(corpus_path(tmp_path, corpus_id('123', '456')), account='123', group='456') as corpus:
+        records = [
+            dict(raw(1, '迁移1'), msgSeq='0'),
+            dict(raw(2, '迁移2'), msgSeq='0'),
+            *(dict(raw(n, f'消息{n}'), msgSeq=str(97 + n)) for n in range(3, 9)),
+        ]
+        corpus.ingest(records)
+        corpus.project()
+        sequence = MessageSequence(corpus.path, corpus.freeze(0, 2**53, 'zero seq qa'))
+        export = SimpleNamespace(messages=list(sequence))
+        identity = build_identity_index(export.messages)
+        stats = SimpleNamespace(as_dict=lambda: {})
+        baseline = ReportDataset.build(export, identity, list(sequence), stats)
+        raw_baseline = quality_observations(export.messages)
+        assert raw_baseline['no_seq'] == 2
+        assert raw_baseline['valid_seqs'] == 6
+        assert raw_baseline['seq_low'] == 100
+        assert raw_baseline['seq_high'] == 105
+        export.messages = sequence
+        store = ArtifactStore(tmp_path / 'derived')
+        token = CURRENT_BUILD.set((store, 'zero-seq-qa'))
+        try:
+            actual = ReportDataset.build(export, identity, sequence, stats)
+            assert plain(actual) == plain(baseline)
+            assert plain(quality_observations(sequence)) == plain(raw_baseline)
+        finally:
+            CURRENT_BUILD.reset(token)
+            close_readers()

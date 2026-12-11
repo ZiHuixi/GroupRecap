@@ -49,7 +49,7 @@ GAP_PROBE_PAGE = 100
 GAP_MERGE_SECONDS = 15 * 60
 GAP_WINDOW_SLACK = 5
 ANOMALY_KEYS = frozenset((
-    'skippedUnsequenced', 'skippedOutOfRange', 'skippedOutOfOrder',
+    'skippedUnsequenced', 'savedUnsequenced', 'skippedOutOfRange', 'skippedOutOfOrder',
     'skippedGapProbes', 'boundaryCursorFallbacks',
 ))
 FORWARD_QUERY_LIMIT = 120
@@ -484,9 +484,12 @@ class History:
                     dict(valueType=type(raw['msgId']).__name__, valueShape=ident_shape, **meta))
         seq, seq_shape, _ = self._parse_positive_int(raw['msgSeq'], 2**63 - 1)
         if seq is None:
-            category = 'unsequenced' if seq_shape == 'zero' else 'fatal'
-            return (category, 'invalid_field', 'msgSeq',
-                    dict(valueType=type(raw['msgSeq']).__name__, valueShape=seq_shape, **meta))
+            if seq_shape == 'zero' and meta.get('sendStatus') == 2:
+                seq = 0
+            else:
+                category = 'unsequenced' if seq_shape == 'zero' else 'fatal'
+                return (category, 'invalid_field', 'msgSeq',
+                        dict(valueType=type(raw['msgSeq']).__name__, valueShape=seq_shape, **meta))
         stamp, time_shape, time_digits = self._parse_positive_int(raw['msgTime'], 2**63 - 1)
         if stamp is None:
             extra = dict(meta)
@@ -550,19 +553,39 @@ class History:
                 query_mode or stage)
             return result
 
-        if (allow_before_end and stage == 'page' and out_of_range == invalid_count
-                and all(item[4].get('direction') == 'before' for item in issues)):
+        if (allow_before_end and stage == 'page'
+                and all(item[1] == 'unsequenced'
+                        or (item[1] == 'out_of_range' and item[4].get('direction') == 'before')
+                        for item in issues)):
+            self._note_anomaly('skippedUnsequenced', unsequenced)
             self._note_anomaly('skippedOutOfRange', out_of_range)
             from ..infra.log import get
             get('history').warning(
-                '聊天获取 %s · 分页返回记录均早于区间起点，按段尾收束 · page=%d count=%d mode=%s',
-                self.job_id[:8], len(messages), out_of_range, query_mode or stage)
+                '聊天获取 %s · 分页返回记录均早于区间起点或无序号，按段尾收束 · page=%d unseq=%d outOfRange=%d mode=%s',
+                self.job_id[:8], len(messages), unsequenced, out_of_range, query_mode or stage)
+            return []
+
+        if stage == 'edge' and unsequenced == invalid_count:
+            self._note_anomaly('skippedUnsequenced', unsequenced)
+            from ..infra.log import get
+            get('history').warning(
+                '聊天获取 %s · 首尾样本均为无序号本地消息，已跳过 · page=%d unseq=%d mode=%s',
+                self.job_id[:8], len(messages), unsequenced, query_mode or stage)
             return []
 
         fail_with(issues)
 
     def save(self, row, records, cursor=None, *, accepted_probe=None):
         started = time.monotonic()
+        unseq_ids = {r[0] for r in records if r[1] == 0}
+        existing_unseq = 0
+        if unseq_ids:
+            ids = tuple(unseq_ids)
+            for offset in range(0, len(ids), 500):
+                batch = ids[offset:offset + 500]
+                placeholders = ','.join('?' for _ in batch)
+                existing_unseq += self.db.execute(
+                    f'SELECT COUNT(*) FROM messages WHERE id IN ({placeholders})', batch).fetchone()[0]
         try:
             checkpoint = (self.job_id, row['id'], cursor) if cursor is not None else None
             self.message_count += self.corpus.ingest(
@@ -572,6 +595,9 @@ class History:
                                   recovery='checkpoint_preserved', evidence=error_evidence(error)) from None
         finally:
             self.metrics['saveSeconds'] += time.monotonic() - started
+        new_unseq = len(unseq_ids) - existing_unseq
+        if new_unseq > 0:
+            self._note_anomaly('savedUnsequenced', new_unseq)
         if self.avatars is not None:
             self.avatars.add(record[3].get('senderUin') for record in records)
         if cursor is not None and started - self.last_progress >= 2:
@@ -589,10 +615,11 @@ class History:
             messages, exhausted = self.request('historyById', message=oldest[0], **page_limit)
             records = self.validate(messages, cursor=cursor, stage='boundary', query_mode='history_by_id')
             same = [r for r in records if r[1] == cursor and row['start'] <= r[2] <= row['end']]
-            older = [r for r in records if r[1] < cursor]
+            unsequenced = [r for r in records if r[1] == 0 and row['start'] <= r[2] <= row['end']]
+            older = [r for r in records if 0 < r[1] < cursor]
             added = {r[0] for r in same} - seen
-            if same:
-                self.save(row, same, cursor)
+            if same or unsequenced:
+                self.save(row, [*same, *unsequenced], cursor)
             seen.update(added)
             if older:
                 in_range_older = [r[1] for r in older if row['start'] <= r[2] <= row['end']]
@@ -607,7 +634,8 @@ class History:
             if not added:
                 if page_limit and len(messages) >= BOUNDARY_PROBE_PAGE:
                     continue
-                if len(records) == 1 and records[0][0] == oldest[0]:
+                sequenced_records = [r for r in records if r[1] > 0]
+                if len(sequenced_records) == 1 and sequenced_records[0][0] == oldest[0]:
                     return False
                 raise NativeError('同序号消息游标没有前进，保留断点而不跳过边界')
         raise NativeError('同序号消息超过补读页数预算')
@@ -627,7 +655,8 @@ class History:
 
     def confirm_oldest_edge(self, row, boundary):
         records = self.read_edge(row, ascending=True)
-        if records and min(record[1] for record in records) == boundary and self.edge_matches(records):
+        sequenced = [record[1] for record in records if record[1] > 0]
+        if records and sequenced and min(sequenced) == boundary and self.edge_matches(records):
             return records
         return None
 
@@ -694,7 +723,18 @@ class History:
             checked_boundary = None
             boundary_fallback = None
             tried_oldest_edge = False
-            next_cursor = min(r[1] for r in records)
+            page_capacity = min(page_capacity, self.page_size)
+            sequenced = [r for r in records if r[1] > 0]
+            if not sequenced:
+                self.save(row, records, cursor)
+                if exhausted or len(messages) < page_capacity:
+                    break
+                if row['end'] - row['start'] + 1 > WEEK:
+                    self.allow_dense_merge = False
+                if self.split(row, min_span=60):
+                    return False
+                raise NativeError('单页无序号历史消息达到上限，保留断点')
+            next_cursor = min(r[1] for r in sequenced)
             oldest = min(r[2] for r in records)
             newest = max(r[2] for r in records)
             if not exhausted and not row['pages'] and self.active_range is not None:
@@ -707,7 +747,6 @@ class History:
             if exhausted:
                 break
             window = row['end'] - row['start'] + 1
-            page_capacity = min(page_capacity, self.page_size)
             short_first = not cursor and len(records) * 2 < page_capacity and newest - oldest >= window // 2
             short_tail = saw_full_page and 0 < next_cursor < cursor and len(records) < page_capacity
             saw_full_page = saw_full_page or len(records) >= page_capacity
@@ -740,9 +779,10 @@ class History:
         with self.db:
             self.db.execute('UPDATE segments SET status="complete",error="" WHERE id=?', (row['id'],))
             self.db.execute('INSERT INTO capture_checks(segment_id,edges) VALUES(?,?)', (row['id'], edges))
+        return True
 
-    def split(self, row):
-        if row['end'] - row['start'] + 1 < 7200 or self.db.execute('SELECT COUNT(*) FROM segments WHERE task_id=?',(self.job_id,)).fetchone()[0] >= 8191:
+    def split(self, row, *, min_span=7200):
+        if row['end'] - row['start'] + 1 < max(2, min_span) or self.db.execute('SELECT COUNT(*) FROM segments WHERE task_id=?',(self.job_id,)).fetchone()[0] >= 8191:
             return False
         middle = (row['start'] + row['end']) // 2
         with self.db:
@@ -848,7 +888,7 @@ class History:
             parameters.extend(sequence_bounds)
         return self.db.execute(f'''WITH ordered AS (
             SELECT seq,ts,LAG(seq) OVER sequence AS prev_seq,LAG(ts) OVER sequence AS prev_ts
-            FROM {source} WHERE ts BETWEEN ? AND ? {scope}
+            FROM {source} WHERE ts BETWEEN ? AND ? AND seq > 0 {scope}
             WINDOW sequence AS (ORDER BY seq,ts))
             SELECT prev_seq,seq,MIN(prev_ts,ts) AS start,MAX(prev_ts,ts) AS end
             FROM ordered WHERE seq-prev_seq>? OR (seq-prev_seq>1 AND EXISTS(
@@ -1004,7 +1044,9 @@ class History:
                             self.active_range = dict(start=row['start'], end=row['end'])
                             self.page_time_bounds = None
                             self.state('running', '正在从 QQ 读取并保存聊天记录')
-                            self.fetch_segment(row)
+                            if not self.fetch_segment(row):
+                                self.page_time_bounds = None
+                                break
                             self.page_time_bounds = None
                             history_seconds = None
                             failures = self.metrics.get('nativeFailures', 0) - prior_failures
@@ -1253,6 +1295,8 @@ class History:
             warnings.append(f"{coverage['unconfirmedEdges']} 个区间缺少首尾样本")
         if failures:
             warnings.append(f'{failures} 处合并转发未展开')
+        if anomalies.get('savedUnsequenced'):
+            warnings.append(f"已收录 {anomalies['savedUnsequenced']} 条无序号历史消息（不参与序号缺口核验）")
         if anomalies.get('skippedUnsequenced'):
             warnings.append(f"已跳过 {anomalies['skippedUnsequenced']} 条无序号本地消息")
         filtered = anomalies.get('skippedOutOfRange', 0) + anomalies.get('skippedOutOfOrder', 0)

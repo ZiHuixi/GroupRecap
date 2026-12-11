@@ -2274,3 +2274,108 @@ def test_prepare_and_status_expose_non_blocking_qq_version_warning(tmp_path, mon
         assert '高于' in status['qqVersionWarning'] and '9.9.22 ~ 9.9.37' in status['qqVersionWarning']
     finally:
         runtime.close()
+
+
+def test_paged_all_zero_sent_tail_resumes_from_checkpoint_and_ignores_seq_gaps(tmp_path):
+    sequenced = [dict(message(i, seq=100000 + i), msgTime=str(BASE + 1000 + i), sendStatus=2) for i in range(1, 51)]
+    tail_zero = [
+        dict(message(1000 + i), msgSeq='0', msgTime=str(BASE + i), msgType=2, subMsgType=1, sendStatus=2)
+        for i in range(1, 68)
+    ]
+    fake = Fake([*sequenced, *tail_zero], cap=100)
+    h = task(tmp_path, fake)
+    try:
+        # Simulate resuming from an existing paused checkpoint where sequenced messages were saved
+        # and the next paged query hits a 67-item all-zero msgSeq tail.
+        row = h.db.execute('SELECT * FROM segments WHERE task_id=?', (h.job_id,)).fetchone()
+        h.corpus.ingest(sequenced, checkpoint=(h.job_id, row['id'], 100001))
+        h.message_count = h.count()
+
+        state = h.run()
+        assert state['status'] == 'complete_with_warnings'
+        assert state['messages'] == 117
+        assert '已收录 67 条无序号历史消息（不参与序号缺口核验）' in state['message']
+        assert h.gaps() == []
+        verification = json.loads((h.root / 'verification.json').read_text(encoding='utf-8'))
+        assert verification['anomalies']['savedUnsequenced'] == 67
+        assert verification['coverage']['suspectedGaps'] == 0
+    finally:
+        h.close()
+
+
+def test_mixed_zero_seq_and_boundary_keep_cursor_positive(tmp_path):
+    m1 = dict(message(1, seq=10), msgTime=str(BASE + 10), sendStatus=2)
+    m2a = dict(message(2, seq=20), msgTime=str(BASE + 20), sendStatus=2)
+    m2b = dict(message(3, seq=20), msgTime=str(BASE + 21), sendStatus=2)
+    sent_zero = dict(message(4), msgSeq='0', msgTime=str(BASE + 5), msgType=2, subMsgType=1, sendStatus=2)
+    local_zero = dict(message(5), msgSeq='0', msgTime=str(BASE + 6), msgType=5, sendStatus=3)
+    fake = Fake([m1, m2a, m2b, sent_zero])
+
+    def hook(op, params):
+        if op == 'history' and not params.get('ascending') and params.get('count') != 10:
+            if params['cursor'] == '0':
+                return dict(result=0, msgList=[m2b, local_zero, sent_zero])
+            if params['cursor'] == '20':
+                return dict(result=0, msgList=[m2b])
+            if params['cursor'] == '19':
+                return dict(result=0, msgList=[m1])
+        if op == 'historyById':
+            return dict(result=0, msgList=[m2b, sent_zero, m2a, m1])
+
+    fake.hook = hook
+    h = task(tmp_path, fake)
+    try:
+        state = h.run()
+        assert state['status'] == 'complete_with_warnings'
+        assert state['messages'] == 4
+        assert state['anomalies']['savedUnsequenced'] == 1
+        assert state['anomalies']['skippedUnsequenced'] >= 1
+        assert any(op == 'history' and p.get('cursor') == '19' for op, p in fake.calls)
+    finally:
+        h.close()
+
+
+def test_full_page_all_zero_sent_messages_split_by_time(tmp_path):
+    zero_msgs = [
+        dict(message(i), msgSeq='0', msgTime=str(BASE + i * 3600), msgType=2, subMsgType=1, sendStatus=2)
+        for i in range(1, 121)
+    ]
+    fake = Fake(zero_msgs, cap=50)
+    h = task(tmp_path, fake)
+    h.page_size = 50
+    try:
+        state = h.run()
+        assert state['status'] == 'complete_with_warnings'
+        assert state['messages'] == 120
+        assert state['anomalies']['savedUnsequenced'] == 120
+        assert state['totalSegments'] > 1
+    finally:
+        h.close()
+
+
+def test_paged_all_zero_unsequenced_local_tail_closes_without_deadlock(tmp_path):
+    real = [dict(message(i, seq=10 + i), msgTime=str(BASE + 10 + i), sendStatus=2) for i in range(1, 6)]
+    local_only = [dict(message(90 + i), msgSeq='0', msgTime=str(BASE + i), msgType=5, sendStatus=3) for i in range(1, 4)]
+    fake = Fake(real)
+
+    def hook(op, params):
+        if op == 'history' and not params.get('ascending') and params.get('count') != 10:
+            if params['cursor'] == '11':
+                return dict(result=0, msgList=local_only)
+        if op == 'history' and params.get('ascending') and params.get('count') == 10:
+            return dict(result=0, msgList=local_only)
+
+    fake.hook = hook
+    h = task(tmp_path, fake)
+    try:
+        row = h.db.execute('SELECT * FROM segments WHERE task_id=?', (h.job_id,)).fetchone()
+        h.corpus.ingest(real, checkpoint=(h.job_id, row['id'], 11))
+        h.message_count = h.count()
+
+        state = h.run()
+        assert state['status'] == 'complete_with_warnings'
+        assert state['messages'] == 5
+        assert state['anomalies']['skippedUnsequenced'] >= 3
+        assert 'savedUnsequenced' not in state.get('anomalies', {})
+    finally:
+        h.close()

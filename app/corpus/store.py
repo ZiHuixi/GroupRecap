@@ -147,7 +147,10 @@ class Corpus:
         changed = []
         old_sender = json.loads(previous['native_sender']) if previous else {}
         if previous is None:
-            changed.extend((('ids', str(raw['msgId'])), ('seqs', str(int(raw['msgSeq'])))))
+            changed.append(('ids', str(raw['msgId'])))
+            seq_num = int(raw['msgSeq'])
+            if seq_num > 0:
+                changed.append(('seqs', str(seq_num)))
         elif any(old_sender.get(key) != (raw.get(key) or '') for key in
                  ('senderUin', 'sendMemberName', 'sendNickName')):
             changed.append(('ids', str(raw['msgId'])))

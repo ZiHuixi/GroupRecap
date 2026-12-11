@@ -99,9 +99,9 @@ def _native_observations(messages, store):
         db.create_function('is_blank', 1, lambda text: not text.strip(), deterministic=True)
         table = _scope_table(messages)
         sums = db.execute(f"""SELECT
-            count(CASE WHEN m.seq>=0 THEN 1 END),
-            count(DISTINCT CASE WHEN m.seq>=0 THEN m.seq END),
-            min(CASE WHEN m.seq>=0 THEN m.seq END),max(CASE WHEN m.seq>=0 THEN m.seq END),
+            count(CASE WHEN m.seq>0 THEN 1 END),
+            count(DISTINCT CASE WHEN m.seq>0 THEN m.seq END),
+            min(CASE WHEN m.seq>0 THEN m.seq END),max(CASE WHEN m.seq>0 THEN m.seq END),
             count(CASE WHEN coalesce(json_extract(s.value,'$.uin'),'')='' THEN 1 END),
             count(CASE WHEN coalesce(json_extract(s.value,'$.group_card'),'')='' THEN 1 END),
             count(CASE WHEN coalesce(json_extract(s.value,'$.nickname'),'')='' THEN 1 END),
@@ -193,7 +193,7 @@ def _raw_observations(messages):
     for position, m in enumerate(fact_rows(messages, ('seq', 'sender', 'message_id', 'text', 'is_system', 'is_recalled', 'kind', 'reply_to', 'card_title', 'card_url', 'resources'))):
         if external and position % 256 == 0:
             CURRENT_BUILD.get()[0].check_space()
-        if m.seq and str(m.seq).isdigit():
+        if m.seq and str(m.seq).isdigit() and int(m.seq) > 0:
             sequence = int(m.seq)
             if external:
                 sequence_db.execute('INSERT OR IGNORE INTO sequences VALUES(?)', (str(sequence),))
