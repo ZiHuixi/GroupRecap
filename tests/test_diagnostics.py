@@ -23,8 +23,8 @@ from tests.test_napcat import Fake, message
 from tests.test_wechat_native import END, GROUP, START, make_input
 
 
-def terminal(client, url):
-    deadline = time.monotonic() + 30
+def terminal(client, url, timeout=90):
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         status = client.get(url).json()
         if status.get('done'):

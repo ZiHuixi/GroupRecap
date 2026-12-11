@@ -156,7 +156,7 @@ def main():
                             finder.get_by_role('button', name='查找', exact=True).click()
                             page.wait_for_function('pid => STANDARD_PERSONAL.viewing() === pid', arg=who['pid'])
                             personal = page.get_by_role('main', name='个人群聊报告')
-                            assert personal.locator('.pr-name-button').inner_text().strip() == who['name']
+                            assert personal.locator('.pr-name-button, .pr-name-static').inner_text().strip() == who['name']
                             actual = personal.locator('[data-scene]').evaluate_all('nodes => nodes.map(node => node.dataset.scene)')
                             expected = page.evaluate('pid => QQ_STAGE.personalScenes(pid).map(scene => scene.id)', who['pid'])
                             assert actual == expected and actual
