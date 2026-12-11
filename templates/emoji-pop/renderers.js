@@ -34,12 +34,17 @@
     numeric: ['meme.numeric::personal', '常用数字表达', '出现次数'],
     replies: ['social.replySent::main', '发出引用'],
     lengths: ['msg.avgChars::main', '平均消息字数'],
+    voice: ['media.voiceLength::main', '语音总时长'],
     shared: ['pack.spread::personal', '先用后被跟用的图'],
     links: ['social.linkCount::main', '带链接的消息'],
+    shares: ['share.miniApp::personal', '常发小程序'],
+    videofeed: ['share.videoFeed::personal', '常发视频号'],
     faces: ['face.top::personal', '常用自带表情', '使用次数'],
     longreads: ['rec.longest::personal', '单条最长消息'],
     oldreplies: ['hist.necro::personal', '最久引用间隔', '相隔时长'],
-    forward: ['social.forward::main', '合并转发次数']
+    forward: ['social.forward::main', '合并转发次数'],
+    wallet: ['play.wallet::main', '红包与转账'],
+    gatherings: ['play.solitaire::main', '群接龙']
   };
   const coreStories = new Set(['volume', 'hours', 'ranking', 'pairs']);
   const resultStates = {
@@ -664,7 +669,7 @@
         if (profile) {
           const threshold = data.reader?.outputs?.[output('profile')]?.context?.longMessageChars;
           const help = button('聊天行为 · ' + profile, event => {
-            stories.detail(profile + ' · 群聊行为字母说明', stories.behaviorLegend(threshold), { opener: event.currentTarget });
+            stories.detail(profile + ' · 群聊行为字母说明', stories.behaviorLegend(threshold, data), { opener: event.currentTarget });
           }, 'personal-behavior-help');
           const mark = el('span', 'personal-behavior-help-mark', '?');
           mark.setAttribute('aria-hidden', 'true');
@@ -756,20 +761,52 @@
         const hour = clock?.hour;
         const hasPeak = Number.isInteger(hour) && (clock.bins?.[hour] ?? clock.value) > 0;
         const longest = row('longest');
+        const voiceLength = row('voiceLength');
+        const walletRow = row('wallet');
+        const miniAppRow = row('miniApp');
+        const voiceBadge = !voiceLength?.state && Number.isFinite(voiceLength?.value) && voiceLength.value > 0
+          ? stories.formatSeconds(voiceLength.value) : null;
+        const walletBadge = !walletRow?.state && Number.isFinite(walletRow?.value) && walletRow.value > 0
+          ? stories.fmt(walletRow.value) + ' 次' : null;
+        const miniAppBadge = !miniAppRow?.state && miniAppRow?.top ? miniAppRow.top : null;
+        const imgs = (row('pictures')?.top || []).filter(item => personalImages.has(item.md5) && data.media?.images?.[item.md5]).slice(0, 3);
         const highlightsData = [
           ['开口最多的时段', hasPeak ? String(hour).padStart(2, '0') + ':00' : null],
           ['最长一条消息', !longest?.state && Number.isFinite(longest?.value) ? stories.fmt(longest.value) + ' 字' : null],
           ['累计写下的文字', spaced(read('chars'))],
           ['发出的表情包', spaced(read('stickerUses'))]
-        ];
+        ].filter(([, value]) => value != null && value !== '' && value !== '—');
+        const extraHighlights = [
+          ['语音总时长', voiceBadge],
+          ['红包与转账', walletBadge],
+          ['常发小程序', miniAppBadge]
+        ].filter(([, value]) => value);
+        const maxHighlights = imgs.length ? 4 : 6;
+        for (const item of extraHighlights) {
+          if (highlightsData.length < maxHighlights) highlightsData.push(item);
+        }
         personalFacts(content, '', highlightsData, 'personal-keepsake-readings');
         const range = data.group?.selectedRange || data.group?.range || [];
         if (range.length) add(content, el('p', 'personal-keepsake-date', range.join(' — ')));
-        const imgs = (row('pictures')?.top || []).filter(item => personalImages.has(item.md5) && data.media?.images?.[item.md5]).slice(0, 3);
         if (imgs.length) {
           const frame = el('div', 'ending-photos');
           imgs.forEach(item => add(frame, stories.media(item, data, '个人常用表情包')));
           add(content, frame);
+        }
+        let posterStickers = imgs.map(item => ({ url: data.media.images[item.md5], count: item.count }));
+        if (!posterStickers.length) {
+          const faceRecord = row('face');
+          const faceCollection = data.faceCollection || 'qq-faces';
+          if (faceRecord && !faceRecord.state) {
+            const choices = (faceRecord.top || []).filter(item => item.label && Number.isFinite(item.count) && item.count > 0).slice(0, 2);
+            if (!choices.length && (faceRecord.faceId || faceRecord.label) && Number.isFinite(faceRecord.value) && faceRecord.value > 0) {
+              choices.push({ faceId: faceRecord.faceId, label: faceRecord.label, count: faceRecord.value });
+            }
+            posterStickers = choices.map(item => ({
+              url: window.REPORT_SHARED_ASSETS?.image(faceCollection, item.faceId || String(item.label || '').replace(/^\//, '')),
+              count: item.count
+            })).filter(item => item.url);
+          }
         }
         add(box, stories.keepsakeButton('预览个人纪念卡', {
           name, groupName: data.group?.name, messageCount, range: range.join(' — '), words,
@@ -782,9 +819,12 @@
           badges: [
             ['字数', !row('chars')?.state ? spaced(read('chars')) : null],
             ['表情包', !row('stickerUses')?.state ? spaced(read('stickerUses')) : null],
-            ['引用', !row('quotesSent')?.state ? spaced(read('quotesSent')) : null]
+            ['引用', !row('quotesSent')?.state ? spaced(read('quotesSent')) : null],
+            ['语音', voiceBadge],
+            ['红包转账', walletBadge],
+            ['小程序', miniAppBadge]
           ],
-          stickers: imgs.map(item => ({ url: data.media.images[item.md5], count: item.count }))
+          stickers: posterStickers
         }, 'story-action personal-closing-save'));
         break;
       }
@@ -1206,8 +1246,16 @@
         const banner = el('div', 'electric-ledger-hero');
         const headline = el('dl', 'electric-ledger-headline');
         const ledger = el('dl', 'personal-ledger');
+        const activeOnlyKeys = new Set(['语音条数', '语音时长', '音视频通话', '常发小程序', '常发视频号', '常发公众号', '群接龙', '红包与转账']);
         const order = ['发言', '字数', ...Object.keys(instance.inputs || {}).filter(key => !['发言', '字数', '作息', '常用词'].includes(key))];
-        const visible = order.filter(key => read(key) !== '—');
+        const visible = order.filter(key => {
+          if (read(key) === '—') return false;
+          if (activeOnlyKeys.has(key)) {
+            const record = row(key);
+            return Number.isFinite(record?.value) && record.value > 0;
+          }
+          return true;
+        });
         visible.filter(key => key === '发言' || key === '字数').forEach(key => {
           const metric = el('div', 'electric-ledger-metric');
           const reading = el('dd');
@@ -1237,7 +1285,8 @@
           add(signals, cell);
         });
         if (signals.children.length) add(content, signals);
-        visible.filter(key => key !== '发言' && key !== '字数').forEach(key => {
+        const ledgerKeys = visible.filter(key => key !== '发言' && key !== '字数');
+        const makeLedgerLine = key => {
           const line = el('div', 'personal-ledger-line');
           const reading = el('dd');
           const record = row(key);
@@ -1247,9 +1296,14 @@
           const value = key === '活跃日' ? activeDaysReading(record, read(key)) : el('strong', '', spaced(read(key)));
           add(reading, value, aside);
           add(line, el('dt', '', key), reading);
-          add(ledger, line);
-        });
-        if (ledger.children.length) add(content, ledger);
+          return line;
+        };
+        if (ledgerKeys.length > 7) {
+          stories.batch(content, ledgerKeys, 7, makeLedgerLine, { wall: ledger, minSize: 4 });
+        } else if (ledgerKeys.length) {
+          ledgerKeys.forEach(key => add(ledger, makeLedgerLine(key)));
+          add(content, ledger);
+        }
         if (!content.children.length) noPersonalData('这段时间暂无可展示的个人账目。', 'microphone');
         break;
       }
@@ -1292,6 +1346,16 @@
 
     const info = el('div', 'cover-info');
     const details = el('div', 'cover-details');
+    if (group.avatarUrl) {
+      const badge = el('span', 'cover-group-avatar');
+      const img = el('img');
+      img.src = group.avatarUrl;
+      img.alt = group.name ? group.name + '群头像' : '群头像';
+      img.referrerPolicy = 'no-referrer';
+      img.onerror = () => badge.remove();
+      add(badge, img);
+      add(details, badge);
+    }
     const faces = el('div', 'cover-member-row electric-cover-members');
     (data.roster || []).slice(0, 4).forEach(person => add(faces, stories.named(person.pid, person.name)));
     const actions = el('div', 'cover-actions');
