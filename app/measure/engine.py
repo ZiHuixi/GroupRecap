@@ -4,9 +4,10 @@ from __future__ import annotations
 from copy import deepcopy
 from collections import OrderedDict
 from dataclasses import asdict, dataclass
+import hashlib
 from typing import Callable, Mapping
 
-from ..declare.analysis import fingerprint, validate_cell
+from ..declare.analysis import canonical_json, fingerprint, validate_cell
 from ..declare.params import effective_values
 from ..declare.registry import ITEMS_BY_ID
 from ..declare.sources import SOURCES, WORD_ASSIGNMENT_PARAMS, effective_keys, shares_word_assignment, source_order
@@ -117,6 +118,51 @@ class SourceGraph:
         return self.materialize(names, params, signatures), signatures
 
 
+class ItemSignatures:
+    """One run's fixed settings and roster. Source digests may change during prebuild."""
+
+    def __init__(self, catalog, params, input_fingerprint, roster, capabilities):
+        self.catalog = catalog
+        self.params = params
+        self.input_fingerprint = input_fingerprint
+        self.capabilities = capabilities
+        self._roster = roster
+        self._roster_json = None
+        self._cache = {}
+
+    def get(self, key, signatures):
+        item = self.catalog[key]
+        sources = {name: signatures[name] for name in item.sources}
+        cached = self._cache.get(key)
+        if cached is not None and cached[0] == sources:
+            return cached[1]
+        if self._roster_json is None:
+            self._roster_json = canonical_json(self._roster).encode("utf-8")
+        recipe = RECIPES.get(key)
+        payload = {'item': key, 'revision': item.computeRevision,
+            'recipe': asdict(recipe) if recipe else None,
+            'metric': asdict(METRICS[recipe.metric]) if recipe else None,
+            'outputs': {name: output.schemaRevision for name, output in item.outputs.items()},
+            'input': self.input_fingerprint, 'params': self.params[key], 'sources': sources,
+            'roster': self._roster}
+        if self.capabilities is not None and (item.requires or item.optional):
+            relevant = set(item.requires) | set(item.optional)
+            payload['capabilities'] = sorted(self.capabilities & relevant)
+        # Stream the same sorted JSON object as fingerprint(payload), inserting the
+        # already encoded array verbatim. Hashing a roster digest would break old keys.
+        digest = hashlib.sha256(b'{')
+        for index, name in enumerate(sorted(payload)):
+            if index:
+                digest.update(b',')
+            digest.update(canonical_json(name).encode('utf-8'))
+            digest.update(b':')
+            digest.update(self._roster_json if name == 'roster' else canonical_json(payload[name]).encode('utf-8'))
+        digest.update(b'}')
+        signature = 'sha256:' + digest.hexdigest()
+        self._cache[key] = sources, signature
+        return signature
+
+
 class Engine:
     def __init__(self, graph: SourceGraph, computations: Mapping[str, Callable], *, catalog=None):
         self.graph = graph
@@ -164,12 +210,15 @@ class Engine:
         params = {key: effective_values(effective_keys(self.catalog[key]),
                   previous.get("params", {}).get(key), changes.get(key)) for key in wanted}
         self._share_word_assignment_params(params, previous.get('params', {}), changes)
+        item_signatures = ItemSignatures(self.catalog, params, input_fingerprint, roster, caps)
         reusable = {}
         if self.graph.prebuild:
             # A complete prior item needs no sources at all. In particular,
             # cache eviction must never turn a no-op reanalysis into a rebuild.
             build_wanted = []
             for key in wanted:
+                if should_stop and should_stop():
+                    raise InterruptedError("Analysis cancelled")
                 if key not in self.computations:
                     continue
                 item = self.catalog[key]
@@ -177,7 +226,7 @@ class Engine:
                     continue
                 try:
                     signatures = self.graph.signatures(item.sources, params[key], input_fingerprint)
-                    signature = self._signature(key, item, params[key], signatures, input_fingerprint, roster, caps)
+                    signature = item_signatures.get(key, signatures)
                     old = previous.get('results', {}).get(key, {})
                     if (old.get('status') == 'ok' and old.get('signature') == signature
                             and self._complete(item, previous, key, roster)):
@@ -189,7 +238,8 @@ class Engine:
                     # The ordinary per-item path owns error classification.
                     continue
                 build_wanted.append(key)
-            self.graph.prebuild(tuple(build_wanted), params, input_fingerprint, should_stop, progress, roster)
+            self.graph.prebuild(tuple(build_wanted), params, input_fingerprint, should_stop, progress,
+                                roster, item_signatures)
         measures, results, reused = {}, {}, []
         for index, key in enumerate(wanted):
             if should_stop and should_stop():
@@ -204,7 +254,7 @@ class Engine:
                 continue
             try:
                 signatures = self.graph.signatures(item.sources, params[key], input_fingerprint)
-                signature = self._signature(key, item, params[key], signatures, input_fingerprint, roster, caps)
+                signature = item_signatures.get(key, signatures)
                 result["signature"] = signature
                 old = previous.get("results", {}).get(key, {})
                 if reusable.get(key) == signature or (old.get("status") == "ok" and old.get("signature") == signature and self._complete(item, previous, key, roster)):
@@ -267,20 +317,6 @@ class Engine:
         with span('item', key):
             self.computations[key](Context(key, params, sources, signatures), writer)
             return writer.commit()
-
-    @staticmethod
-    def _signature(key, item, params, signatures, input_fingerprint, roster, capabilities=None):
-        recipe = RECIPES.get(key)
-        payload = {'item': key, 'revision': item.computeRevision,
-            'recipe': asdict(recipe) if recipe else None,
-            'metric': asdict(METRICS[recipe.metric]) if recipe else None,
-            'outputs': {name: output.schemaRevision for name, output in item.outputs.items()},
-            'input': input_fingerprint, 'params': params,
-            'sources': {name: signatures[name] for name in item.sources}, 'roster': roster}
-        if capabilities is not None and (item.requires or item.optional):
-            relevant = set(item.requires) | set(item.optional)
-            payload['capabilities'] = sorted(capabilities & relevant)
-        return fingerprint(payload)
 
     @staticmethod
     def _complete(item, previous, key, roster):

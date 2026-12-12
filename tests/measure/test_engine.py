@@ -1,11 +1,15 @@
 from copy import deepcopy
-from dataclasses import replace
+from dataclasses import asdict, replace
 
 import pytest
 
+from app.declare.analysis import fingerprint
 from app.declare.item import ItemDecl, OutputDecl
+from app.declare.metrics import METRICS
+from app.declare.recipes import RECIPES
+from app.declare.registry import ITEMS_BY_ID
 from app.measure.emit import Emit
-from app.measure.engine import Engine, SourceGraph
+from app.measure.engine import Engine, ItemSignatures, SourceGraph
 
 
 def item(key):
@@ -15,6 +19,63 @@ def item(key):
 
 def graph():
     return SourceGraph({"messages": lambda parents, params: [1, 2, 3]})
+
+
+def test_item_signatures_match_legacy_json_for_every_declared_item():
+    roster = [{'pid': 'a', 'name': '群友🏸', 'address': '01', 'aliases': ['换行\n"引号"', '甲'], 'messages': 3}]
+    params = {key: {'词典': ['test', '😀'], 'threshold': 0.125} for key in ITEMS_BY_ID}
+    caps = frozenset(cap for decl in ITEMS_BY_ID.values() for cap in (*decl.requires, *decl.optional))
+    signatures = ItemSignatures(ITEMS_BY_ID, params, 'input', roster, caps)
+    for key, decl in ITEMS_BY_ID.items():
+        recipe = RECIPES.get(key)
+        sources = {name: fingerprint(name) for name in decl.sources}
+        legacy = {
+            'item': key, 'revision': decl.computeRevision,
+            'recipe': asdict(recipe) if recipe else None,
+            'metric': asdict(METRICS[recipe.metric]) if recipe else None,
+            'outputs': {name: output.schemaRevision for name, output in decl.outputs.items()},
+            'input': 'input', 'params': params[key], 'sources': sources, 'roster': roster,
+        }
+        if decl.requires or decl.optional:
+            legacy['capabilities'] = sorted(set(decl.requires) | set(decl.optional))
+        assert signatures.get(key, sources) == fingerprint(legacy), key
+
+
+def test_roster_serialized_once_per_run_and_prebuild_reuses_signatures(monkeypatch):
+    from app.measure import engine as module
+
+    catalog = {key: item(key) for key in ('test.a', 'test.b')}
+    roster = [{'pid': 'p1', 'name': '原名'}, {'pid': 'p2', 'name': '乙'}]
+    encoded = []
+    original = module.canonical_json
+
+    def encode(value):
+        if value is roster or value in ('test.a', 'test.b'):
+            encoded.append('roster' if value is roster else value)
+        return original(value)
+
+    def calculate(ctx, out):
+        for row in roster:
+            out.person('main', row['pid'], v=1)
+
+    def prebuild(wanted, params, base, stop, progress, members, signatures):
+        for key in wanted:
+            signatures.get(key, sources.signatures(catalog[key].sources, params[key], base))
+
+    monkeypatch.setattr(module, 'canonical_json', encode)
+    sources = graph()
+    sources.prebuild = prebuild
+    engine = Engine(sources, dict.fromkeys(catalog, calculate), catalog=catalog)
+    args = dict(input_fingerprint='same', roster=roster)
+    first = engine.run(**args)
+    assert encoded == ['roster', 'test.a', 'test.b']
+    assert engine.run(**args, previous=first)['reused'] == list(catalog)
+    roster[0]['name'] = '新名字'
+    renamed = engine.run(**args, previous=first)
+    assert not renamed['reused']
+    roster.reverse()
+    assert not engine.run(**args, previous=renamed)['reused']
+    assert encoded.count('roster') == 4
 
 
 def test_source_stage_details_are_optional_and_context_is_reset():

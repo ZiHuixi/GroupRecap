@@ -32,11 +32,21 @@ def _build(session, monkeypatch, *, should_stop=None, changes=None, wanted=None,
 
 
 def test_spawn_sources_and_early_metrics_equal_serial_after_restart(tmp_path, monkeypatch):
+    from app.infra import analysis_execution
+    from app.measure import parallel_sources
+
     expected_session = _session(tmp_path/'before')
     actual_session = _session(tmp_path/'after')
     changes = {'topic.cooccur': {'threshold.topic.cooccur_top': 5}}
-    wanted = _build(actual_session, monkeypatch, changes=changes)
+    wanted = ('rec.sameSecond', 'rec.longest', 'rec.topText', 'topic.cooccur')
     expected = expected_session.run('before', item_ids=wanted, changes=changes)
+    # Exercise the real prescreen -> scheduler -> engine handoff with a tiny corpus.
+    monkeypatch.setattr(analysis_execution, 'counting_workers', lambda: 2)
+    monkeypatch.setattr(parallel_sources, 'counting_workers', lambda: 2)
+    actual_session.preprocessing.graph.prebuild = actual_session._prebuild
+    def unexpected_rebuild(*args):
+        raise AssertionError('Prebuilt item not found under its run signature')
+    monkeypatch.setattr(actual_session.engine, 'compute_item', unexpected_rebuild)
     actual = actual_session.run('after', item_ids=wanted, changes=changes)
     assert all(row['status'] == 'ok' for row in actual['results'].values()), actual_session.engine.errors
     assert actual['params'] == expected['params']
@@ -44,6 +54,7 @@ def test_spawn_sources_and_early_metrics_equal_serial_after_restart(tmp_path, mo
     assert not list(actual_session.preprocessing.artifacts.root.glob('*.dag.tmp'))
     reopened = _corpus_session(tmp_path/'after'/'napcat', actual_session.export.meta.raw['dataset'], {})
     again = reopened.run('again', item_ids=wanted, changes=changes)
+    assert again['results'] == actual['results']
     assert again['measures'] == expected['measures']
     close_readers()
 

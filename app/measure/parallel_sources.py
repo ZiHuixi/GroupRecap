@@ -23,7 +23,7 @@ from ..infra.diagnostics import error_evidence
 from ..infra.performance import CURRENT, recording, span
 from ..infra.analysis_execution import memory_budget_bytes
 from .artifacts import CURRENT_BUILD, ArtifactPickler, ArtifactUnpickler, close_readers
-from .engine import Context, Engine
+from .engine import Context, Engine, ItemSignatures
 from .progress import DETAIL, partial_work
 
 
@@ -269,7 +269,7 @@ def _ranks(tasks, metric_plans):
 
 
 def prebuild(preprocessing, catalog, wanted, parameters, calculation_input, roster, *, should_stop=None,
-             progress=None):
+             progress=None, item_signatures=None):
     graph, store = preprocessing.graph, preprocessing.artifacts
     tasks, metric_plans = _source_tasks(graph, catalog, wanted, parameters, calculation_input)
     if not tasks:
@@ -305,7 +305,10 @@ def prebuild(preprocessing, catalog, wanted, parameters, calculation_input, rost
     metric_keys = set()
     item_keys = set()
     recorder = CURRENT.get()
-    capabilities = preprocessing.provider.capabilities_for(preprocessing.export)
+    if item_signatures is None:
+        item_signatures = ItemSignatures(catalog, parameters, calculation_input, roster,
+                                         preprocessing.provider.capabilities_for(preprocessing.export))
+
     def resolve_ready_metrics():
         # Resolve actual arguments before deduplication, so two recipes sharing
         # a metric write one and only one immutable namespace.
@@ -334,9 +337,7 @@ def prebuild(preprocessing, catalog, wanted, parameters, calculation_input, rost
                     done.add(key)
                 else:
                     pending.add(key)
-            item_key = Engine.item_key(Engine._signature(
-                item_id, catalog[item_id], params, signatures, calculation_input, roster,
-                capabilities))
+            item_key = Engine.item_key(item_signatures.get(item_id, signatures))
             progress_weights[item_key] = progress_weights.get(item_key, 0) + item_cost
             if item_key not in item_keys:
                 item_keys.add(item_key)
