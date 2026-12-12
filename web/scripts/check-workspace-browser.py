@@ -2,7 +2,7 @@
 import base64
 import sys
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -30,13 +30,11 @@ def main():
     history_queries_fail = False
     fail_execution_save = False
     execution_settings = {'maxWorkers': 2, 'maxMemoryGiB': 3}
-    previews = []
+    export_jobs = []
     exports = []
     calls = []
     errors = []
     fail_save = False
-    fail_preview = False
-    prepared = False
     fail_export = False
     no_templates = False
     privacy = {'mode': 'share', 'hide': []}
@@ -71,12 +69,26 @@ def main():
         if path == '/analysis' and method == 'GET':
             if list_state == 'error':
                 return reply({'detail': '列表读取失败'}, 503)
+            if isinstance(list_state, int):
+                params = parse_qs(urlsplit(request.url).query)
+                offset, limit = (int(params[key][0]) for key in ('offset', 'limit'))
+                assert 'includeMissing' not in params and 1 <= limit <= 500
+                return reply({'analyses': [
+                    {'analysisId': f'fixture-{i}', 'createdAt': '2026-11-18T12:30:00+08:00',
+                     'group': {'id': 'old@chatroom' if i == 0 else '', 'name': '最早的群' if i == 0 else f'群聊 {i}'},
+                     'exists': True, 'privacy': {'hide': ['avatar']}}
+                    for i in range(list_state - 1, -1, -1)[offset:offset + limit]
+                ]})
             rows = [] if list_state == 'empty' else [{'analysisId': 'demo', 'group': GROUP,
                                                        'createdAt': '2026-11-18T12:30:00+08:00', 'exists': True}]
             return reply({'analyses': rows})
         if path == '/analysis/jobs':
             return reply({'jobs': [dict(job(), source=job_source, task='job' if job_source == 'history' else None)]
                           if job_source and job_state == 'running' else []})
+        if path == '/providers':
+            return reply({'default': 'napcat', 'providers': []})
+        if path == '/archives':
+            return reply({'archives': []})
         if path == '/napcat/status':
             return reply({'prepared': True, 'connected': napcat_ready, 'running': napcat_ready,
                           'message': 'QQ 已连接' if napcat_ready else 'QQ 未连接'})
@@ -158,27 +170,27 @@ def main():
             return reply(privacy)
         if path == '/analysis/demo/html':
             body = request.post_data_json
-            if not body.get('editor'):
-                previews.append(body)
-                if fail_preview:
-                    return reply({'detail': '预览暂时不可用'}, 503)
             heading = '本群' if 'group_name' in (body.get('privacy') or {}).get('hide', []) else GROUP['name']
             html = f'<!doctype html><head></head><body><h1>{heading}</h1><script>window.__REPORT_DATA__ = {{}};</script><script>window.__REPORT_LAYOUT__ = {{}};</script></body>'
-            usage = {'X-Report-Copy': str(int(prepared)), 'X-Report-Media': str(int(prepared)), 'X-Report-Media-Selected': '1'}
-            return route.fulfill(body=html, content_type='text/html; charset=utf-8', headers=usage)
-        if path == '/analysis/demo/exports':
-            if method == 'GET':
-                return reply({'analysisId': 'demo', 'exports': exports})
+            return route.fulfill(body=html, content_type='text/html; charset=utf-8')
+        if path == '/analysis/demo/compatibility':
+            return reply({'status': 'compatible'})
+        if path == '/export/jobs':
+            return reply({'jobs': export_jobs})
+        if path == '/export/history':
+            return reply({'exports': exports})
+        if path == '/analysis/demo/exports/jobs':
             body = request.post_data_json
-            assert 'format' not in body
-            assert body['privacy'] == previews[-1]['privacy']
-            assert body['plan'] == previews[-1]['plan'] == plan
+            assert body['privacy']['mode'] == 'public' and 'group_name' in body['privacy']['hide']
+            assert body['plan'] == plan and body['compressImages'] is False
             if fail_export:
                 return reply({'detail': '导出目录不可写'}, 503)
             row = {'exportId': 'test', 'format': 'site', 'name': '报告.zip',
                    'bytes': 123, 'path': 'exports/报告.zip', 'createdAt': '2026-11-18T12:30:00+08:00'}
             exports.append(row)
-            return reply(row)
+            job = {'id': 'export-1', 'analysisId': 'demo', 'status': 'done', 'result': row}
+            export_jobs.append(job)
+            return reply(job)
         if path == '/export/reveal':
             assert request.post_data_json['path'] == exports[-1]['path']
         if path == '/settings/analysis-execution':
@@ -259,7 +271,7 @@ def main():
         browser = pw.chromium.launch()
         page = browser.new_page(viewport={'width': 1366, 'height': 860})
         page.on('pageerror', lambda error: errors.append(error.stack or str(error)))
-        page.route('https://p.qlogo.cn/**', lambda route: route.abort())
+        page.route('https://p.qlogo.cn/**', lambda route: route.fulfill(body=PREVIEW, content_type='image/png'))
         page.route(BASE + 'api/**', handler)
         if profiles_only:
             confirmed = True
@@ -366,7 +378,25 @@ def main():
             print('AI profile browser checks passed')
             return
         page.goto(BASE)
-        expect(page.get_by_text('还没有报告', exact=True)).to_be_visible()
+        expect(page.get_by_text('还没有自己的报告', exact=True)).to_be_visible()
+        search = page.get_by_role('searchbox', name='搜索报告')
+        for list_state in (101, 501):
+            page.get_by_role('button', name='刷新', exact=True).click()
+            expect(page.locator('.report-count strong')).to_have_text(str(list_state))
+            expect(page.locator('.report-table tbody tr')).to_have_count(50)
+            page.get_by_role('button', name='下一页', exact=True).click()
+            expect(page.locator('.report-table tbody tr').first).to_contain_text(f'群聊 {list_state - 51}')
+            search.fill('最早的群')
+            expect(page.locator('.report-table tbody tr')).to_have_count(1)
+            search.clear()
+            page.locator('.source-tab[data-provider="wechat"]').click()
+            expect(page.locator('.report-table tbody tr')).to_contain_text(['最早的群'])
+            page.get_by_role('button', name='更多操作 · 最早的群').click()
+            page.locator('.delete-action:visible').click()
+            page.get_by_role('dialog').get_by_role('button', name='删除分析').click()
+            expect(page.locator('.report-count strong')).to_have_text(str(list_state - 1))
+            expect(page.locator('.source-tabs')).to_have_count(0)
+            assert ('DELETE', '/analysis/fixture-0') in calls
         list_state = 'error'
         page.get_by_role('button', name='刷新', exact=True).click()
         expect(page.get_by_role('alert')).to_contain_text('列表读取失败')
@@ -375,6 +405,11 @@ def main():
         expect(page.get_by_role('row', name='深夜电台', exact=False)).to_contain_text('24')
         page.get_by_role('searchbox', name='搜索报告').fill('没有这个群')
         expect(page.get_by_text('没有匹配的报告')).to_be_visible()
+        if '--reports-only' in sys.argv:
+            assert not errors, errors
+            browser.close()
+            print('Report library checks passed')
+            return
         page.get_by_role('link', name='从聊天记录中新建报告', exact=True).click()
         expect(page.get_by_text('还没有聊天记录')).to_be_visible()
         page.get_by_role('link', name='从 QQ 获取', exact=True).first.click()
@@ -478,7 +513,7 @@ def main():
         expect(page.get_by_role('button', name='数据校对')).to_be_visible()
         page.get_by_role('button', name='AI 文案', exact=True).click()
         copy = page.get_by_role('region', name='AI 文案')
-        expect(copy.get_by_role('button', name='生成与检查', exact=True)).to_be_visible()
+        expect(copy.get_by_role('button', name='批量文案', exact=True)).to_be_visible()
         copy.get_by_role('button', name='逐屏编辑', exact=True).click()
         copy.get_by_role('button', name='返回版式编辑', exact=True).click()
         page.get_by_role('button', name='试读报告', exact=True).click()
@@ -496,40 +531,21 @@ def main():
         expect(page.get_by_text('已保存', exact=False).first).to_be_visible()
         assert plan['mode'] == 'custom' and plan['items'] == []
         page.get_by_role('button', name='撤销', exact=True).click()
-        fail_preview = True
         page.get_by_role('button', name='导出报告', exact=True).click()
-        expect(page.get_by_role('alert')).to_contain_text('预览暂时不可用')
+        panel = page.get_by_role('dialog', name='导出报告')
+        expect(panel.get_by_role('button', name='导出站点 ZIP')).to_be_enabled()
         assert plan['theme'] == 'standard' and plan['mode'] == 'default'
-        expect(page.get_by_role('button', name='导出站点 ZIP')).to_be_disabled()
-        fail_preview = False
-        page.get_by_role('button', name='重试预览').click()
-        expect(page.get_by_role('button', name='手机', exact=True)).to_have_count(0)
-        expect(page.get_by_role('button', name='宽屏', exact=True)).to_have_count(0)
-        tips = page.get_by_role('region', name='导出前提醒')
-        expect(tips).to_contain_text('未采用 AI 文案')
-        expect(tips).to_contain_text('报告素材尚未获取')
-        expect(page.get_by_role('button', name='导出站点 ZIP')).to_be_enabled()
-        tips.get_by_role('button', name='去文案').click()
-        expect(copy).to_be_visible()
-        copy.get_by_role('button', name='返回版式编辑', exact=True).click()
-        expect(editor_tip).to_have_count(0)
-        prepared = True
-        page.get_by_role('button', name='导出报告', exact=True).click()
-        expect(page.get_by_role('button', name='导出站点 ZIP')).to_be_enabled()
-        expect(tips).to_have_count(0)
-        page.get_by_text('导出记录', exact=True).click()
-        expect(page.get_by_text('这份报告还没有导出文件。')).to_be_visible()
-        page.get_by_text('导出时额外隐藏字段', exact=True).click()
-        page.get_by_role('button', name='公开传播：全部隐藏').click()
-        expect(page.frame_locator('iframe[title="分享预览"]').get_by_role('heading')).to_have_text('本群')
+        expect(panel.get_by_role('region', name='导出资源控制')).to_contain_text('20 MiB')
+        panel.get_by_role('checkbox', name='体积超限时允许压缩图片').uncheck()
+        panel.get_by_text('导出时额外隐藏字段', exact=True).click()
+        panel.get_by_role('button', name='公开传播：全部隐藏').click()
         fail_export = True
         page.get_by_role('button', name='导出站点 ZIP').click()
         expect(page.get_by_role('alert')).to_contain_text('导出目录不可写')
         fail_export = False
         page.get_by_role('button', name='导出站点 ZIP').click()
-        expect(page.get_by_text('已导出 报告.zip', exact=False)).to_be_visible()
-        page.get_by_role('button', name='显示文件 报告.zip').click()
-        expect(page.get_by_role('table', name='导出记录')).to_contain_text('报告.zip')
+        expect(panel.get_by_role('status')).to_contain_text('已导出')
+        panel.get_by_role('button', name='在文件夹中显示 报告.zip').click()
         page.get_by_role('button', name='保存为下次发布的默认值').click()
         expect(page.get_by_text('已保存隐私设置')).to_be_visible()
         page.get_by_role('dialog', name='导出报告').get_by_role('button', name='关闭', exact=True).click()
@@ -560,7 +576,7 @@ def main():
             expect(save).to_be_disabled()
             assert page.evaluate("JSON.parse(localStorage.getItem('groupreport.settings')).aiProfiles[0].aiModel") == 'fixture-model'
             page.get_by_role('link', name='报告列表', exact=True).click()
-            page.get_by_role('link', name='打开', exact=True).click()
+            page.get_by_role('button', name='打开', exact=True).click()
             expect(page).to_have_url(BASE + REPORT + 'edit')
             expect(page.get_by_role('heading', name=GROUP['name'])).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
