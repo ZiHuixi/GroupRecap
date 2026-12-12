@@ -33,17 +33,24 @@ def _replace_known(value, replacements):
     return pattern.sub(lambda match: replacements[match.group()], value)
 
 
-def apply_analysis_privacy(analysis, policy, schemas):
-    result = deepcopy(analysis)
+def apply_analysis_privacy(analysis, policy, schemas, *, reuse_unredacted=False):
+    """Only the publisher may consume its own freshly computed, unredacted snapshot."""
     policy = PrivacyPolicy.custom(set(policy.hide) | set(analysis.get("privacy", {}).get("hide", [])), mode=policy.mode)
+    privacy = {"mode": policy.mode, "hide": sorted(policy.hide)}
+    if not policy.hide:
+        result = analysis if reuse_unredacted else deepcopy(analysis)
+        result["privacy"] = privacy
+        return result
+    # Rebuild each measurement below. Copying the full tree first doubles the
+    # live rows and then immediately discards those copies during redaction.
+    result = deepcopy({key: value for key, value in analysis.items() if key != "measures"})
+    result["measures"] = {}
+    result["privacy"] = privacy
     hide_identity = policy.hides("uin")
     anonymize = hide_identity or policy.hides("nickname")
     hide_names = policy.hides("nickname")
     hide_time = policy.hides("precise_time")
     hide_filename = policy.hides("filename")
-    result["privacy"] = {"mode": policy.mode, "hide": sorted(policy.hide)}
-    if not policy.hide:
-        return result
     # Corpus references contain exact capture bounds and belong to local
     # operational state, never to a redacted shareable report.
     if result['provenance'].pop('dataset', None):
@@ -159,7 +166,8 @@ def apply_analysis_privacy(analysis, policy, schemas):
         return node
 
     def cell(raw, schema, owner=None):
-        transformed = deepcopy(raw)
+        # x is the only nested cell field and scrub creates its own containers.
+        transformed = dict(raw)
         identities = {}
         if "x" in raw:
             transformed["x"] = scrub(raw["x"], schema, identities=identities)
@@ -191,8 +199,11 @@ def apply_analysis_privacy(analysis, policy, schemas):
                 transformed["d"] = _coarsen(text) if hide_time else text
         return transformed
 
-    for item_id, outputs in result["measures"].items():
-        for output_id, measure in outputs.items():
+    for item_id, outputs in analysis["measures"].items():
+        result["measures"][item_id] = {}
+        for output_id, original in outputs.items():
+            measure = dict(original)
+            result["measures"][item_id][output_id] = measure
             schema = schemas[(item_id, output_id)]
             raw_rows = measure.get("rows", {})
             measure["rows"] = {(aliases.get(key, key) if hide_identity and (schema.person_keys or schema.graph_person_keys) else key): cell(value, schema, key if schema.person_keys or schema.graph_person_keys else None)
@@ -210,6 +221,8 @@ def apply_analysis_privacy(analysis, policy, schemas):
                     if anonymize:
                         note = _replace_known(note, {**names, **(aliases if hide_identity else {})})
                     measure["facts"]["note"] = _coarsen(note) if hide_time else note
+            if "detail" in measure:
+                measure["detail"] = [dict(detail) for detail in original["detail"]]
             for detail in measure.get("detail", []):
                 detail["cell"] = cell(detail["cell"], schema)
                 label = detail["cell"].get("x", {}).get("label")

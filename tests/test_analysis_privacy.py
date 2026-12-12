@@ -22,9 +22,27 @@ SCHEMAS = {(item.id, key): schema_for(item.id, output)
 
 @pytest.fixture(scope="module")
 def snapshot():
-    path = Path(__file__).resolve().parents[1] / "templates/_toolkit/dataset/corpus.json"
-    export = load_export(str(path))
-    return AnalysisSession(export, build_identity_index(export.messages), "synthetic").run("privacy-corpus")
+    # The toolkit ships the private result for this corpus. Exercise every
+    # current privacy schema without rerunning all calculators for this module.
+    path = Path(__file__).resolve().parents[1] / "templates/_toolkit/dataset/analysis.json"
+    data = json.loads(path.read_bytes())
+    assert not data["privacy"]["hide"]
+    assert data["results"].keys() == ITEMS_BY_ID.keys()
+    validate_analysis(data)
+    return data
+
+
+def test_reuse_only_consumes_unredacted_reports(snapshot):
+    private = PrivacyPolicy.from_mode("private")
+    source = deepcopy(snapshot)
+    assert apply_analysis_privacy(source, private, SCHEMAS, reuse_unredacted=True) is source
+    hidden = apply_analysis_privacy(source, PrivacyPolicy.from_mode("public"), SCHEMAS, reuse_unredacted=True)
+    assert source == snapshot
+    restored = apply_analysis_privacy(hidden, private, SCHEMAS, reuse_unredacted=True)
+    assert restored is not hidden and restored["privacy"]["hide"] == hidden["privacy"]["hide"]
+    assert restored["measures"] == hidden["measures"]
+    restored["measures"]["time.hour"]["main"]["rows"]["0"]["x"]["members"].append("other")
+    assert restored["measures"] != hidden["measures"]
 
 
 @pytest.mark.parametrize("mode", ["private", "share", "public"])

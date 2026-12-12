@@ -22,6 +22,26 @@ from tests.fixture_messages import analyze_fixture
 from tests._helpers import site_scripts, leaderboard_fixture, write_export, confirm_text_review
 
 
+def test_settings_reads_skip_measurements_and_local_evidence():
+    from app.api.analysis import _operational_settings
+
+    class Unreadable:
+        def __deepcopy__(self, memo):
+            raise AssertionError("Settings queries must not copy the report")
+
+    snapshot = {
+        "provenance": {"localEvidence": True, "inputSettings": {"filters": {}}},
+        "params": {"time.night": {"night.start_hour": 0}},
+        "measures": Unreadable(),
+    }
+    settings = _operational_settings(None, snapshot)
+    assert set(settings) == {"provenance", "params"}
+    settings["provenance"]["inputSettings"]["filters"]["drop_bots"] = True
+    settings["params"]["time.night"]["night.start_hour"] = 1
+    assert snapshot["provenance"]["inputSettings"]["filters"] == {}
+    assert snapshot["params"]["time.night"]["night.start_hour"] == 0
+
+
 def test_capture_reanalysis_and_read_views(tmp_path):
     source = tmp_path / "source"
     source.mkdir()

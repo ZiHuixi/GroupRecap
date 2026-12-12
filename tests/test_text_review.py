@@ -125,6 +125,9 @@ def test_numbers_and_nicknames_are_separate_and_quotations_removed():
 
 
 def test_disabling_personal_reports_removes_embedded_reader_and_layout(monkeypatch):
+    def unexpected_reader(*args, **kwargs):
+        raise AssertionError("Hidden personal reports must skip reader construction")
+    monkeypatch.setattr('app.deliver.analysis.reader', unexpected_reader)
     snapshot=fixture()
     snapshot=apply_analysis_privacy(snapshot,PrivacyPolicy.custom(['personal_entry']),schemas_for_analysis(snapshot))
     manifest=read_manifest(template_dir('standard'))

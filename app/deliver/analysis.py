@@ -55,11 +55,12 @@ def render_analysis(analysis, layout, *, root=None, avatars=None, preview=False,
             if row.get("avatarUrl"):
                 data["avatars"].setdefault(row["pid"], row["avatarUrl"])
     manifest = read_manifest(template_dir(layout["theme"], root))
-    image_limit = max(10, manifest.get("personalImageLimit", 10))
-    data["reader"] = reader(analysis, member=(layout.get("member") or "") if preview else None,
-                            personal_image_limit=image_limit)
-    if preview:
-        data["readerUrl"] = "/api/analysis/" + analysis["analysisId"] + "/preview-reader/" + manifest["id"] + "/"
+    if "personal_entry" not in hide:
+        image_limit = max(10, manifest.get("personalImageLimit", 10))
+        data["reader"] = reader(analysis, member=(layout.get("member") or "") if preview else None,
+                                personal_image_limit=image_limit)
+        if preview:
+            data["readerUrl"] = "/api/analysis/" + analysis["analysisId"] + "/preview-reader/" + manifest["id"] + "/"
     if allow_review_expressions(analysis, manifest, layout.get('scope', 'group')):
         if review_expressions is None:
             from ..view.text_review import candidates

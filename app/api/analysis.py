@@ -71,9 +71,9 @@ def _policy(value):
         raise HTTPException(400, str(error)) from None
 
 
-def _operational_snapshot(request, snapshot):
-    """Restore only redacted settings locally; anonymous facts are never reused."""
-    restored = deepcopy(snapshot)
+def _operational_settings(request, snapshot):
+    """Restore local settings without copying measurements or loading evidence."""
+    restored = deepcopy({key: snapshot[key] for key in ("provenance", "params")})
     provenance = snapshot["provenance"]
     if provenance.get("inputSettingsRedacted") or provenance.get("redactedParams") or provenance.get('datasetRedacted'):
         config = request.app.state.db.get_analysis_config(snapshot["analysisId"])
@@ -85,10 +85,16 @@ def _operational_snapshot(request, snapshot):
             restored['provenance']['dataset'] = config['dataset']
         for item_id, values in config.get("params", {}).items():
             restored["params"][item_id].update(values)
+    return restored
+
+
+def _operational_snapshot(request, snapshot):
+    """Only the reanalysis worker needs the previous facts and candidate pools."""
+    restored = {**snapshot, **_operational_settings(request, snapshot)}
     if snapshot.get("privacy", {}).get("hide"):
         restored["results"] = {}
         restored["measures"] = {}
-    elif provenance.get('localEvidence') and 'measures' in restored:
+    elif restored['provenance'].get('localEvidence'):
         from ..corpus.report_evidence import restore_pools
         from ..corpus.store import corpus_path
         reference = restored['provenance']['dataset']
@@ -295,7 +301,7 @@ def _calculate_publish(request, session, analysis_id, *, previous=None, changes=
     from .. import providers
     providers.for_export(session.export).avatar.publish(request, session.export, snapshot, policy)
     with span('pipeline', 'privacy.project'):
-        published = apply_analysis_privacy(snapshot, policy, schemas_for_analysis(snapshot))
+        published = apply_analysis_privacy(snapshot, policy, schemas_for_analysis(snapshot), reuse_unredacted=True)
     if reference:
         from ..corpus.evidence import EvidenceStore
         from ..corpus.report_evidence import publish_projection
@@ -1074,7 +1080,7 @@ async def reanalyze(request: Request, analysis_id: str, body: dict = Body(...), 
     with request.app.state.analysis_input_lock:
         previous = _load(request, analysis_id)
         policy = _policy(body.get("privacy", previous["privacy"]))
-        operational = _operational_snapshot(request, previous)
+        operational = _operational_settings(request, previous)
         upload_id = previous["provenance"].get("uploadId", analysis_id)
         request.app.state.db.reserve_analysis_input(next_id, upload_id)
         try:
@@ -1141,7 +1147,7 @@ async def apply_review_corrections(request: Request, analysis_id: str, body: dic
         normalize_settings({"excludedWords": words, "excludedMemes": memes})
     except ValueError as error:
         raise HTTPException(400, str(error)) from None
-    operational = _operational_snapshot(request, snapshot)
+    operational = _operational_settings(request, snapshot)
     settings = operational["provenance"]["inputSettings"]
     changes = {}
     if members:
@@ -1231,7 +1237,7 @@ def text_review_status(request: Request, analysis_id: str):
 @router.get("/{analysis_id}/members")
 def analysis_members(request: Request, analysis_id: str):
     snapshot = _load(request, analysis_id)
-    operational = _operational_snapshot(request, snapshot)
+    operational = _operational_settings(request, snapshot)
     op_settings = operational["provenance"]["inputSettings"]
     op_filters = op_settings.get("filters", {})
     hide = set(snapshot.get("privacy", {}).get("hide", ()))
@@ -1366,7 +1372,7 @@ def text_review(request: Request, analysis_id: str, offset: int = 0, limit: int 
     saved = plan_store.read(request.app.state.paths.root / "text-reviews", analysis_id) or {}
     settings = snapshot["provenance"]["inputSettings"]
     if snapshot["provenance"].get("inputSettingsRedacted"):
-        op_filters = _operational_snapshot(request, snapshot)["provenance"]["inputSettings"].get("filters", {})
+        op_filters = _operational_settings(request, snapshot)["provenance"]["inputSettings"].get("filters", {})
     else:
         op_filters = settings.get("filters", {})
     excluded_member_count = len(
@@ -1461,9 +1467,7 @@ def _text_review_context(request, snapshot, word, *, domain, limit, offset, vari
              "matchedMessages": 0, "examples": [], "hasMore": False}
     if "excerpts" in snapshot.get("privacy", {}).get("hide", []):
         return dict(empty, reason="分析阶段已隐藏原文。请使用保留原文的本地分析进行审核。")
-    # Context only needs local input settings and tokenization parameters.
-    # Copying the full report's measurements for every clicked word is wasteful.
-    operational = _operational_snapshot(request, {key: snapshot[key] for key in ('analysisId', 'provenance', 'params')})
+    operational = _operational_settings(request, snapshot)
     try:
         reference = operational['provenance'].get('dataset')
         if not reference:
@@ -1572,7 +1576,7 @@ async def apply_text_review(request: Request, analysis_id: str, body: dict = Bod
         all_set = set(raw_all)
         raw_self = [value for value in dict.fromkeys(raw_filters.get("exclude_uins", [])) if value not in all_set]
         if "uin" in snapshot.get("privacy", {}).get("hide", []):
-            operational = _operational_snapshot(request, snapshot)
+            operational = _operational_settings(request, snapshot)
             op_settings = operational["provenance"]["inputSettings"]
             op_filters = op_settings.get("filters", {})
             reference = _dataset_reference(request, snapshot)
