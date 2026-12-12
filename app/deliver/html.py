@@ -7,11 +7,12 @@ from collections import Counter
 import json
 from copy import deepcopy
 from functools import lru_cache
-import mimetypes
 import re
 import stat
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+from ..infra.mime import media_type_for_path
 
 #: 主题 id 的形状。它会被拼进文件路径，必须比任何用户输入都严格。
 TEMPLATE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
@@ -764,9 +765,7 @@ def _join_files(chunks: List[Tuple[str, str]], kind: str) -> str:
 
 
 def asset_media_type(path: Path) -> str:
-    # Older Windows MIME tables do not know WebP or WOFF2.
-    explicit = {'.webp': 'image/webp', '.woff2': 'font/woff2'}
-    return explicit.get(path.suffix.lower()) or mimetypes.guess_type(path.name)[0] or 'application/octet-stream'
+    return media_type_for_path(path)
 
 
 def _asset_table(base: Path, manifest: Mapping[str, Any], url_prefix=None) -> Dict[str, str]:

@@ -269,3 +269,56 @@ def test_execution_settings_are_local_validated_and_separate_from_report_paramet
         assert api.client.put(endpoint,json=invalid).status_code == 400
     assert api.client.get(endpoint).json()['maxMemoryGiB'] == 4
     assert api.client.get('/api/params').json() == before
+
+
+def test_web_static_assets_use_explicit_mime_and_bypass_stale_cache(tmp_path, monkeypatch):
+    import mimetypes
+    from pathlib import Path
+    import app
+    from app import server as server_module
+    from app.deliver.html import asset_media_type
+
+    dist = tmp_path / 'web' / 'dist'
+    assets = dist / 'assets'
+    assets.mkdir(parents=True)
+    (dist / 'index.html').write_text('<!doctype html><script type="module" src="./assets/index-abc.js"></script>', encoding='utf-8')
+    (assets / 'index-abc.js').write_text('console.log("ok");', encoding='utf-8')
+    (assets / 'style-abc.css').write_text('body { color: #000; }', encoding='utf-8')
+    (assets / 'icon-abc.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg"></svg>', encoding='utf-8')
+
+    monkeypatch.setattr(mimetypes, 'guess_type', lambda *_args, **_kwargs: ('text/plain', None))
+    monkeypatch.setattr(server_module, '_web_dist', lambda: dist)
+
+    assert asset_media_type(Path('foo.js')) == 'text/javascript'
+    assert asset_media_type(Path('bar.svg')) == 'image/svg+xml'
+
+    with TestClient(create_app(str(tmp_path / 'data'))) as client:
+        index_res = client.get('/')
+        assert index_res.status_code == 200
+        assert index_res.headers['content-type'].startswith('text/html')
+        assert 'no-store' in index_res.headers['cache-control']
+
+        js_res = client.get('/assets/index-abc.js')
+        assert js_res.status_code == 200
+        assert js_res.headers['content-type'].startswith('text/javascript')
+        assert js_res.headers['cache-control'] == 'no-cache'
+        etag = js_res.headers['etag']
+        assert app.__version__ in etag
+
+        assert client.get('/assets/style-abc.css').headers['content-type'].startswith('text/css')
+        assert client.get('/assets/icon-abc.svg').headers['content-type'].startswith('image/svg+xml')
+
+        # Old pre-fix ETag or bare If-Modified-Since must NOT return 304 and keep poisoned text/plain cache.
+        raw_etag = etag.strip('"').split('-', 1)[1]
+        stale_etag_res = client.get('/assets/index-abc.js', headers={'If-None-Match': f'"{raw_etag}"'})
+        assert stale_etag_res.status_code == 200
+        assert stale_etag_res.headers['content-type'].startswith('text/javascript')
+
+        ims_res = client.get('/assets/index-abc.js', headers={'If-Modified-Since': js_res.headers['last-modified']})
+        assert ims_res.status_code == 200
+        assert ims_res.headers['content-type'].startswith('text/javascript')
+
+        # Current version-scoped ETag returns 304 with no-cache.
+        fresh_res = client.get('/assets/index-abc.js', headers={'If-None-Match': etag})
+        assert fresh_res.status_code == 304
+        assert fresh_res.headers['cache-control'] == 'no-cache'

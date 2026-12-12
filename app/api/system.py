@@ -63,6 +63,7 @@ def _theme_file(request, path, *, media_type=None):
         stat = path.stat()
     except OSError as error:
         raise HTTPException(404, "主题文件不存在") from error
+    media_type = media_type or templates_module.asset_media_type(path)
     response = FileResponse(path, stat_result=stat, media_type=media_type, headers={"Cache-Control": "no-cache"})
     etag = response.headers["ETag"]
     validators = request.headers.get("If-None-Match", "").split(",")

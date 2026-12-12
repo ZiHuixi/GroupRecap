@@ -53,7 +53,7 @@ const visibleGroups = computed(() => {
 })
 const connectionLabel = computed(() => {
   if (!status.value) return connectionError.value ? '连接状态不可用' : '正在检查连接…'
-  if (status.value.connected && status.value.account?.uin !== '' && status.value.account?.online !== false) {
+  if (status.value.connected && Boolean(status.value.account?.uin) && status.value.account?.online !== false) {
     return isExternal.value ? '外部 QQ 已连接' : 'QQ 已连接'
   }
   if (status.value.injectionTimedOut) return 'NapCat 注入未生效'

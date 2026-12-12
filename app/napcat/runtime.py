@@ -27,9 +27,11 @@ COPY_FILES = CORE_FILES + ('napcat.cjs', 'package.json')
 INTEGRATION_REVISION = '2026-11-14.5'
 INJECT_TIMEOUT_SECONDS = 20.0
 BUNDLED_NAPCAT_VERSION = '4.18.42'
+NT_QQ_MIN = (9, 9, 0)
 SUPPORTED_QQ_MIN = (9, 9, 22)
 SUPPORTED_QQ_MAX = (9, 9, 37)
 LAUNCHER_LOG_NAME = 'napcat-launcher.log'
+_LEGACY_QQ_BIN_MARKERS = ('KernelUtil.dll', 'Common.dll', 'QQExternal.exe')
 
 _NATIVE_TOKEN_RE = re.compile(
     r'(?<![a-z0-9])(win32|linux|darwin|macos|osx|freebsd|android|x86_64|amd64|x64|arm64|aarch64|ia32|x86)(?![a-z0-9])',
@@ -123,10 +125,40 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def find_qq():
+def _has_legacy_qq_layout(qq_path):
+    if not qq_path:
+        return False
+    path = Path(qq_path)
+    parent = path.parent
+    if not path.is_file() or parent.name.lower() != 'bin':
+        return False
+    if (parent / 'versions').is_dir() or (parent / 'resources' / 'app').is_dir():
+        return False
+    return any((parent / marker).is_file() for marker in _LEGACY_QQ_BIN_MARKERS)
+
+
+def _is_nt_qq_candidate(qq_path: Path) -> bool:
+    ver = read_qq_version(qq_path)
+    parsed = parse_qq_version(ver)
+    if parsed is not None:
+        return parsed >= NT_QQ_MIN
+    if _has_legacy_qq_layout(qq_path):
+        return False
+    return (
+        (qq_path.parent / 'versions').is_dir()
+        or (qq_path.parent / 'resources' / 'app').is_dir()
+        or 'qqnt' in str(qq_path.parent).lower()
+    )
+
+
+def _collect_qq_candidates():
     candidates = []
     if sys.platform == 'win32':
         import winreg
+        for env in ('ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA'):
+            base = os.environ.get(env)
+            if base:
+                candidates.extend([Path(base) / 'Tencent/QQNT/QQ.exe', Path(base) / 'Programs/Tencent/QQNT/QQ.exe'])
         for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
             for key in (r'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\QQ.exe',
                         r'SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\QQ.exe'):
@@ -135,11 +167,27 @@ def find_qq():
                         candidates.append(Path(winreg.QueryValue(handle, None).strip('"')))
                 except OSError:
                     pass
-        for env in ('ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA'):
-            base = os.environ.get(env)
-            if base:
-                candidates.extend([Path(base) / 'Tencent/QQNT/QQ.exe', Path(base) / 'Programs/Tencent/QQNT/QQ.exe'])
-    return next((p for value in candidates if (p := qq_executable(value)) is not None), None)
+    return candidates
+
+
+def find_qq():
+    resolved = []
+    seen = set()
+    for value in _collect_qq_candidates():
+        path = qq_executable(value)
+        if path is None:
+            continue
+        key = os.path.normcase(str(path))
+        if key in seen:
+            continue
+        seen.add(key)
+        resolved.append(path)
+    if not resolved:
+        return None
+    for path in resolved:
+        if _is_nt_qq_candidate(path):
+            return path
+    return resolved[0]
 
 
 AUTO_PREPARE_SETTING = 'napcat_auto_prepare'
@@ -155,11 +203,35 @@ def parse_qq_version(value):
     return int(match.group(1)), int(match.group(2)), int(match.group(3))
 
 
+def is_legacy_non_nt_qq(qq_path=None, version=''):
+    parsed = parse_qq_version(version)
+    if parsed is not None:
+        return parsed < NT_QQ_MIN
+    if qq_path:
+        return _has_legacy_qq_layout(qq_path)
+    return False
+
+
+def qq_legacy_error(qq_path=None, version=''):
+    if not is_legacy_non_nt_qq(qq_path, version):
+        return ''
+    min_str = '.'.join(str(part) for part in SUPPORTED_QQ_MIN)
+    max_str = '.'.join(str(part) for part in SUPPORTED_QQ_MAX)
+    if version:
+        return (f'检测到本地 QQ 版本为 {version}（旧版非 NT 架构），低于随包 NapCat v{BUNDLED_NAPCAT_VERSION} '
+                f'适配区间（{min_str} ~ {max_str}）。NapCat 仅支持新版 QQ（NT 架构），'
+                f'请先安装或升级至新版 QQ 后重新准备环境再启动')
+    return (f'检测到本地 QQ 为旧版非 NT 架构。NapCat 仅支持新版 QQ（NT 架构，适配区间 {min_str} ~ {max_str}），'
+            f'请先安装或升级至新版 QQ 后重新准备环境再启动')
+
+
 def qq_version_warning(version):
     """Return a non-blocking compatibility warning when QQ version falls outside NapCat's tested range."""
     parsed = parse_qq_version(version)
     if parsed is None:
         return ''
+    if parsed < NT_QQ_MIN:
+        return qq_legacy_error(None, version)
     min_str = '.'.join(str(part) for part in SUPPORTED_QQ_MIN)
     max_str = '.'.join(str(part) for part in SUPPORTED_QQ_MAX)
     if parsed < SUPPORTED_QQ_MIN:
@@ -187,6 +259,7 @@ class Runtime:
         self.started_at = None
         self.lock = threading.RLock()
         self.error = ''
+        self._logged_state = None
         self.client = Client(self.root)
         self.lease = Lease(self.root / 'runtime.lock')
 
@@ -310,6 +383,7 @@ class Runtime:
             from ..infra.log import get
             get('napcat').warning(warning)
         self.error = ''
+        self._logged_state = None
         return self.status()
 
     def _install_plugin(self, home=None, manifest=None):
@@ -391,7 +465,11 @@ class Runtime:
                     raise ValueError('检测到系统中已有运行中的 QQ 进程，NapCat 无法向已运行的 QQ 注入。'
                                      '请先从系统托盘完全退出 QQ（必要时在任务管理器结束残留 QQ.exe），再点击“启动连接”。')
             from ..infra.log import get
-            if warning := qq_version_warning(read_qq_version(manifest['qq'])):
+            qq_ver = read_qq_version(manifest['qq'])
+            if legacy_error := qq_legacy_error(manifest['qq'], qq_ver):
+                get('napcat').warning(legacy_error)
+                raise ValueError(legacy_error)
+            if warning := qq_version_warning(qq_ver):
                 get('napcat').warning(warning)
             self._install_plugin()
             (self.root / 'endpoint.json').unlink(missing_ok=True)
@@ -407,6 +485,7 @@ class Runtime:
             self.process = self.owner.process
             self.started_at = time.monotonic()
             get('napcat').info('QQ 连接已手动启动，等待登录或账号验证')
+            self._logged_state = ('waiting_start',)
             self.error = ''
             return self.status()
 
@@ -419,6 +498,7 @@ class Runtime:
                 get('napcat').info('QQ 连接已停止')
             self.process = None
             self.started_at = None
+            self._logged_state = None
             self.lease.release()
 
     def saved_qq(self):
@@ -428,13 +508,20 @@ class Runtime:
         except (OSError, ValueError):
             return None
 
+    def _log_status_transition(self, state_key, level, message):
+        if self._logged_state == state_key:
+            return
+        self._logged_state = state_key
+        from ..infra.log import get
+        getattr(get('napcat'), level)(message)
+
     def status(self):
         external = bridge.public_config(self.root)
         mode = external['mode']
         managed_running = self.owner is not None and self.owner.running()
         qq_path = self.saved_qq() or find_qq()
         qq_ver = read_qq_version(qq_path) if qq_path else ''
-        version_warn = qq_version_warning(qq_ver)
+        version_warn = qq_legacy_error(qq_path, qq_ver) or qq_version_warning(qq_ver)
         result = dict(mode=mode, managedSupported=external['managedSupported'], external=external,
                       prepared=self.configured(), running=False if mode == 'external' else managed_running,
                       connected=False, account=None, message=self.error,
@@ -444,14 +531,31 @@ class Runtime:
                       injectionTimedOut=False)
         try:
             status = self.client.status()
+            account = status.get('account') or {}
+            logged_in = bool(account.get('uin')) and account.get('online') is not False
             result.update(connected=True, account=status.get('account'), busy=status.get('busy'),
                           capabilities=status.get('capabilities'),
                           message='已连接外部 NapCat' if mode == 'external' else '已连接 NapCat')
-            if not (status.get('account') or {}).get('uin') or (status.get('account') or {}).get('online') is False:
+            if not logged_in:
                 result['message'] = (
                     '已连接外部 NapCat，请在外部 NapCat / QQ 中完成登录或验证'
                     if mode == 'external'
                     else 'NapCat 已启动，请在 QQ 窗口登录或完成账号验证'
+                )
+                self._log_status_transition(
+                    ('connected_waiting_login', mode),
+                    'info',
+                    '已连接外部 NapCat，请在外部 NapCat / QQ 中完成登录或验证'
+                    if mode == 'external'
+                    else 'NapCat 已连接，请在 QQ 窗口完成登录或账号验证',
+                )
+            else:
+                self._log_status_transition(
+                    ('online', mode),
+                    'info',
+                    '已连接外部 NapCat 并完成 QQ 登录，可在网页工作台选择群聊'
+                    if mode == 'external'
+                    else 'QQ 已登录并连接 NapCat，可在网页工作台选择群聊',
                 )
         except (ValueError, ConnectionError):
             if not result['message']:
@@ -463,6 +567,11 @@ class Runtime:
                 elif self.owner is not None and not result['running']:
                     self.started_at = None
                     result['message'] = 'QQ/NapCat 已退出。请先正常退出其他 QQ，再点击“启动连接”；仍失败时查看本项目日志'
+                    self._log_status_transition(
+                        ('exited',),
+                        'warning',
+                        'QQ/NapCat 进程已退出，请退出其他 QQ 后重新点击“启动连接”',
+                    )
                 elif result['running']:
                     if self.started_at is not None and (time.monotonic() - self.started_at) >= INJECT_TIMEOUT_SECONDS:
                         result['injectionTimedOut'] = True
@@ -472,6 +581,11 @@ class Runtime:
                         if version_warn:
                             detail = f'{detail}。{version_warn}'
                         result['message'] = detail
+                        self._log_status_transition(
+                            ('injection_timeout',),
+                            'warning',
+                            'QQ 已启动，但 NapCat 注入超时未生效；请确认使用新版 QQ（NT 架构）并排查安全软件拦截，详见 runtime/logs/napcat-launcher.log',
+                        )
                     else:
                         result['message'] = '正在启动或等待 QQ 登录'
                 else:

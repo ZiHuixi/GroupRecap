@@ -2484,3 +2484,129 @@ def test_package_napcat_all_platforms_and_windows_runtime_prepare_pruning(tmp_pa
             assert f'native/{rel.as_posix()}' not in runtime_manifest['files']
     finally:
         runtime.close()
+
+
+def test_runtime_status_logs_terminal_transitions_once_without_account_leak(tmp_path, monkeypatch):
+    import logging
+    from types import SimpleNamespace
+    from app.napcat import process as process_module
+    from app.napcat import runtime as runtime_module
+
+    _source, qq = synthetic_framework(tmp_path)
+    runtime = runtime_module.Runtime(SimpleNamespace(root=tmp_path / 'data'))
+    monkeypatch.setattr(runtime, 'configured', lambda: True)
+    monkeypatch.setattr(process_module, 'file_version', lambda _path: '9.9.30.12345')
+    monkeypatch.setattr(runtime, 'saved_qq', lambda: qq)
+
+    now = [100.0]
+    monkeypatch.setattr(runtime_module.time, 'monotonic', lambda: now[0])
+    running_flag = [True]
+    runtime.owner = SimpleNamespace(running=lambda: running_flag[0], close=lambda: None, pids=lambda: {101})
+    runtime.started_at = 100.0
+
+    bridge_state = {'mode': 'connected_waiting'}
+    def fake_status():
+        if bridge_state['mode'] == 'connected_waiting':
+            return {'account': {'uin': '', 'nick': '', 'online': False}}
+        if bridge_state['mode'] == 'online':
+            return {'account': {'uin': '987654321', 'nick': 'PrivateNick', 'online': True}}
+        raise ConnectionError('offline')
+
+    monkeypatch.setattr(runtime.client, 'status', fake_status)
+
+    records = []
+    class _ListHandler(logging.Handler):
+        def emit(self, record):
+            records.append(record.getMessage())
+
+    logger = logging.getLogger('groupreport.napcat')
+    old_level = logger.level
+    handler = _ListHandler()
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    try:
+        runtime.status()
+        runtime.status()
+        assert records.count('NapCat 已连接，请在 QQ 窗口完成登录或账号验证') == 1
+
+        bridge_state['mode'] = 'online'
+        runtime.status()
+        runtime.status()
+        assert records.count('QQ 已登录并连接 NapCat，可在网页工作台选择群聊') == 1
+        joined = '\n'.join(records)
+        assert '987654321' not in joined
+        assert 'PrivateNick' not in joined
+
+        bridge_state['mode'] = 'offline'
+        now[0] = 125.0
+        runtime.status()
+        runtime.status()
+        assert sum('注入超时未生效' in msg for msg in records) == 1
+
+        running_flag[0] = False
+        runtime.status()
+        runtime.status()
+        assert sum('进程已退出' in msg for msg in records) == 1
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(old_level)
+        runtime.close()
+
+
+def test_legacy_non_nt_qq_is_detected_and_blocked_and_find_qq_prefers_nt(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app.napcat import process as process_module
+    from app.napcat import runtime as runtime_module
+
+    warning = runtime_module.qq_version_warning('9.7.23.29329')
+    assert '旧版非 NT 架构' in warning
+    assert '低于' in warning and '9.9.22 ~ 9.9.37' in warning
+
+    source, qq = synthetic_framework(tmp_path)
+    runtime = runtime_module.Runtime(SimpleNamespace(root=tmp_path / 'data'))
+    monkeypatch.setattr(process_module, 'file_version', lambda _path: '9.7.23.29329')
+    runtime.prepare(source, str(qq))
+
+    spawned = []
+    monkeypatch.setattr(runtime_module, 'sys', SimpleNamespace(platform='win32'))
+    monkeypatch.setattr(process_module, 'find_running_processes', lambda name='QQ.exe', exclude_pids=(): [])
+    monkeypatch.setattr(process_module, 'OwnedProcess', lambda *args, **kwargs: spawned.append(args))
+    try:
+        status = runtime.status()
+        assert '旧版非 NT 架构' in status['qqVersionWarning']
+        with pytest.raises(ValueError, match='旧版非 NT 架构'):
+            runtime.start()
+        assert not spawned
+    finally:
+        runtime.close()
+
+    # Legacy Bin\QQ.exe layout without readable PE version is also blocked.
+    legacy_dir = tmp_path / 'Tencent' / 'QQ' / 'Bin'
+    legacy_dir.mkdir(parents=True)
+    legacy_qq = legacy_dir / 'QQ.exe'
+    legacy_qq.write_bytes(b'legacy')
+    (legacy_dir / 'KernelUtil.dll').write_bytes(b'dll')
+
+    nt_dir = tmp_path / 'Tencent' / 'QQNT'
+    nt_dir.mkdir(parents=True)
+    (nt_dir / 'versions').mkdir()
+    nt_qq = nt_dir / 'QQ.exe'
+    nt_qq.write_bytes(b'nt')
+
+    monkeypatch.setattr(process_module, 'file_version', lambda path: '9.7.23.29329' if Path(path) == legacy_qq else '9.9.30.12345')
+    monkeypatch.setattr(runtime_module, '_collect_qq_candidates', lambda: [legacy_qq, nt_qq])
+    assert runtime_module.find_qq() == nt_qq.resolve()
+
+    monkeypatch.setattr(process_module, 'file_version', lambda _path: None)
+    assert runtime_module.is_legacy_non_nt_qq(legacy_qq) is True
+    assert runtime_module.is_legacy_non_nt_qq(nt_qq) is False
+    assert runtime_module.find_qq() == nt_qq.resolve()
+
+    runtime2 = runtime_module.Runtime(SimpleNamespace(root=tmp_path / 'data2'))
+    runtime2.prepare(source, str(legacy_qq))
+    try:
+        with pytest.raises(ValueError, match='旧版非 NT 架构'):
+            runtime2.start()
+        assert not spawned
+    finally:
+        runtime2.close()

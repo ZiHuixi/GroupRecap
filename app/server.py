@@ -24,8 +24,12 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
+from starlette.responses import Response
+from starlette.staticfiles import NotModifiedResponse
+from starlette.types import Scope
 
 from . import __version__
 from .api.system import RESERVED_PREFIXES, require_local_api, router as api_router
@@ -47,6 +51,7 @@ from contextlib import asynccontextmanager, suppress
 from starlette.concurrency import run_in_threadpool
 from .infra import db as db_module
 from .infra import log as log_module
+from .infra.mime import media_type_for_path
 from .infra import paths as paths_module
 from .infra.jobs import JobRegistry
 from .infra.updates import UpdateStatus
@@ -212,11 +217,11 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
     if dist is not None:
         assets = dist / "assets"
         if assets.is_dir():
-            app.mount("/assets", StaticFiles(directory=str(assets)), name="assets")
+            app.mount("/assets", _StaticAssets(directory=str(assets)), name="assets")
 
         @app.get("/", include_in_schema=False)
         async def index() -> FileResponse:
-            return FileResponse(str(dist / "index.html"))
+            return _index_response(dist)
 
         @app.get("/favicon.ico", include_in_schema=False)
         async def favicon() -> JSONResponse:
@@ -243,8 +248,12 @@ def create_app(data_dir: Optional[str] = None, *, auto_check_updates: bool = Fal
             except OSError:  # pragma: no cover - 极端文件系统错误
                 inside = False
             if candidate.is_file() and inside:
-                return FileResponse(str(candidate))
-            return FileResponse(str(dist / "index.html"))
+                return FileResponse(
+                    str(candidate),
+                    media_type=media_type_for_path(candidate),
+                    headers={"Cache-Control": "no-cache"},
+                )
+            return _index_response(dist)
 
     return app
 
@@ -312,6 +321,51 @@ def _install_error_handlers(app: FastAPI) -> None:
                                           exc_info=exc)
         return JSONResponse(status_code=500, content={"ok": False, "message": diagnostic["message"],
                                                      "diagnostic": diagnostic})
+
+
+class _StaticAssets(StaticFiles):
+    """Serve built frontend assets with explicit MIME types and version-scoped ETags."""
+
+    def file_response(
+        self,
+        full_path: str | Path,
+        stat_result,
+        scope: Scope,
+        status_code: int = 200,
+    ) -> Response:
+        request_headers = Headers(scope=scope)
+        media_type = media_type_for_path(full_path)
+        response = FileResponse(
+            full_path,
+            status_code=status_code,
+            stat_result=stat_result,
+            media_type=media_type,
+            headers={"Cache-Control": "no-cache"},
+        )
+        raw_etag = response.headers.get("etag", "").strip('"')
+        if raw_etag:
+            response.headers["etag"] = f'"{__version__}-{raw_etag}"'
+        if self.is_not_modified(response.headers, request_headers):
+            return NotModifiedResponse(response.headers)
+        return response
+
+    def is_not_modified(self, response_headers: Headers, request_headers: Headers) -> bool:
+        try:
+            if_none_match = request_headers["if-none-match"]
+            etag = response_headers["etag"]
+            if etag in [tag.strip(" W/") for tag in if_none_match.split(",")]:
+                return True
+        except KeyError:
+            pass
+        return False
+
+
+def _index_response(dist: Path) -> FileResponse:
+    return FileResponse(
+        str(dist / "index.html"),
+        media_type="text/html",
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+    )
 
 
 def _web_dist() -> Optional[Path]:
