@@ -233,6 +233,19 @@ def test_emit_does_not_accept_unknown_people_or_dangling_edges():
         out.commit()
 
 
+def test_engine_can_take_ownership_of_detached_facts():
+    out = Emit(item("test.a"), ["p1"])
+    extra = {"values": [1]}
+    out.person("main", "p1", v=1, x=extra)
+    extra["values"].append(2)
+    copy, _ = out.commit()
+    copy["main"]["rows"]["p1"]["x"]["values"].append(3)
+    outputs, _ = out.commit(detach=True)
+    assert outputs["main"]["rows"]["p1"]["x"] == {"values": [1]}
+    with pytest.raises(ValueError):
+        out.person("main", "p1", v=2)
+
+
 def test_emit_duplicate_indexes_are_scoped_to_each_output():
     graph_item = replace(item('test.a'),outputs={
         name:OutputDecl('group','graph','graph') for name in ('main','second')})

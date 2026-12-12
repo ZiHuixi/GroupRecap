@@ -316,7 +316,7 @@ class Engine:
                 writer.skip(output_id, 'disabled_by_parameter')
         with span('item', key):
             self.computations[key](Context(key, params, sources, signatures), writer)
-            return writer.commit()
+            return writer.commit(detach=True)
 
     @staticmethod
     def _complete(item, previous, key, roster):
