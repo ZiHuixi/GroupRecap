@@ -1,6 +1,6 @@
 """Concrete, closed fact schemas for calculators migrated to direct Emit.
 
-Only the current declared output revision is accepted.
+Historical formats require an explicit read schema.
 """
 
 from dataclasses import dataclass
@@ -814,7 +814,14 @@ _extend_schema("time.month/personal", extra=dict(changes=seq(MONTH_CHANGE)))
 HOUR_DETAILS = dict(images=INTEGER, expressions=INTEGER, people=INTEGER, members=seq(PERSON),
                     types=seq(obj(kind=TEXT, count=INTEGER)))
 _extend_schema("time.hour/main", extra=HOUR_DETAILS)
-_extend_schema("time.hour/personal", extra=dict(hours=seq(obj(**HOUR_DETAILS), 24)))
+_HOUR_CELL = obj(**HOUR_DETAILS)
+_HOUR_BASE = _SCHEMAS["time.hour/personal"]
+_READ_SCHEMAS = {
+    ("time.hour/personal", 3): _replace(
+        _HOUR_BASE, extra=obj(**dict(_HOUR_BASE.extra.fields), hours=seq(_HOUR_CELL, 24))),
+}
+_extend_schema("time.hour/personal", extra=dict(
+    hoursByIndex=obj(**{str(hour): _HOUR_CELL for hour in range(24)})))
 _extend_schema("meme.hot/personal", extra=dict(top=seq(obj(text=TEXT, count=INTEGER))))
 _extend_schema("emoji.top/personal", extra=dict(top=seq(obj(label=TEXT, count=INTEGER))))
 _extend_schema("face.top/personal", extra=dict(top=seq(obj(label=TEXT, count=INTEGER, faceId=TEXT))))
@@ -832,9 +839,16 @@ SCHEMAS = MappingProxyType(_SCHEMAS)
 
 
 def supports(output, revision):
-    return type(revision) is int and revision == output.schemaRevision
+    return type(revision) is int and (
+        revision == output.schemaRevision or (output.schema, revision) in _READ_SCHEMAS)
 
 
 def validate_measure(output, measure, people, *, revision=None):
-    if output.schema in SCHEMAS and (revision is None or revision == output.schemaRevision):
-        SCHEMAS[output.schema].validate(measure, people)
+    if output.schema not in SCHEMAS:
+        return
+    schema = SCHEMAS[output.schema]
+    if revision is not None and revision != output.schemaRevision:
+        schema = _READ_SCHEMAS.get((output.schema, revision))
+        if schema is None:
+            raise ValueError("Unsupported output schema revision")
+    schema.validate(measure, people)

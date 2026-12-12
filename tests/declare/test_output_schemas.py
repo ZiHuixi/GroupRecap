@@ -1,4 +1,4 @@
-"""Closed extras prevent type/identity drift; only current revisions are accepted."""
+"""Closed extras prevent type/identity drift across supported revisions."""
 
 import pytest
 import json
@@ -49,6 +49,9 @@ def test_shipped_toolkit_fixture_uses_current_output_contracts():
         ("time.night", "main", {"v": 0.5, "x": {"undocumented": "secret"}}),
         ("time.hour", "personal", {"v": 1, "x": {"bins": [0] * 23}}),
         ("time.hour", "personal", {"v": 1, "x": {"bins": [False] * 24}}),
+        ("time.hour", "personal", {"v": 1, "x": {"hoursByIndex": {"24": {}}}}),
+        ("time.hour", "personal", {"v": 1, "x": {"hoursByIndex": {"0": {"members": ["missing"]}}}}),
+        ("time.hour", "personal", {"v": 1, "x": {"hours": [{}] * 24}}),
         ("word.cloud", "main", {"v": 1, "x": {"topSenderPid": "missing"}}),
         ("social.focus", "main", {"v": 0.5, "x": {"target": "missing"}}),
         ("time.hour", "main", {"v": 1, "x": {"members": ["missing"]}}),

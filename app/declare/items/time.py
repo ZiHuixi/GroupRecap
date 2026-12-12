@@ -127,7 +127,7 @@ ITEMS = (
             )
         },
     ),
-    ItemDecl(id='time.hour', name='24 小时分布', desc='一天里哪个小时最吵、哪个最静', domain='time', grade='一档', cost='<1ms', layer='stats', sources=('messages', 'temporal', 'emote_facts'), params=(), outputs={'main': OutputDecl(subject='group', prim='dist', schema='time.hour/main', schemaRevision=3, format={'unit': '条', 'axis': 'number'}, rule={'rank': 'none', 'filter': 'all'}), 'personal': OutputDecl(subject='person', prim='person', schema='time.hour/personal', schemaRevision=3, format={'unit': '条'}, rule={'rank': 'desc', 'filter': 'all'})}, computeRevision=2),
+    ItemDecl(id='time.hour', name='24 小时分布', desc='一天里哪个小时最吵、哪个最静', domain='time', grade='一档', cost='<1ms', layer='stats', sources=('messages', 'temporal', 'emote_facts'), params=(), outputs={'main': OutputDecl(subject='group', prim='dist', schema='time.hour/main', schemaRevision=3, format={'unit': '条', 'axis': 'number'}, rule={'rank': 'none', 'filter': 'all'}), 'personal': OutputDecl(subject='person', prim='person', schema='time.hour/personal', schemaRevision=4, format={'unit': '条'}, rule={'rank': 'desc', 'filter': 'all'})}, computeRevision=3),
     ItemDecl(
         id="time.weekday",
         name="7 星期分布",

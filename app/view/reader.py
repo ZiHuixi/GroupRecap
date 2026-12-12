@@ -131,9 +131,9 @@ def reader(analysis, *, member=None, personal_image_limit=10):
                 cell = rows.get(owner, {'state': 'no_result'})
                 if source == 'pack.top::personal' and 'top' in cell.get('x', {}):
                     cell = {**cell, 'x': {**cell['x'], 'top': cell['x']['top'][:personal_image_limit]}}
-                cell = deepcopy(cell)
                 if cell.get('x'):
-                    cell['x'] = extra_names(cell['x'], declaration, members)
+                    # row_payload detaches the entire result, including these borrowed extras.
+                    cell = {**cell, 'x': extra_names(cell['x'], declaration, members)}
                 row = row_payload({'key': owner, 'name': members[owner]['name'], **cell}, declaration)
                 if ranks is not None and ranks['ranks'][index] is not None:
                     row.update(rank=ranks['ranks'][index], of=ranks['of'])

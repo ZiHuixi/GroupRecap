@@ -56,6 +56,10 @@ def test_calendar_supplements_keep_scope_types_and_personal_streak(tmp_path):
     assert hour["images"] == hour["expressions"] == 4
     assert hour["people"] == 1 and hour["members"] == ["10001"]
     assert sum(row["count"] for row in hour["types"]) == 4
+    extra = snapshot["measures"]["time.hour"]["personal"]["rows"]["10001"]["x"]
+    assert extra["hoursByIndex"] == {"12": {
+        key: hour[key] for key in ("images", "expressions", "people", "members", "types")
+    }}
     active = snapshot["measures"]["life.activePeople"]["personal"]["rows"]["10001"]["x"]
     assert active["streakDays"] == 2 and active["streakEnd"] - active["streakStart"] == 1
     returns = snapshot["measures"]["life.revival"]["personal"]["rows"]["10001"]["x"]
@@ -66,6 +70,7 @@ def test_calendar_supplements_keep_scope_types_and_personal_streak(tmp_path):
         snapshot, PrivacyPolicy.from_mode("public"), schemas_for_analysis(snapshot)
     )
     assert "10001" not in str(public["measures"]["time.hour"])
+    assert extra["hoursByIndex"]["12"]["members"] == ["10001"]
 
 
 def test_removed_entries_are_not_supported_and_retained_catalog_is_complete():

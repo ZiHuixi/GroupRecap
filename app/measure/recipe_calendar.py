@@ -46,8 +46,16 @@ def distribution_details(ctx, dimension):
             return dict(images=row.get("images", 0), expressions=expressions,
                         people=len(row.get("members", ())), members=sorted(row.get("members", ())),
                         types=[dict(kind=kind, count=n) for kind, n in sorted(row.get("kinds", {}).items())])
-        return ({str(hour): cell(ctx.temporal.hour_details.get(hour, {}), ctx.emote_facts.temporal["hour"].get(hour, 0)) for hour in range(24)},
-                {pid: {"hours": [cell(ctx.temporal.person_hour_details.get(pid, {}).get(hour, {}),
-                                    ctx.emote_facts.personal_temporal["hour"].get(pid, {}).get(hour, 0)) for hour in range(24)]}
-                 for pid in ctx.keys_of()}, {})
+        group = {str(hour): cell(ctx.temporal.hour_details.get(hour, {}),
+                                 ctx.emote_facts.temporal["hour"].get(hour, 0)) for hour in range(24)}
+        personal = {}
+        # Both tables may be disk-backed. Read each person's rows once, not once per hour.
+        for pid in ctx.keys_of():
+            details = ctx.temporal.person_hour_details.get(pid, {})
+            expressions = ctx.emote_facts.personal_temporal["hour"].get(pid, {})
+            personal[pid] = {"hoursByIndex": {
+                str(hour): cell(details.get(hour, {}), expressions.get(hour, 0))
+                for hour in sorted(details.keys() | expressions.keys())
+            }}
+        return group, personal, {}
     return {}, {}, {}

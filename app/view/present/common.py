@@ -122,9 +122,22 @@ def assign_ranks(rows, rank):
         row["rank"] = number
 
 
+def expand_hour_details(extra):
+    """Restore the 24 independent detail objects expected by both reader APIs."""
+    if "hoursByIndex" in extra:
+        details = extra.pop("hoursByIndex")
+        extra["hours"] = [
+            details[str(hour)] if str(hour) in details else
+            {"images": 0, "expressions": 0, "people": 0, "members": [], "types": []}
+            for hour in range(24)
+        ]
+
+
 def row_payload(row, output):
     cell = deepcopy(row)
     extras = cell.pop("x", {})
+    if output.schema == "time.hour/personal":
+        expand_hour_details(extras)
     value = cell.pop("v", None)
     note = cell.pop("d", None)
     # 旧快照的 d 把被引用频次写成了百分比，按原始每条读数重新格式化。
