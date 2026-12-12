@@ -253,7 +253,7 @@ def test_emoji_pop_reading_paginates_by_input_and_fits_visual_viewport(tmp_path,
     layout = expand(manifest, snapshot, plan)
     sticker_scene = next(scene for scene in layout['scenes'] if scene['id'] == 'stickers')
     sticker_rows = sticker_scene['modules'][0]['payload']['rows']
-    assert len(sticker_rows) == 16
+    assert len(sticker_rows) == len(snapshot['measures']['pack.top']['main']['rows'])
     expected_ranks = [f"{row['rank']:02d}" for row in sticker_rows]
     assert len(set(expected_ranks)) < len(expected_ranks)  # This fixture includes ties.
     # Pick a fixture member with all three expression types and supply offline artwork.
@@ -434,6 +434,7 @@ def test_emoji_pop_reading_paginates_by_input_and_fits_visual_viewport(tmp_path,
             expect(result).to_be_in_viewport(ratio=1)
             ranks = []
             pages = int(stickers.locator('.story-batch-number').inner_text().split('/')[-1])
+            assert pages > 1
             for _ in range(pages):
                 ranks.extend(tiles.locator('.sticker-print-stats span').all_text_contents())
                 batch.tap()
