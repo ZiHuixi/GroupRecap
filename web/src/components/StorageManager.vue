@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { deleteAnalysis, fetchAnalyses, fetchAnalysisStorage } from '../api/analysis'
+import { deleteAnalysis, fetchAllAnalyses, fetchAnalysisStorage } from '../api/analysis'
 import { deleteHistoryTask, deleteUnreferencedArchive, fetchHistory, fetchHistoryStorage, fetchUnreferencedArchives, historyBusy, historyDate } from '../api/napcat'
 import { deleteStoredPlan } from '../api/plans'
 import { deleteStoredExport, fetchDatabaseStorage, fetchStorage, fetchStorageFiles, maintainDatabaseStorage, removeNapCatStorage, revealStorage } from '../api/settings'
@@ -14,7 +14,7 @@ import TaskStorage from './TaskStorage.vue'
 const storage = ref<Awaited<ReturnType<typeof fetchStorage>>>()
 const database = ref<Awaited<ReturnType<typeof fetchDatabaseStorage>>>()
 const captures = ref<Awaited<ReturnType<typeof fetchHistory>>>([])
-const reports = ref<Awaited<ReturnType<typeof fetchAnalyses>>['analyses']>([])
+const reports = ref<Awaited<ReturnType<typeof fetchAllAnalyses>>>([])
 const archives = ref<Awaited<ReturnType<typeof fetchUnreferencedArchives>>>([])
 const loading = ref(false)
 const busy = ref(false)
@@ -40,16 +40,6 @@ const napCatImpact = '移除托管 NapCat、桥接配置、其中的登录状态
 const captureImpact = '删除获取记录和续传断点。最后一个引用移除时，关联本机消息也可能被删除，之后需要重新获取。'
 const reportImpact = '删除分析、已保存的版式和文案、文本审核、导出和可确认归属的专属素材。仍在共用或无法确认归属的文件会保留。最后一个引用移除时，消息归档也可能被删除。'
 const planImpact = '将丢失模板选择、排版和保存在版式里的文案。分析与导出文件会保留。'
-
-async function fetchReports() {
-  const all: typeof reports.value = []
-  const limit = 500
-  while (true) {
-    const { analyses } = await fetchAnalyses(limit, all.length, true)
-    all.push(...analyses)
-    if (analyses.length < limit) return all
-  }
-}
 
 function captureLabel(task: (typeof captures.value)[number]) {
   const { name, group, start, end } = task.spec
@@ -89,7 +79,7 @@ async function refresh() {
   error.value = ''
   try {
     const [size, history, analyses, orphaned, db] = await Promise.allSettled([
-      fetchStorage(), fetchHistory(), fetchReports(), fetchUnreferencedArchives(), fetchDatabaseStorage(),
+      fetchStorage(), fetchHistory(), fetchAllAnalyses(true), fetchUnreferencedArchives(), fetchDatabaseStorage(),
     ] as const)
     if (size.status === 'fulfilled') storage.value = size.value
     else error.value = (size.reason as Error).message

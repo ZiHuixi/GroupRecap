@@ -29,6 +29,17 @@ export function fetchAnalyses(limit = 50, offset = 0, includeMissing = false): P
   return requestJSON(`/analysis?${query}`)
 }
 
+export async function fetchAllAnalyses(includeMissing = false): Promise<AnalysisSummary[]> {
+  const limit = 500
+  // 新报告可能在两次分页请求之间插入到列表头部。
+  const reports = new Map<string, AnalysisSummary>()
+  for (let offset = 0; ; offset += limit) {
+    const { analyses } = await fetchAnalyses(limit, offset, includeMissing)
+    for (const row of analyses) reports.set(row.analysisId, row)
+    if (analyses.length < limit) return [...reports.values()]
+  }
+}
+
 export const fetchAnalysisStorage = (id: string) => requestJSON<{ rows: StorageRow[] }>(
   `/analysis/${encodeURIComponent(id)}/storage`, { cache: 'no-store' },
 )

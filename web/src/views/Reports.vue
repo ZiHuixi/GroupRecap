@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { deleteAnalysis, fetchActiveAnalyses, fetchAnalyses, fetchReportCompatibility, recoverReport } from '../api/analysis'
+import { deleteAnalysis, fetchActiveAnalyses, fetchAllAnalyses, fetchReportCompatibility, recoverReport } from '../api/analysis'
 import { qqGroupAvatar } from '../api/napcat'
 import type { ActiveAnalysis } from '../api/analysis'
 import AnalysisProgressCard from '../components/AnalysisProgressCard.vue'
@@ -61,6 +61,16 @@ const filtered = computed(() => {
   })
 })
 
+const pageSize = 50
+const page = ref(1)
+const pageCount = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize)))
+const visibleReports = computed(() => filtered.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+watch([query, sourceFilter], () => { page.value = 1 })
+watch(pageCount, count => { page.value = Math.min(page.value, count) })
+watch(sourceOptions, options => {
+  if (!options.some(opt => opt.id === sourceFilter.value)) sourceFilter.value = 'all'
+})
+
 function groupAvatar(row: AnalysisSummary) {
   const id = row.group.id
   const hide = row.privacy?.hide ?? (row.privacy?.mode === 'public' ? ['avatar', 'group_id'] : [])
@@ -110,12 +120,19 @@ function jobFinished(id: string) {
   void load()
 }
 
+let loadVersion = 0
 async function load() {
+  const version = ++loadVersion
   loading.value = true
   error.value = ''
-  try { reports.value = (await fetchAnalyses(100)).analyses }
-  catch (err) { error.value = err instanceof Error ? err.message : String(err) }
-  finally { loading.value = false }
+  try {
+    const rows = await fetchAllAnalyses()
+    if (version === loadVersion) reports.value = rows
+  } catch (err) {
+    if (version === loadVersion) error.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    if (version === loadVersion) loading.value = false
+  }
 }
 
 async function inspect(row: AnalysisSummary) {
@@ -147,6 +164,7 @@ async function remove(row: AnalysisSummary) {
       ? `分析已删除，消息归档同时释放约 ${bytes(result.reclaimedBytes)}。`
       : '分析及其专属文件已删除。'
     reports.value = reports.value.filter(item => item.analysisId !== row.analysisId)
+    if (loading.value) void load()
     dismissJob(row.analysisId)
   } finally { deleting.value = '' }
 }
@@ -197,13 +215,18 @@ onBeforeUnmount(() => {
           <span class="report-count num" aria-live="polite">
             <template v-if="!loading && !error"><strong>{{ filtered.length }}</strong><template v-if="query.trim() || sourceFilter !== 'all'"> / {{ reports.length }}</template> 份报告</template>
           </span>
-          <div v-if="sourceOptions.length > 1" class="source-tabs" role="group" aria-label="按来源筛选报告">
+          <div v-if="!error && sourceOptions.length > 1" class="source-tabs" role="group" aria-label="按来源筛选报告">
             <button type="button" class="source-tab" :aria-pressed="sourceFilter === 'all'" @click="sourceFilter = 'all'">全部 <span class="num">{{ reports.length }}</span></button>
             <button v-for="opt in sourceOptions" :key="opt.id" type="button" class="source-tab" :data-provider="opt.id"
               :aria-pressed="sourceFilter === opt.id" @click="sourceFilter = opt.id">{{ opt.label }} <span class="num">{{ opt.count }}</span></button>
           </div>
         </div>
         <div class="library-tools">
+          <nav v-if="!loading && !error && pageCount > 1" class="desk-actions" aria-label="报告分页">
+            <button class="btn btn-sm" :disabled="page === 1" @click="page--">上一页</button>
+            <span class="num" aria-live="polite">{{ page }} / {{ pageCount }}</span>
+            <button class="btn btn-sm" :disabled="page === pageCount" @click="page++">下一页</button>
+          </nav>
           <div class="report-search">
             <WorkspaceIcon name="search" :size="17" />
             <input v-model="query" class="input" type="search" placeholder="搜索群名、群号、来源或报告编号" aria-label="搜索报告" />
@@ -220,10 +243,10 @@ onBeforeUnmount(() => {
         <h2>{{ query.trim() || sourceFilter !== 'all' ? '没有匹配的报告' : '还没有自己的报告' }}</h2>
         <button v-if="query.trim() || sourceFilter !== 'all'" class="btn" @click="query = ''; sourceFilter = 'all'">显示全部报告</button>
       </div>
-      <table v-else-if="filtered.length" class="desk-table report-table" aria-label="本机报告">
+      <table v-else-if="!error" class="desk-table report-table" aria-label="本机报告">
         <thead><tr><th scope="col">报告</th><th scope="col">统计时段</th><th scope="col">已分析消息</th><th scope="col">创建时间</th><th scope="col">操作</th></tr></thead>
         <tbody>
-          <tr v-for="row in filtered" :key="row.analysisId" :data-provider="rowProvider(row)">
+          <tr v-for="row in visibleReports" :key="row.analysisId" :data-provider="rowProvider(row)">
             <td><div class="report-identity">
               <GroupAvatar :name="row.group.name || ''" :src="groupAvatar(row)" :provider="rowProvider(row)" />
               <div class="report-name">
