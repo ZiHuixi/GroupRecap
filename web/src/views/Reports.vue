@@ -171,6 +171,20 @@ onBeforeUnmount(() => {
       </RouterLink>
     </header>
 
+    <section v-if="!loading && !error" class="sample-strip" aria-label="示例报告">
+      <div class="sample-info">
+        <span class="sample-label">示例群</span>
+        <div>
+          <strong>今晚谁带球 🏸</strong>
+          <p v-if="!reports.length">从第一场约球到老球馆告别赛，看看球友们的群聊和个人回顾。使用虚构数据，无需登录。</p>
+        </div>
+      </div>
+      <div class="desk-actions">
+        <a class="btn btn-sm" href="/api/sample/report" target="_blank" rel="noopener">查看示例报告 <WorkspaceIcon name="arrow" :size="15" /></a>
+        <a class="sample-download" href="/api/sample/report?download=true" download="GroupRecap-sample.zip">下载示例 ZIP</a>
+      </div>
+    </section>
+
     <section v-if="jobs.length" class="analysis-jobs" aria-labelledby="analysis-jobs-title">
       <h2 id="analysis-jobs-title">分析任务</h2>
       <AnalysisProgressCard v-for="job in jobs" :key="job.analysisId" :job="job"
@@ -203,7 +217,7 @@ onBeforeUnmount(() => {
       <p v-if="loading" class="library-state muted" role="status">正在读取报告…</p>
       <div v-else-if="!error && !filtered.length" class="library-state" role="status">
         <span class="empty-symbol"><WorkspaceIcon :name="query.trim() || sourceFilter !== 'all' ? 'search' : 'reports'" :size="25" /></span>
-        <h2>{{ query.trim() || sourceFilter !== 'all' ? '没有匹配的报告' : '还没有报告' }}</h2>
+        <h2>{{ query.trim() || sourceFilter !== 'all' ? '没有匹配的报告' : '还没有自己的报告' }}</h2>
         <button v-if="query.trim() || sourceFilter !== 'all'" class="btn" @click="query = ''; sourceFilter = 'all'">显示全部报告</button>
       </div>
       <table v-else-if="filtered.length" class="desk-table report-table" aria-label="本机报告">
@@ -251,6 +265,12 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .reports-heading { align-items: center; border: 0; padding-bottom: 0; }
+.sample-strip, .sample-info { display: flex; align-items: center; gap: 12px; }
+.sample-strip { justify-content: space-between; flex-wrap: wrap; padding: 12px 16px; background: var(--accent-soft); border-radius: var(--radius); }
+.sample-info { flex: 1 1 260px; }
+.sample-label { flex: none; padding: 3px 7px; border: 1px solid currentColor; border-radius: var(--radius-sm); font-size: var(--text-xs); color: var(--accent); }
+.sample-info p { margin: 4px 0 0; color: var(--muted); font-size: var(--text-sm); }
+.sample-download { padding: 6px; color: var(--accent); font-size: var(--text-sm); text-underline-offset: 3px; }
 .analysis-jobs { display: grid; gap: 12px; }
 .report-library { display: grid; min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
 .reports-controls, .library-tools, .source-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

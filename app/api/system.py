@@ -179,6 +179,23 @@ async def shutdown(request: Request) -> Dict[str, Any]:
     return {"ok": True}
 
 
+@router.get("/sample/report")
+def sample_report(download: bool = False):
+    from ..deliver.sample import sample_document
+    from ..deliver.site import site_archive
+
+    try:
+        document = sample_document()
+    except (OSError, ValueError, templates_module.TemplateError) as error:
+        raise HTTPException(503, "示例报告资源不可用，请检查应用包是否完整") from error
+    if download:
+        archive, _ = site_archive(document)
+        return Response(archive, media_type="application/zip", headers={
+            "Content-Disposition": 'attachment; filename="GroupRecap-sample.zip"',
+        })
+    return Response(document, media_type="text/html")
+
+
 @router.get("/templates")
 def list_templates(request: Request) -> Dict[str, Any]:
     """可用的报告模板（前端「选模板」下拉用）。

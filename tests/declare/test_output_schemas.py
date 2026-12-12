@@ -31,7 +31,13 @@ def test_shipped_toolkit_fixture_uses_current_output_contracts():
     validate_analysis(snapshot)
     evidence = snapshot["measures"]["meme.verdicts"]
     assert set(evidence["main"]["rows"]) == {"多人使用", "跨日使用", "多轮复用", "有字面变体"}
-    for row in evidence["personal"]["rows"].values():
+    speakers = {m["pid"] for m in snapshot["roster"] if m["messages"]}
+    assert speakers
+    for pid, row in evidence["personal"]["rows"].items():
+        if pid not in speakers:
+            # A known join with no messages has a zero projection, no derived text.
+            assert row == {"n": 0, "v": 0}
+            continue
         assert row["v"] == row["x"]["total"]
         assert row["d"] == "使用过 %d 种表达" % row["v"]
 

@@ -17,6 +17,7 @@ from app.declare.analysis import validate_analysis
 from app.declare.registry import OUTPUTS_BY_REF
 from app.deliver import html
 from app.deliver.analysis import render_analysis
+from app.deliver.sample import render_sample
 from app.deliver.site import build_site, site_archive
 from tools.theme_catalog import catalog
 from tools.theme_paged import check_paged_layout, paged_viewports
@@ -214,7 +215,8 @@ def verify_editor_browser(page, target, probes):
 
 
 def verify_browser(folder, snapshot, *, all_modules=False, executable='', engine='chromium', shots=None, pages=None,
-                   avatars=None, scope="group", member=None, editor=False, reader_ui=False, failure_shots=None):
+                   avatars=None, scope="group", member=None, editor=False, reader_ui=False, failure_shots=None,
+                   renderer=render_analysis):
     try:
         from playwright.sync_api import TimeoutError as BrowserTimeout, sync_playwright
     except ImportError as error:
@@ -265,7 +267,7 @@ def verify_browser(folder, snapshot, *, all_modules=False, executable='', engine
                                 report['errors'].append(f'{key} 未编排且缺少原因')
                                 reason = '未编排且缺少原因'
                             skipped[key] = reason
-                document = render_analysis(snapshot, layout, root=folder.parent, avatars=avatars)
+                document = renderer(snapshot, layout, root=folder.parent, avatars=avatars)
                 target = Path(tmp) / ('batch-' + str(batch) + '.html')
                 if reader_ui and not batch:
                     files, _ = build_site(document)
@@ -360,7 +362,7 @@ def verify_browser(folder, snapshot, *, all_modules=False, executable='', engine
                         continue
                     edited_layout = expand(manifest, snapshot, edited, scope=scope, member=member)
                     target = Path(tmp) / f'editor-{batch}.html'
-                    target.write_text(render_analysis(snapshot, edited_layout, root=folder.parent, avatars=avatars),
+                    target.write_text(renderer(snapshot, edited_layout, root=folder.parent, avatars=avatars),
                                       encoding='utf-8')
                     page = browser.new_page(viewport={'width': 390, 'height': 844}, reduced_motion='reduce')
                     try:
@@ -513,12 +515,13 @@ def main(argv=None):
         print('已发布 '+str(target));return 0
     snapshot=load_analysis(args.analysis)
     avatars = preview_avatars(snapshot, args.avatars, bundled=not args.analysis)
+    renderer = render_analysis if args.analysis else render_sample
     if args.command in ('render','export'):
         plan=coverage_plan(manifest,args.scope) if getattr(args,'all_modules',False) else None
         layout=expand(manifest,snapshot,plan,scope=args.scope,member=args.member)
         target=Path(args.out).resolve() if args.out else ROOT/'tools/out'/f'{name}.html'
         target.parent.mkdir(parents=True,exist_ok=True)
-        document=render_analysis(snapshot,layout,root=folder.parent,avatars=avatars)
+        document=renderer(snapshot,layout,root=folder.parent,avatars=avatars)
         if args.command=='export':
             target=target.with_suffix('.zip');payload,size=site_archive(document);target.write_bytes(payload);print(json.dumps(size,ensure_ascii=False))
         else:target.write_text(document,encoding='utf-8')
@@ -527,6 +530,7 @@ def main(argv=None):
     shots=Path(args.out).resolve() if args.command=='shoot' and args.out else folder/'.devlog/shots' if args.command=='shoot' else None
     pages=[int(v) for v in args.pages.split(',') if v.strip()] or None
     result=verify_browser(folder, snapshot, all_modules=getattr(args, 'all_modules', False),
+                          renderer=renderer,
                           executable=args.browser, engine=args.engine, shots=shots, pages=pages, avatars=avatars,
                           scope=args.scope, member=args.member, editor=getattr(args, 'editor', False),
                           reader_ui=args.command == 'verify' and (args.draft or 'posterScopes' in manifest),

@@ -209,13 +209,21 @@ def copy_templates() -> None:
     names = "、".join(p.name for p in todo)
     if dst.exists():
         shutil.rmtree(dst)
-    # _toolkit 是设计期工具箱（规范 / 提示词 / 生成器 / 数据包，约 2.1 MiB），
-    # 运行时一行都不读；_workshop 是主题开发工作区（脚手架 / 半成品 / 截图 / 用户
-    # 投放的参考图），同样一行都不读 —— 但它**随时可能装着别人做了一半的主题**，
-    # 漏进包里就是既多几十 MB 又把草稿发出去。_shared 必须留，主题靠它渲染。
+    # 不分发开发工具、原始语料或草稿。只带示例阅读所需的快照和合成头像。
     shutil.copytree(
         src, dst, ignore=shutil.ignore_patterns("_toolkit", "_workshop", ".theme-publish-*", "__pycache__")
     )
+    sample = dst / "_sample"
+    sample.mkdir()
+    fixture = src / "_toolkit" / "dataset"
+    snapshot = json.loads((fixture / "analysis.json").read_text(encoding="utf-8"))
+    if snapshot["analysisId"] != "toolkit":
+        raise SystemExit("示例数据不匹配")
+    shutil.copyfile(fixture / "analysis.json", sample / "analysis.json")
+    with zipfile.ZipFile(fixture / "avatars.zip") as avatars, zipfile.ZipFile(sample / "avatars.zip", "w") as out:
+        for member in snapshot["roster"]:
+            name = f"avatar_{member['pid']}.webp"
+            out.writestr(name, avatars.read(name))
     total = sum(f.stat().st_size for f in dst.rglob("*") if f.is_file())
     print(f"[build] 已复制 templates -> {dst}（{total / 1024:.1f} KiB），主题：{names}")
 

@@ -83,7 +83,7 @@ def personal(analysis, pid):
                     bins = (cell.get("x") or {}).get("bins")
                     if isinstance(bins, list):
                         shape["hour" if item_id == "time.hour" else "week"] = bins
-                    cell["x"].pop("bins", None)
+                        cell["x"].pop("bins", None)
                 if not cell.get("d"):
                     if cell.get("state") == "insufficient":
                         cell["d"] = "需要 %s 个样本，目前 %s 个" % (cell.get("minN", 0), cell.get("n", 0))
