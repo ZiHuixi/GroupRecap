@@ -11,6 +11,28 @@ def events(path):
     return [json.loads(line) for line in path.read_text().splitlines()]
 
 
+def test_corpus_benchmark_requires_complete_capability_aware_results():
+    from app.declare.registry import ITEMS_BY_ID
+    from tools.benchmark_corpus_api import validate_results
+    from tools.theme import load_analysis
+
+    sample = load_analysis()
+    report = validate_results(sample)
+    assert report['items'] == len(ITEMS_BY_ID)
+    assert report['completedItems'] + len(report['unsupportedItems']) == report['items']
+    rows = dict(sample['results'])
+    skipped = report['unsupportedItems'][0]
+    enabled = next(key for key, row in rows.items() if row['status'] == 'ok')
+    for key, replacement in ((enabled, {'status': 'failed'}),
+                             (enabled, rows[skipped]),
+                             (skipped, {'status': 'skipped', 'reasonCode': 'disabled_by_parameter'})):
+        with pytest.raises(ValueError, match=key):
+            validate_results({**sample, 'results': {**rows, key: replacement}})
+    del rows[enabled]
+    with pytest.raises(ValueError, match='missing'):
+        validate_results({**sample, 'results': rows})
+
+
 def test_nested_timings_are_exclusive_and_do_not_capture_arguments_or_errors(tmp_path):
     path = tmp_path/'timings.jsonl'
     secret = 'private input and exception content'

@@ -33,6 +33,29 @@ def _traced_worker(interval,*args):
     return _worker(*args)
 
 
+def validate_results(snapshot):
+    """A full run must account for every registered item, including unsupported ones."""
+    from app.declare.registry import ITEMS_BY_ID
+
+    results = snapshot['results']
+    if results.keys() != ITEMS_BY_ID.keys():
+        missing = sorted(ITEMS_BY_ID.keys() - results.keys())
+        extra = sorted(results.keys() - ITEMS_BY_ID.keys())
+        raise ValueError(f'Analysis catalog mismatch: missing={missing}, extra={extra}')
+    capabilities = set(snapshot['provenance']['capabilities'])
+    skipped = []
+    for key, item in ITEMS_BY_ID.items():
+        row = results[key]
+        if set(item.requires) <= capabilities:
+            if row.get('status') == 'ok':
+                continue
+        elif row.get('status') == 'skipped' and row.get('reasonCode') == 'unsupported_capability':
+            skipped.append(key)
+            continue
+        raise ValueError(f'Unexpected analysis result for {key}: {row.get("status")} ({row.get("reasonCode")})')
+    return dict(items=len(results), completedItems=len(results) - len(skipped), unsupportedItems=skipped)
+
+
 def main():
     from fastapi.testclient import TestClient
     from app.server import create_app
@@ -88,9 +111,7 @@ def main():
         response = client.get('/api/analysis/'+ident)
         response.raise_for_status()
         snapshot = response.json()
-        assert len(snapshot['results'])==154
-        assert all(row['status']=='ok' for row in snapshot['results'].values())
-        result['items'] = len(snapshot['results'])
+        result.update(validate_results(snapshot))
         result['reportBytes'] = (app.state.paths.analyses/(ident+'.json')).stat().st_size
     from tools.analysis_performance import Timings
     timings = Timings()
