@@ -649,11 +649,7 @@
       var title=rows(input.profile).find(function(r){return r.label==='群名';});
       var range=rows(input.span).filter(function(r){return r.label==='第一天'||r.label==='最后一天';}).map(value).join(' — ');
       A(parent,E('p','rc-cover-edition','GROUP CHAT / RECAP'));
-      var gAv=groupAvatar(group);
-      if(title){
-        if(gAv){var gh=E('div','rc-group-header');A(gh,gAv,E('h1','rc-group-name',title.display || title.value));A(parent,gh);}
-        else A(parent,E('h1','rc-group-name',title.display || title.value));
-      } else if(gAv) A(parent,gAv);
+      if(title)A(parent,E('h1','rc-group-name',title.display || title.value));
       A(parent,E('p','rc-cover-recap',opt.title));
       if(range)A(parent,E('p','rc-cover-range',range));
       coverFlow(parent);if(opt.subtitle)note(parent,opt.subtitle);

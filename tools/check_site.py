@@ -23,6 +23,7 @@ from app.declare.registry import ITEMS_BY_ID
 from app.declare.avatars import REMOTE_AVATAR
 from app.deliver.html import read_manifest
 from app.deliver.analysis import render_analysis
+from app.deliver.sample import render_sample
 from app.deliver.site import site_archive
 
 
@@ -189,10 +190,17 @@ def main():
                             page.close()
                     private = {**snapshot, 'privacy': {**snapshot.get('privacy', {}), 'hide': ['personal_entry']}}
                     private_report = root / 'private.html'
-                    private_report.write_text(render_analysis(private, expand(manifest, private)), encoding='utf-8')
+                    renderer = render_analysis if args.analysis else render_sample
+                    private_report.write_text(renderer(private, expand(manifest, private), root=None, avatars=None),
+                                              encoding='utf-8')
                     page = browser.new_page(reduced_motion='reduce')
                     page.goto(private_report.as_uri() + '#personal/' + quote(snapshot['roster'][0]['pid']))
                     page.wait_for_selector('#deck [data-scene]')
+                    if not args.analysis:
+                        assert page.evaluate('!!__REPORT_DATA__.group.avatarUrl')
+                        cover = page.locator('.rc-page-cover')
+                        assert not cover.locator('.rc-group-avatar').count()
+                        assert cover.locator('.rc-group-name + .rc-cover-recap').count() == 1
                     assert not page.locator('.rc-self-open,.personal-entry,.pr-poster-open,main.personal-page').count()
                     assert page.evaluate('!__REPORT_DATA__.reader && !__REPORT_DATA__.personalLayout')
                     page.close()

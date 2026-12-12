@@ -221,7 +221,7 @@ body:has(.recap-sc) #navigation{display:none}
 .rc-page-memes .rc-expression-wall .rc-quote .rc-text-button { line-height: 1.15; min-height: 0; }
 .rc-batch-unneeded { visibility: hidden; }
 
-/* Group avatar in cover and ending. */
+/* Group avatar in the ending. */
 .rc-group-header { display: flex; align-items: center; gap: 3cqw; min-width: 0; flex: none; }
 .rc-group-header .rc-group-name { flex: 1; min-width: 0; }
 .rc-group-avatar {

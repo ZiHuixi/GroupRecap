@@ -99,7 +99,8 @@ button.rc-avatar:hover{box-shadow:0 0 0 3px #4255ed25}
 .rc-page-cover .rc-content{justify-content:center;gap:0;position:relative}
 .rc-cover-edition{font-size:2.7cqw;letter-spacing:.12em;color:var(--rc-accent);margin:0 0 6cqw;font-weight:500}
 .rc-group-name{font-family:'Recap Sans',sans-serif;font-size:7.7cqw;line-height:1.5;letter-spacing:-.04em;font-weight:500;margin:0;overflow-wrap:anywhere;max-width:100%}
-.rc-cover-recap{font-size:27cqw;line-height:1.05;letter-spacing:-.08em;font-weight:500;margin:3cqw 0 8cqw;position:relative;left:-1cqw}
+/* Compensate for the large R's left side bearing in the bundled font. */
+.rc-cover-recap{font-size:27cqw;line-height:1.05;letter-spacing:-.08em;font-weight:500;margin:3cqw 0 8cqw;position:relative;left:-1.65cqw}
 .rc-cover-range,.rc-ending-range{font-size:3cqw;line-height:1.8;color:var(--rc-muted);margin:0}
 .rc-cover-avatars{display:flex;flex-wrap:wrap;gap:2cqw;max-width:70cqw;margin:8cqw 0 5cqw}
 .rc-cover-avatars .rc-avatar{width:8cqw;height:8cqw;font-size:3cqw}
