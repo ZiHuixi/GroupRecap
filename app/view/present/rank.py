@@ -44,6 +44,17 @@ def present(measure, output, roster=(), rule=None, ops=None):
         measure = _resource_space_measure(measure)
     elif output.schema == 'media.fileSize/main':
         measure = _file_size_measure(measure)
+    elif output.schema in ('social.cited/main', 'social.focus/main'):
+        # 旧快照的说明随分析结果保存。修正展示时保留原数据和版式自定义说明。
+        facts = measure.get('facts', {})
+        note = facts.get('note', '')
+        if output.schema == 'social.cited/main' and '全群平均' in note and '%' in note:
+            average = note.partition('全群平均')[2].partition('%')[0].strip()
+            note = f'全群每百条发言平均被引用 {average} 次。同一条可被多次引用。'
+        elif output.schema == 'social.focus/main' and '最大出边' in note:
+            note = '合并统计本人发给其他人的 @ 和引用回复，取互动次数最多的对象所占的比例。'
+        if note != facts.get('note', ''):
+            measure = {**measure, 'facts': {**facts, 'note': note}}
     selected, _ = select(measure, output, roster, rule, ops)
     rows = [row_payload(row, output) for row in selected]
     payload = payload_base(output, ops, measure)

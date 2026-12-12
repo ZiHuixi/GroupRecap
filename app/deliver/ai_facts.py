@@ -26,8 +26,10 @@ _MEANINGS = {
     'pack.top::personal': 'top 只包含本人常用图片的发送次数，value 为最常用一张的次数；统计本身不说明画面，如有画面描述须另据 contentEvidence。',
     'word.habit::main': 'wordDetails 只提供已选表达各自的出现次数，不提供词语文本，不能解释词义；内部选词得分不外发。',
     'play.mbti::main': 'type 是四种聊天行为的娱乐字母分类，axes 是行为读数，edge 为接近分界标记，不是心理或人格测量。',
-    'topic.surge::main': 'value 是一个匿名候选词某日的命中次数，z 为相对平时的标准化偏离；不提供词语，不等于首次出现。',
-    'topic.surge::personal': 'value 是本人一个匿名候选词某日的命中次数，z 为偏离平时的读数，不等于首次提及。',
+    'social.cited::main': 'value 是每条发言平均被引用的次数，乘以 100 得每百条被引用次数。同一条可被多次引用。',
+    'social.focus::main': 'value 是本人发给同一人的 @ 和引用回复占全部这两类互动的最大比例。',
+    'topic.surge::main': 'value 是匿名候选词某日的出现次数，同条内重复计数。z 为相对平时的标准化偏离，不等于首次出现。',
+    'topic.surge::personal': 'value 是本人匿名候选词某日的出现次数，同条内重复计数。z 为偏离平时的读数，不等于首次提及。',
 }
 
 

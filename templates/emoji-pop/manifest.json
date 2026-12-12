@@ -1,7 +1,7 @@
 {
   "id": "emoji-pop",
-  "version": "1.1.0",
-  "updatedAt": "2026-12-11",
+  "version": "1.1.1",
+  "updatedAt": "2026-12-12",
   "name": "表情现场",
   "author": {
     "name": "GroupRecap",
@@ -1633,7 +1633,7 @@
           "label": "本页旁白",
           "position": "after-heading",
           "purpose": "挑一个回复和提及的数据点观察，别把项目相加。",
-          "inputs": ["回复自己", "连续引用", "发出提及", "收到提及", "被引用率"],
+          "inputs": ["回复自己", "连续引用", "发出提及", "收到提及", "被引用频次"],
           "maxRows": 8,
           "minChars": 8,
           "targetChars": 26,
@@ -1654,7 +1654,7 @@
         "发出提及": "social.atSent::main",
         "收到提及": "social.atRecv::main",
         "复读搭档": "social.repeatFaction::main",
-        "被引用率": "social.cited::main",
+        "被引用频次": "social.cited::main",
         "引用回复占比": "rel.replyTendency::main"
       },
       "optionalInputs": [
@@ -1663,7 +1663,7 @@
         "发出提及",
         "收到提及",
         "复读搭档",
-        "被引用率",
+        "被引用频次",
         "引用回复占比"
       ],
       "requiresAnyInput": true

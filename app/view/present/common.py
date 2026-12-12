@@ -127,6 +127,9 @@ def row_payload(row, output):
     extras = cell.pop("x", {})
     value = cell.pop("v", None)
     note = cell.pop("d", None)
+    # 旧快照的 d 把被引用频次写成了百分比，按原始每条读数重新格式化。
+    if output.schema == "social.cited/main" and numeric(value):
+        note = None
     payload = dict(extras, **cell)
     if value is not None:
         payload["value"] = value

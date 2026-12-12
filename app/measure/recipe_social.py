@@ -46,7 +46,7 @@ def social_recipe(operation, metric, ctx, out):
         if scored:
             out.facts(
                 "main",
-                note="最大出边占全部互动的比例；≥50%% 的「专一型」有 %d 人"
+                note="合并统计发给他人的 @ 和引用回复。有 %d 人把至少一半的这类互动发给了同一个人。"
                 % sum((rows[pid][0] >= 0.5 for pid in scored)),
                 total=len(scored),
             )
@@ -56,13 +56,13 @@ def social_recipe(operation, metric, ctx, out):
         scored = {
             pid: value for pid, value in metric["scores"].items() if ctx.count_of(pid) >= floor
         }
-        write_people(ctx, out, scored, fmt=pct, min_n=floor)
+        write_people(ctx, out, scored, min_n=floor)
         positive = sum((v > 0 for v in scored.values()))
         if positive:
             overall = metric["overall"]
             out.facts(
                 "main",
-                note="被回复次数 ÷ 发言条数；全群平均 %.1f%%（每条消息有这么大比例被人回复）"
+                note="全群每百条发言平均被引用 %.1f 次。同一条可被多次引用。"
                 % (overall * 100),
                 total=positive,
             )

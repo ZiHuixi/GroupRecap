@@ -5,9 +5,9 @@ from ..item import ItemDecl, OutputDecl
 ITEMS = (
     ItemDecl(
         id="topic.surge",
-        computeRevision=3,
+        computeRevision=4,
         name="话题突增",
-        desc="哪个词某天突然被刷起来",
+        desc="哪些词在某天比平时出现得多。同一条消息中重复出现也逐次计数。",
         domain="topic",
         grade="一档",
         cost="实测 0.0636s",

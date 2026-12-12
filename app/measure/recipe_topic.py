@@ -35,7 +35,7 @@ def topic_recipe(operation, metric, ctx, out):
                 peak,
             )
 
-        write_projection(ctx, out, own, unit="条")
+        write_projection(ctx, out, own, unit="次")
         if candidates:
             _attach_surge_samples(ctx.language_facts.rows, candidates)
             best = max(candidates, key=lambda row: row["z"])
@@ -47,7 +47,7 @@ def topic_recipe(operation, metric, ctx, out):
             )
             out.facts(
                 "main",
-                note="总量 ≥%d 次的词里，单日偏离日均 ≥%.1f 个标准差算突增；共 %d 个词突增过"
+                note="同一条消息里重复出现也逐次计数。全期出现至少 %d 次且单日峰值高出日均至少 %.1f 个标准差的词共 %d 个。"
                 % (
                     ctx.param("threshold.topic.surge_min_total"),
                     ctx.param("threshold.topic.surge_z"),

@@ -300,7 +300,7 @@
   }
   var denseDefinitions={
     'details-language':[['recall','撤回次数'],['punctOnly','纯标点消息'],['repeatInMsg','单条内重复'],['kaomoji','颜文字'],['punct','标点密度'],['particle','语气词'],['weekend','周末发言份额差']],
-    'details-social':[['selfReply','回复自己'],['chain','连续回复同一人'],['atSent','@ 的往来'],['repeatFaction','一起复读'],['cited','被引用率'],['tendency','引用回复占比'],['forward','合并转发']],
+    'details-social':[['selfReply','回复自己'],['chain','连续回复同一人'],['atSent','@ 的往来'],['repeatFaction','一起复读'],['cited','被引用频次'],['tendency','引用回复占比'],['forward','合并转发']],
     'details-media':[['favorite','各自常用的一张'],['solo','独用表情包种数'],['ratio','图片 / 消息'],['fileTypes','文件类型'],['fileSize','各自最大的文件'],['timeline','表情包月趋势'],['space','资源体积']]
   };
   function dense(parent,input,kind) {

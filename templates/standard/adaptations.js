@@ -634,8 +634,8 @@ window.STANDARD_ADAPTATIONS = {
     "story": "只描述明确 @ 网络中的连接位置，不代表综合影响力"
   },
   "social.focus::main": {
-    "title": "专注度",
-    "description": "他 @ 的人里，有没有一个人占了过半",
+    "title": "互动专注度",
+    "description": "发给同一人的 @ 和引用回复，最多占本人这两类互动的多少",
     "domain": "社交网络",
     "view": "ranking",
     "prim": "rank",
@@ -645,6 +645,7 @@ window.STANDARD_ADAPTATIONS = {
     ],
     "format": {
       "unit": "",
+      "style": "percent",
       "references": [
         [
           "target",
@@ -656,24 +657,25 @@ window.STANDARD_ADAPTATIONS = {
       "rank": "desc",
       "filter": "nonzero"
     },
-    "story": "他 @ 的人里，有没有一个人占了过半"
+    "story": "发给同一人的 @ 和引用回复，最多占本人这两类互动的多少"
   },
   "social.cited::main": {
-    "title": "被引用率",
-    "description": "他的发言被回复的比例",
+    "title": "被引用频次",
+    "description": "每发言 100 条，平均被引用多少次。同一条可被多次引用。",
     "domain": "社交网络",
     "view": "ranking",
     "prim": "rank",
     "subject": "person",
     "fields": [],
     "format": {
-      "unit": ""
+      "unit": "次/百条",
+      "scale": 100
     },
     "rule": {
       "rank": "desc",
       "filter": "nonzero"
     },
-    "story": "他的发言被回复的比例"
+    "story": "每发言 100 条，平均被引用多少次。同一条可被多次引用。"
   },
   "social.triad::main": {
     "title": "三元环",
@@ -1528,7 +1530,7 @@ window.STANDARD_ADAPTATIONS = {
   },
   "topic.surge::main": {
     "title": "话题突增",
-    "description": "哪个词某天突然被刷起来",
+    "description": "哪些词在某天比平时出现得多。同一条消息中重复出现也逐次计数。",
     "domain": "话题语义",
     "view": "record",
     "prim": "record",
@@ -1561,11 +1563,11 @@ window.STANDARD_ADAPTATIONS = {
       "rank": "none",
       "filter": "all"
     },
-    "story": "哪个词某天突然被刷起来"
+    "story": "哪些词在某天比平时出现得多。同一条消息中重复出现也逐次计数。"
   },
   "topic.surge::personal": {
     "title": "话题突增",
-    "description": "哪个词某天突然被刷起来",
+    "description": "哪些词在某天比平时出现得多。同一条消息中重复出现也逐次计数。",
     "domain": "话题语义",
     "view": "profile",
     "prim": "person",
@@ -1582,7 +1584,7 @@ window.STANDARD_ADAPTATIONS = {
       "rank": "desc",
       "filter": "all"
     },
-    "story": "哪个词某天突然被刷起来"
+    "story": "哪些词在某天比平时出现得多。同一条消息中重复出现也逐次计数。"
   },
   "topic.question::main": {
     "title": "提问密度",

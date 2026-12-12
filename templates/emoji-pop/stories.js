@@ -1156,7 +1156,7 @@
     batch(front, p.candidates, 6, (row, index, position) => {
       const feature = button('', () => {
         const view = el('div');
-        facts(view, [['日期', row.day], ['当日', fmt(row.count) + ' 次'],
+        facts(view, [['日期', row.day], ['当日出现', fmt(row.count) + ' 次（同条内重复也计数）'],
           ['全期日均', fmt(row.mean) + ' 次']]);
         detail(row.word, view);
       }, 'surge-wire');
@@ -1285,7 +1285,7 @@
     const glyphs = {
       '撤回': 'melt', '纯标点': 'speech', '颜文字': 'upside', '语气词': 'eyes',
       '单条消息内重复': 'speech', '周末节奏': 'moon', '回复自己': 'upside', '连续引用': 'handshake',
-      '发出提及': 'microphone', '收到提及': 'megaphone', '复读搭档': 'speech', '被引用率': 'eyes',
+      '发出提及': 'microphone', '收到提及': 'megaphone', '复读搭档': 'speech', '被引用频次': 'eyes',
       '引用回复占比': 'sparkles', '常用图': 'heart', '个人独用图': 'cool', '图片与消息': 'speech',
       '文件类型': 'clapper', '最大文件': 'exploding-head', '表情包月趋势': 'bolt', '资源大小': 'balloon'
     };

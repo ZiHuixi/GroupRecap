@@ -42,6 +42,8 @@ def test_surge_joins_dates_and_retains_all_candidates_with_complete_evidence(tmp
     candidates = output["facts"]["candidates"]
     assert {row["word"] for row in candidates} == {"苹果", "香蕉"}
     assert all(row["count"] == row["total"] == 40 and row["deviation"] > 0 for row in candidates)
+    assert "逐次计数" in output["facts"]["note"]
+    assert snapshot["measures"]["topic.surge"]["personal"]["rows"]["10002"]["v"] == 40
     payload = blocks(snapshot, items=["topic.surge"])["blocks"]["topic.surge"]["main"]
     assert payload['candidateCount'] == 2
     assert {row['word'] for row in payload['candidates']} == {'苹果', '香蕉'}

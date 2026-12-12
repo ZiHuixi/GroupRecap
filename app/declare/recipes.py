@@ -572,7 +572,7 @@ RECIPES = MappingProxyType(
                 "relation.summary",
                 "social:focus",
                 (),
-                "关系事件指标的群体结构与个人位置。",
+                "合并本人发给其他人的 @ 和引用回复，取次数最多的对象，计算其占全部这两类互动的比例。",
                 "互动记录不能证明真实私交、情感或影响力。",
             ),
             RecipeDecl(
@@ -604,8 +604,8 @@ RECIPES = MappingProxyType(
                 "relation.citedShare",
                 "social:cited",
                 (),
-                "关系事件指标的群体结构与个人位置。",
-                "互动记录不能证明真实私交、情感或影响力。",
+                "被引用次数除以发言条数，展示时乘以 100，单位为次/百条。",
+                "同一条可被多次引用，每百条的被引用次数可以超过 100。",
             ),
             RecipeDecl(
                 "social.at",
@@ -841,7 +841,7 @@ RECIPES = MappingProxyType(
                     ("z_limit", "$threshold.topic.surge_z"),
                     ("personal_minimum", "$threshold.topic.surge_person_min"),
                 ),
-                "按与群词云一致的最终分词统计每日词频，保留群级和个人证据。",
+                "按最终分词统计每日出现次数，同一条内重复出现逐次计数。将单日峰值与日均比较，保留群级和个人证据。",
                 "词表与先后回应只是规则读数，不代表真实情绪、语义回答或因果。",
             ),
             RecipeDecl(

@@ -121,8 +121,8 @@ METRICS = MappingProxyType(
             MetricDecl(
                 "relation.citedShare",
                 "relation_facts",
-                "比例",
-                "成员被回复次数除以其发言条数，以及同范围群级比例",
+                "次/条",
+                "个人和全群的被引用次数除以发言条数，同一条消息可被多次引用",
                 (),
             ),
             MetricDecl(
@@ -363,8 +363,8 @@ METRICS = MappingProxyType(
             MetricDecl(
                 "language.surge",
                 "language_facts",
-                "次/比例",
-                "词逐日频次峰值相对报告日均的标准分；个人以其首末发言范围为基线",
+                "次/标准分",
+                "按词出现次数统计单日峰值相对日均的标准分，同条内重复计数。个人以其首末发言范围为基线",
                 ("start_day", "end_day", "minimum", "z_limit", "personal_minimum"),
             ),
             MetricDecl(

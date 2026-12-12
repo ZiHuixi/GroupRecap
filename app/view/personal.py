@@ -6,6 +6,7 @@ from ..declare.rules import default_rule
 from .availability import has_payload
 from .blocks import blocks
 from .names import extra_names, extra_display
+from .present.common import display, numeric
 from .roster import summary, roster as ranked_roster
 
 
@@ -70,6 +71,8 @@ def personal(analysis, pid):
                 measure = analysis.get("measures", {}).get(item_id, {}).get(output_id, {})
                 rows = (measure or {}).get("rows", {})
                 cell = deepcopy(rows.get(pid, {"state": "no_result"}))
+                if output.schema == "social.cited/main" and numeric(cell.get("v")):
+                    cell["d"] = display(cell["v"], output.format)
                 if cell.get("x"):
                     cell["x"] = extra_names(cell["x"], output, members)
                     if not cell.get("d") and (derived := extra_display(cell["x"], output)):

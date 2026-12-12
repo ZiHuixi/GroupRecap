@@ -5148,7 +5148,7 @@
       }
     },
     "social-focus": {
-      "name": "专注度",
+      "name": "互动专注度",
       "tier": "full",
       "dataControls": [
         "note"
@@ -5218,7 +5218,7 @@
           "maxRows": 24
         }
       },
-      "name": "专注度 · 半屏",
+      "name": "互动专注度 · 半屏",
       "tier": "half",
       "dataControls": [
         "note"
@@ -5288,7 +5288,7 @@
           "maxRows": 24
         }
       },
-      "name": "专注度 · 三分屏",
+      "name": "互动专注度 · 三分屏",
       "tier": "third",
       "dataControls": [
         "note"
@@ -5344,7 +5344,7 @@
       }
     },
     "social-cited": {
-      "name": "被引用率",
+      "name": "被引用频次",
       "tier": "full",
       "dataControls": [
         "note"
@@ -5414,7 +5414,7 @@
           "maxRows": 24
         }
       },
-      "name": "被引用率 · 半屏",
+      "name": "被引用频次 · 半屏",
       "tier": "half",
       "dataControls": [
         "note"
@@ -5484,7 +5484,7 @@
           "maxRows": 24
         }
       },
-      "name": "被引用率 · 三分屏",
+      "name": "被引用频次 · 三分屏",
       "tier": "third",
       "dataControls": [
         "note"
@@ -26029,7 +26029,7 @@
       }
     },
     "personal.social.focus.main": {
-      "name": "专注度 · 个人",
+      "name": "互动专注度 · 个人",
       "scope": "person",
       "tier": "full",
       "renderer": "personal.fact",
@@ -26040,12 +26040,12 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "专注度"
+          "default": "互动专注度"
         },
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "他 @ 的人里，有没有一个人占了过半"
+          "default": "发给同一人的 @ 和引用回复，最多占本人这两类互动的多少"
         },
         "showRanks": {
           "type": "bool",
@@ -26068,7 +26068,7 @@
           "maxRows": 24
         }
       },
-      "name": "专注度 · 个人 · half",
+      "name": "互动专注度 · 个人 · half",
       "scope": "person",
       "tier": "half",
       "renderer": "personal.fact",
@@ -26079,12 +26079,12 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "专注度"
+          "default": "互动专注度"
         },
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "他 @ 的人里，有没有一个人占了过半"
+          "default": "发给同一人的 @ 和引用回复，最多占本人这两类互动的多少"
         },
         "showRanks": {
           "type": "bool",
@@ -26107,7 +26107,7 @@
           "maxRows": 24
         }
       },
-      "name": "专注度 · 个人 · third",
+      "name": "互动专注度 · 个人 · third",
       "scope": "person",
       "tier": "third",
       "renderer": "personal.fact",
@@ -26118,12 +26118,12 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "专注度"
+          "default": "互动专注度"
         },
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "他 @ 的人里，有没有一个人占了过半"
+          "default": "发给同一人的 @ 和引用回复，最多占本人这两类互动的多少"
         },
         "showRanks": {
           "type": "bool",
@@ -26133,7 +26133,7 @@
       }
     },
     "personal.social.cited.main": {
-      "name": "被引用率 · 个人",
+      "name": "被引用频次 · 个人",
       "scope": "person",
       "tier": "full",
       "renderer": "personal.fact",
@@ -26144,12 +26144,12 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "被引用率"
+          "default": "被引用频次"
         },
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "他的发言被回复的比例"
+          "default": "每发言 100 条，平均被引用多少次。同一条可被多次引用。"
         },
         "showRanks": {
           "type": "bool",
@@ -26172,7 +26172,7 @@
           "maxRows": 24
         }
       },
-      "name": "被引用率 · 个人 · half",
+      "name": "被引用频次 · 个人 · half",
       "scope": "person",
       "tier": "half",
       "renderer": "personal.fact",
@@ -26183,12 +26183,12 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "被引用率"
+          "default": "被引用频次"
         },
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "他的发言被回复的比例"
+          "default": "每发言 100 条，平均被引用多少次。同一条可被多次引用。"
         },
         "showRanks": {
           "type": "bool",
@@ -26211,7 +26211,7 @@
           "maxRows": 24
         }
       },
-      "name": "被引用率 · 个人 · third",
+      "name": "被引用频次 · 个人 · third",
       "scope": "person",
       "tier": "third",
       "renderer": "personal.fact",
@@ -26222,12 +26222,12 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "被引用率"
+          "default": "被引用频次"
         },
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "他的发言被回复的比例"
+          "default": "每发言 100 条，平均被引用多少次。同一条可被多次引用。"
         },
         "showRanks": {
           "type": "bool",
@@ -28957,7 +28957,7 @@
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "哪个词某天突然被刷起来"
+          "default": "哪些词在某天比平时出现得多。同一条消息中重复出现也逐次计数。"
         },
         "showRanks": {
           "type": "bool",
@@ -28996,7 +28996,7 @@
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "哪个词某天突然被刷起来"
+          "default": "哪些词在某天比平时出现得多。同一条消息中重复出现也逐次计数。"
         },
         "showRanks": {
           "type": "bool",
@@ -29035,7 +29035,7 @@
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "哪个词某天突然被刷起来"
+          "default": "哪些词在某天比平时出现得多。同一条消息中重复出现也逐次计数。"
         },
         "showRanks": {
           "type": "bool",
@@ -37296,7 +37296,7 @@
         "subtitle": {
           "type": "longtext",
           "label": "默认页面说明",
-          "default": "有些词，平时不见，那天刷屏。",
+          "default": "按词出现的次数统计，同一条里重复说也算。",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
       },
