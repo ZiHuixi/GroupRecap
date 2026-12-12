@@ -21,11 +21,14 @@
 .audit-search { display: flex; align-items: stretch; gap: 8px; }
 .audit-search .input { flex: 1; min-width: 0; }
 .audit-search .btn { flex-shrink: 0; }
-.audit-filters, .audit-disclosure, .draft-preview { font-size: var(--text-sm); }
-.audit-filters > summary, .audit-disclosure > summary, .audit-drawer > summary, .draft-preview > summary { cursor: pointer; }
-.audit-filters > summary::marker, .audit-disclosure > summary::marker, .audit-drawer > summary::marker, .draft-preview > summary::marker { color: var(--muted); }
-.audit-filter-options { display: grid; gap: 8px; margin-top: 10px; }
-.audit-filter-options select { max-width: 100%; }
+.audit-disclosure, .draft-preview { font-size: var(--text-sm); }
+.audit-disclosure > summary, .audit-drawer > summary, .draft-preview > summary { cursor: pointer; }
+.audit-disclosure > summary::marker, .audit-drawer > summary::marker, .draft-preview > summary::marker { color: var(--muted); }
+.audit-filter-options { display: flex; gap: 8px; }
+.audit-filter-options select { flex: 1 1 0; min-width: 0; font-size: var(--text-sm); text-overflow: ellipsis; }
+.audit-observations { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; color: var(--muted); font-size: var(--text-sm); }
+.audit-observations strong { color: var(--fg); font-variant-numeric: tabular-nums; }
+.audit-observations small { font-size: var(--text-xs); }
 .check-label { display: flex; gap: 7px; align-items: center; font-size: var(--text-sm); cursor: pointer; }
 .check-label input, .row-checkbox input { flex: 0 0 auto; width: 15px; height: 15px; accent-color: var(--accent); }
 .selection-bar, .audit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -50,7 +53,7 @@
   font-size: var(--text-xs);
 }
 .candidate-head > :nth-child(3) { grid-column: 3; }
-.candidate-head > :last-child, .candidate-count { text-align: right; }
+.candidate-head > :last-child, .candidate-count { text-align: right; overflow-wrap: anywhere; }
 .candidate-row { min-height: 42px; border-bottom: 1px solid var(--border); }
 .candidate-row:last-child { border-bottom: 0; }
 .candidate-row:hover { background: var(--panel-2); }

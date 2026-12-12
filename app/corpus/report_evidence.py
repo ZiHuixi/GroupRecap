@@ -167,7 +167,28 @@ def review_word_frequency(store, analysis_id, word):
     return json.loads(row[0]).get('wordFrequency') if row is not None else None
 
 
-def projection(path,ident,*,offset=0,limit=200,domain='',query='',admitted=False,kind=''):
+def _catalog_order(domain, order, source):
+    # rank was assigned using the maximum observation across all sources.
+    # A high adjacent-pair count is not a high final token frequency.
+    if source:
+        return "(SELECT value FROM json_each(summary, '$.counts') WHERE key=?) DESC, rank", [source]
+    if order == 'rank':
+        return 'rank', []
+    if domain == 'word':
+        priority = "json_extract(summary,'$.wordFrequency') IS NOT NULL DESC, " if order == 'cloud' else ''
+        return priority + """coalesce(json_extract(summary,'$.wordFrequency'),
+            json_extract(summary,'$.deduplicatedWordFrequency'),
+            json_extract(summary,'$.counts."word.abbrev::main"'),
+            json_extract(summary,'$.counts."word.kaomoji::main"')) DESC, rank""", []
+    return """coalesce(
+        CASE WHEN json_extract(summary,'$.supportScope')='review_positions'
+            THEN json_extract(summary,'$.counts."meme.hot::main"') END,
+        json_extract(summary,'$.counts."meme.stats::main::allCandidates"'),
+        json_extract(summary,'$.counts."meme.hot::main"'),
+        json_extract(summary,'$.counts."meme.numeric::main"')) DESC, rank""", []
+
+
+def projection(path,ident,*,offset=0,limit=200,domain='',query='',admitted=False,kind='',source='',order='rank'):
     with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
         meta = db.execute('SELECT families FROM review_meta WHERE analysis_id=?',(ident,)).fetchone()
         if meta is None:
@@ -189,14 +210,27 @@ def projection(path,ident,*,offset=0,limit=200,domain='',query='',admitted=False
                 WHERE source.value NOT LIKE 'word.pairs::%'
                 AND source.value NOT LIKE '%::suppressedCandidates'
                 AND source.value NOT LIKE '%::family::%')"""
+        # Offer sources from the entire tab, even when a search has no hits.
+        extra = {}
+        if order != 'rank' and offset == 0:
+            refs = db.execute("SELECT DISTINCT ref.value FROM review_catalog, json_each(summary,'$.sources') ref "
+                              "WHERE " + where + " ORDER BY ref.value", args)
+            extra['availableSources'] = [ref for ref, in refs]
+        if source:
+            where += " AND EXISTS (SELECT 1 FROM json_each(summary,'$.sources') WHERE value=?)"
+            args.append(source)
         if query:
             where += ''' AND (instr(lower(word),lower(?))>0 OR EXISTS(
                 SELECT 1 FROM json_each(json_extract(summary,'$.variants')) term
                 WHERE instr(lower(json_extract(term.value,'$.text')),lower(?))>0) OR EXISTS(
                 SELECT 1 FROM json_each(json_extract(summary,'$.expressionFamilies')) family
-                WHERE instr(lower(family.value),lower(?))>0))'''
-            args.extend([query]*3)
+                WHERE instr(lower(json_extract(family.value,'$.template')),lower(?))>0 OR EXISTS(
+                    SELECT 1 FROM json_each(family.value,'$.members') member
+                    WHERE instr(lower(json_extract(member.value,'$.text')),lower(?))>0)))'''
+            args.extend([query]*4)
         total = db.execute('SELECT COUNT(*) FROM review_catalog WHERE '+where,args).fetchone()[0]
-        rows = db.execute('SELECT summary FROM review_catalog WHERE '+where+' ORDER BY rank LIMIT ? OFFSET ?',[*args,limit,offset]).fetchall()
+        ordering, params = _catalog_order(domain, order, source)
+        rows = db.execute('SELECT summary FROM review_catalog WHERE '+where+' ORDER BY '+ordering+' LIMIT ? OFFSET ?',
+                          [*args,*params,limit,offset]).fetchall()
     return dict(candidates=[json.loads(row[0]) for row in rows],familyGroups=families,
-        total=total,hasMore=offset+limit<total)
+        total=total,hasMore=offset+limit<total,**extra)

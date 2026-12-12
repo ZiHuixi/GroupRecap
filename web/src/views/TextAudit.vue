@@ -13,7 +13,7 @@ import type { MemberFilterResponse } from '../types/analysis'
 type Evidence={source:string;kind:string;label:string;value:number|string;unit?:string;numerator?:number;denominator?:number}
 type Candidate={supportScope?:string;domain:AuditDomain;word:string;count:number;counts?:Record<string,number>;wordFrequency?:number|null;deduplicatedWordFrequency?:number|null;sources:string[];reasons?:string[];warnings?:string[];evidence?:Evidence[];variants?:{text:string;count:number}[];expressionFamilies?:FamilyGroup[]}
 type FamilyGroup={id:string;template:string;members:{text:string;count:number}[];count:number;senders:number;days:number;bursts:number;scope?:'group'|'subset';reviewStatus:string;evidence:Record<string,unknown>}
-type Review=Rules&{total?:number;hasMore?:boolean;analysisId:string;token:string;confirmed:boolean;candidates:Candidate[];familyGroups?:FamilyGroup[];excludedMemberCount?:number}
+type Review=Rules&{total?:number;hasMore?:boolean;availableSources?:string[];analysisId:string;token:string;confirmed:boolean;candidates:Candidate[];familyGroups?:FamilyGroup[];excludedMemberCount?:number}
 type Context={analysisId:string;word:string;available:boolean;reason:string|null;totalMatches:number;matchedMessages:number;independentMatches?:number;independentMessages?:number;embeddedMatches?:number;embeddedMessages?:number;exampleScope?:'independent-numeric'|'variant'|'counted-word';relatedExpressions?:{word:string;count:number;embeddedMatches:number;embeddedMessages:number}[];examples:{id:string;name:string;senderKey?:string;time:string;text:string;highlights:{start:number;end:number}[];tokens:string[];analysisText:string;truncated:boolean}[];hasMore:boolean}
 type Preview={original:string;before:{text:string;tokens:string[]};after:{text:string;tokens:string[]};changed:boolean}
 const catalogBusy=ref(false)
@@ -34,8 +34,9 @@ const contextOffset=ref(0),evidenceWord=ref('')
 const rawWordContext=ref(false)
 const countedWordContext=computed(()=>domain.value==='word'&&!rawWordContext.value)
 const contextCount=computed(()=>context.value?.examples.length||0)
-const pageSize=40,examplePageSize=5,maxExamples=20
+const pageSize=40,catalogBatch=pageSize*5,examplePageSize=5,maxExamples=20
 const domain=ref<AuditDomain>('word')
+const wordOrder=ref<'cloud'|'count'>('cloud')
 const memeView=ref<ExpressionView>('expression'),memeOrder=ref<ExpressionOrder>('recap')
 const contextProgress=ref<ContextProgress>({stage:'source'}),contextElapsed=ref(0),contextStatus=ref('')
 const memberModalOpen=ref(false),memberLoading=ref(false),memberError=ref(''),memberData=ref<MemberFilterResponse|null>(null)
@@ -55,6 +56,12 @@ const activeRules=computed(()=>rulesForWord(evidenceWord.value))
 const activeRuleText=computed(()=>activeRules.value.map(row=>ruleNames[row.kind]+(row.value?' → '+ruleValueLabel(row):'')).join('、'))
 const evidenceCandidate=computed(()=>allDomainCandidates.value.find(row=>sameWord(row.word,evidenceWord.value))
   ?? (rememberedCandidate.value?.domain===domain.value&&sameWord(rememberedCandidate.value.word,evidenceWord.value)?rememberedCandidate.value:undefined))
+const wordObservations=computed(()=>{
+ const row=evidenceCandidate.value
+ if(!row||domain.value!=='word')return []
+ return ['word.cloud::main','word.cloud::dedup','word.abbrev::main','word.kaomoji::main','word.pairs::main']
+   .map(ref=>({ref,label:countLabel(ref),value:countFor(row,ref)})).filter(item=>item.value!==null)
+})
 const availableForms=computed(()=>[...new Map((evidenceCandidate.value?.variants||[])
   .filter(form=>!sameWord(form.text,evidenceWord.value)&&expressionView(form.text)==='expression')
   .map(form=>[form.text,form])).values()])
@@ -66,10 +73,20 @@ const customLabel=computed(()=>domain.value==='word'?'添加自定义词':'添�
 const canSplit=computed(()=>domain.value==='word'||availableForms.value.length>0)
 const customUnmatched=computed(()=>domain.value==='meme'&&context.value?.available&&context.value.matchedMessages===0
   &&activeRules.value.some(row=>row.kind==='addMeme'))
-const filtered=computed(()=>{const rows=domainCandidates.value.filter(row=>matchesQuery(row)&&(source.value==='all'||row.sources.includes(source.value)||source.value in (row.counts||{})));return orderExpressions(rows,domain.value==='meme'&&memeView.value==='expression'?memeOrder.value:'count',countFor)})
-const pageCount=computed(()=>Math.max(1,Math.ceil(filtered.value.length/pageSize)))
+const recapOrder=computed(()=>domain.value==='meme'&&memeView.value==='expression'&&memeOrder.value==='recap')
+const filtered=computed(()=>{
+ const rows=domainCandidates.value.filter(row=>matchesQuery(row)&&(source.value==='all'||row.sources.includes(source.value)||source.value in (row.counts||{})))
+ if(!recapOrder.value)return review.value?.availableSources ? rows : orderExpressions(rows,'count',countFor)
+ // Diversify expressions within each fetched batch. Appending the next one
+ // must never move unseen items back onto pages the user has already read.
+ const ordered:Candidate[]=[]
+ for(let i=0;i<rows.length;i+=catalogBatch)ordered.push(...orderExpressions(rows.slice(i,i+catalogBatch),'recap',countFor))
+ return ordered
+})
+const totalCount=computed(()=>review.value?.total??filtered.value.length)
+const pageCount=computed(()=>Math.max(1,Math.ceil(totalCount.value/pageSize)))
 const visible=computed(()=>filtered.value.slice(page.value*pageSize,(page.value+1)*pageSize))
-const sourceOptions=computed(()=>[...new Set(domainCandidates.value.flatMap(row=>[...row.sources,...Object.keys(row.counts||{})]))])
+const sourceOptions=computed(()=>review.value?.availableSources??[...new Set(domainCandidates.value.flatMap(row=>[...row.sources,...Object.keys(row.counts||{})]))])
 const draft=computed(()=>{try{return {value:rulesFromRows(rules.value),error:''}}catch(e){return {value:null,error:err(e)}}})
 const changed=computed(()=>!!review.value&&(!draft.value.value||rulesKey(draft.value.value)!==rulesKey(review.value)))
 const savedRules=computed(()=>review.value?ruleRows(review.value):[])
@@ -113,6 +130,13 @@ function usageSummary(row:Candidate){const ref=countSource(row),observed=(row.ev
 function evidenceValue(item:Evidence){return String(item.value)+(item.unit||'')+(item.denominator!=null?'（'+item.numerator+' / '+item.denominator+'）':'')}
 function abortRead(){contextAbort?.abort();previewAbort?.abort();contextRequest++;previewRequest++;contextBusy.value=false;previewBusy.value=false}
 function invalidate(){preview.value=null;previewError.value='';previewAbort?.abort();previewRequest++;previewBusy.value=false}
+function catalogParams(offset=0){
+ const order=domain.value==='word'&&source.value==='all'?wordOrder.value:'count'
+ const params=new URLSearchParams({domain:domain.value,q:query.value.trim(),admitted:'true',limit:String(catalogBatch),offset:String(offset),order})
+ if(domain.value==='meme')params.set('kind',memeView.value)
+ if(source.value!=='all')params.set('source',source.value)
+ return params
+}
 async function load(id:string){
  const version=++generation
  const resume=resumeReview
@@ -120,8 +144,8 @@ async function load(id:string){
  clearTimeout(catalogTimer);catalogAbort?.abort();catalogRequest++;catalogBusy.value=false
  loadAbort?.abort();abortRead();loadAbort=new AbortController();review.value=null;domain.value=resume?.domain??'word';memeView.value=resume?.kind??'expression';memeOrder.value='recap';busy.value=true;operation.value='正在读取文字审核';error.value='';active.value='';context.value=null;contextError.value='';exampleNotice.value='';evidenceWord.value='';ruleFormOpen.value=false;showTokens.value=false;contextVariantOnly.value=false;previewError.value='';ruleError.value='';message.value='';sample.value='';rules.value=[];selected.value=[];query.value='';source.value='all';rememberedCandidate.value=undefined;customOpen.value=false;preview.value=null;processing.value='keep';editor.value={kind:'join',word:'',value:''}
  memberModalOpen.value=false;memberLoading.value=false;memberError.value='';memberData.value=null;draftExcludeSelf.value=[];draftExcludeAll.value=[];focusMemberPid.value='';memberRequest++
- const params=new URLSearchParams({domain:domain.value,limit:'200',admitted:'true'})
- if(domain.value==='meme')params.set('kind',memeView.value)
+ wordOrder.value='cloud'
+ const params=catalogParams()
  try{const next=await requestJSON<Review>('/analysis/'+encodeURIComponent(id)+'/text-review?'+params,{signal:loadAbort.signal});if(version!==generation)return;review.value={...next,joinedWords:next.joinedWords||[],splitWords:next.splitWords||{},excludedMemes:next.excludedMemes||[]};rules.value=ruleRows(review.value);page.value=0}
  catch(e){if(version===generation&&!(e instanceof DOMException&&e.name==='AbortError'))error.value=err(e)}finally{committedNavigation=false;if(version===generation){busy.value=false;operation.value=''}}
  if(version===generation&&resume?.word&&domainCandidates.value.some(row=>sameWord(row.word,resume.word)))void inspect(resume.word)
@@ -130,26 +154,33 @@ async function loadCatalog(more=false){
  if(!review.value)return
  const version=generation,request=++catalogRequest
  catalogAbort?.abort();catalogAbort=new AbortController();catalogBusy.value=true
- const queryParams=new URLSearchParams({domain:domain.value,q:query.value.trim(),admitted:'true',limit:'200',offset:String(more?review.value.candidates.length:0)})
- if(domain.value==='meme')queryParams.set('kind',memeView.value)
+ const queryParams=catalogParams(more?review.value.candidates.length:0)
  try{const next=await requestJSON<Review>('/analysis/'+encodeURIComponent(props.id)+'/text-review?'+queryParams,{signal:catalogAbort.signal});if(version!==generation||request!==catalogRequest)return
- review.value={...review.value,candidates:more?[...review.value.candidates,...next.candidates]:next.candidates,total:next.total,hasMore:next.hasMore,familyGroups:next.familyGroups};if(!more)page.value=0
+ review.value={...review.value,candidates:more?[...review.value.candidates,...next.candidates]:next.candidates,
+   availableSources:more?review.value.availableSources:next.availableSources,total:next.total,hasMore:next.hasMore,familyGroups:next.familyGroups}
+ if(!more)page.value=0
  }catch(e){if(request===catalogRequest&&!(e instanceof DOMException&&e.name==='AbortError'))error.value=err(e)}finally{if(request===catalogRequest)catalogBusy.value=false}
 }
-watch([query,domain,memeView],()=>{
+watch([query,domain,memeView,source,wordOrder],([term],[previous])=>{
  clearTimeout(catalogTimer);catalogAbort?.abort();catalogRequest++
  if(!review.value)return
  catalogBusy.value=true
- catalogTimer=setTimeout(()=>void loadCatalog(),250)
+ catalogTimer=setTimeout(()=>void loadCatalog(),term===previous?0:250)
 })
 watch(()=>props.id,id=>void load(id),{immediate:true})
 function resetListScroll(){if(candidateList.value)candidateList.value.scrollTop=0}
 watch(page,resetListScroll,{flush:'post'})
-watch([query,source,memeOrder],()=>{page.value=0;void nextTick(resetListScroll)})
+watch([query,source,memeOrder,wordOrder],()=>{page.value=0;void nextTick(resetListScroll)})
 watch(pageCount,count=>{if(page.value>=count)page.value=count-1})
 async function nextPage(){
- if(page.value+1>=pageCount.value&&review.value?.hasMore)await loadCatalog(true)
- if(page.value+1<pageCount.value)page.value++
+ const next=page.value+1
+ if(next*pageSize>=filtered.value.length&&review.value?.hasMore){
+  const pending=loadCatalog(true)
+  const request=catalogRequest
+  await pending
+  if(request!==catalogRequest)return
+ }
+ if(next*pageSize<filtered.value.length)page.value=next
 }
 watch([domain,memeView],()=>{
  abortRead()
@@ -544,18 +575,18 @@ async function applyMemberFilters(){
             <input v-model="query" type="search" class="input" :aria-label="'搜索'+typeLabel+'结果'" :placeholder="'搜索'+typeLabel+'结果'"/>
             <button class="btn btn-sm" :disabled="!query.trim()" type="submit">查原文</button>
           </form>
-          <details class="audit-filters">
-            <summary>筛选与排序 <span v-if="source!=='all'||memeOrder!=='recap'" class="rule-tag">已设置</span></summary>
-            <div class="audit-filter-options">
+          <div class="audit-filter-options">
               <select v-model="source" class="input" aria-label="筛选来源">
                 <option value="all">全部来源</option>
                 <option v-for="key in sourceOptions" :key="key" :value="key">{{ countLabel(key) }}</option>
               </select>
-              <select v-if="domain==='meme'&&memeView==='expression'" v-model="memeOrder" class="input" aria-label="表达排序">
+              <select v-if="domain==='word'&&source==='all'" v-model="wordOrder" class="input" aria-label="词语排序">
+                <option value="cloud">最终词频优先</option><option value="count">按次数排序</option>
+              </select>
+              <select v-else-if="domain==='meme'&&memeView==='expression'" v-model="memeOrder" class="input" aria-label="表达排序">
                 <option value="recap">优先回顾</option><option value="count">消息数</option>
               </select>
-            </div>
-          </details>
+          </div>
           <div v-if="selected.length" class="selection-bar">
             <span>已选 {{ selected.length }} 项</span>
             <button class="text-button" @click="excludeSelected">移除所选</button>
@@ -565,7 +596,7 @@ async function applyMemberFilters(){
             <div class="candidate-head">
               <span>序号</span><span class="sr-only">选择</span>
               <span>{{ domain==='word' ? '词语' : memeView==='numeric' ? '数字' : '表达' }}</span>
-              <span>{{ domain==='word'&&source==='all' ? '最终词频' : source==='all' ? '命中消息数' : countLabel(source) }}</span>
+              <span>{{ source==='all' ? (domain==='word' ? '次数' : '命中消息数') : countLabel(source) }}</span>
             </div>
             <article v-for="(row,index) in visible" :key="row.domain+'-'+row.word" :data-domain="row.domain"
                      class="candidate-row" :class="{'is-active':sameWord(evidenceWord,row.word)}">
@@ -574,6 +605,7 @@ async function applyMemberFilters(){
               <div class="candidate-word">
                 <button class="word-button" :title="row.word" :aria-current="sameWord(evidenceWord,row.word) ? 'true' : undefined" @click="inspect(row.word)">{{ row.word }}</button>
                 <div class="row-badges">
+                  <span v-if="domain==='word'&&source==='all'&&countSource(row)!=='word.cloud::main'" class="rule-tag">{{ countLabel(countSource(row)) }}</span>
                   <span v-if="(countFor(row)??5)<5" class="rule-tag">样本较少</span>
                   <span v-for="rule in rulesForWord(row.word)" :key="rule.kind" class="rule-tag">{{ savedRules.some(saved=>ruleId(saved)===ruleId(rule)) ? '' : '待应用 · ' }}{{ ruleNames[rule.kind] }}</span>
                 </div>
@@ -586,8 +618,8 @@ async function applyMemberFilters(){
           </div>
           <div class="audit-pagination">
             <button class="btn btn-sm" :disabled="page===0||catalogBusy" @click="page--">上一页</button>
-            <span aria-live="polite">第 {{ page+1 }} / {{ pageCount }} 页<span v-if="review.hasMore">（已载入）</span></span>
-            <button class="btn btn-sm" :disabled="catalogBusy||(page+1>=pageCount&&!review.hasMore)" @click="nextPage">下一页</button>
+            <span aria-live="polite">{{ catalogBusy ? '正在读取…' : totalCount.toLocaleString()+' 项 · '+(page+1)+' / '+pageCount+' 页' }}</span>
+            <button class="btn btn-sm" :disabled="catalogBusy||page+1>=pageCount" @click="nextPage">下一页</button>
           </div>
         </section>
 
@@ -614,6 +646,10 @@ async function applyMemberFilters(){
           </div>
           <template v-else>
             <header class="audit-detail-heading"><span class="desk-glyph"><WorkspaceIcon name="search" :size="18" /></span><h2>{{ active }}</h2></header>
+            <div v-if="wordObservations.length" class="audit-observations" aria-label="词语计数">
+              <span v-for="item in wordObservations" :key="item.ref">{{ item.label }} <strong>{{ item.value?.toLocaleString() }}</strong></span>
+              <small v-if="wordObservations.length>1">各项分别统计，不能相加。</small>
+            </div>
             <section id="audit-rule-editor" class="word-treatment" aria-label="文字处理">
               <div v-if="evidenceCandidate||excludedRule||(customAllowed&&!activeRules.length)" class="audit-item-actions">
                 <button v-if="evidenceCandidate&&customAllowed" type="button" class="audit-item-action"

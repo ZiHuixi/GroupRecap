@@ -44,7 +44,9 @@ def main():
             if not path.startswith('/api/'):
                 route.continue_();return
             calls.append((req.method,path))
-            if path.endswith('/context'):
+            if path.endswith('/settings/update-status'):
+                route.fulfill(json={'available':False,'templates':{}})
+            elif path.endswith('/context'):
                 params=parse_qs(parsed.query)
                 word=params['word'][0];requested_domain=params['domain'][0];pending['last-domain']=requested_domain;pending['last-context']=params
                 if word=='延迟词' and requested_domain=='word': pending['context']=route;return
@@ -84,12 +86,46 @@ def main():
                     if (not scope or row['domain']==scope) and
                     (not kind or row['word'].isdecimal()==(kind=='numeric')) and
                     any(q in term.casefold() for term in [row['word'],*(v['text'] for v in row.get('variants',[]))])]
+                if scope=='word' and 'order' in params:
+                    rows=data['candidates']
+                    if not q:
+                        rows.extend(dict(domain='word',word='缩写'+str(i),count=300-i,
+                                         counts={'word.abbrev::main':300-i},sources=['word.abbrev::main'])
+                                    for i in range(160))
+                    source=params.get('source',[''])[0]
+                    data['availableSources']=sorted({key for row in rows for key in row['counts']})
+                    rows=[row for row in rows if not source or source in row['counts']]
+                    rows.sort(key=lambda row: (params['order']==['cloud'] and 'word.cloud::main' not in row['counts'],
+                                               -row['counts'].get(source,row['count'])))
+                    offset,limit=int(params['offset'][0]),int(params['limit'][0])
+                    data.update(total=len(rows),hasMore=offset+limit<len(rows),candidates=rows[offset:offset+limit])
                 route.fulfill(json=data)
             else:route.fulfill(json={})
         page.route('**/api/**',handler)
         page.goto(BASE+'#/reports/demo/candidates');expect(page.get_by_role('heading',name='文字审核')).to_be_visible()
         expect(page.locator('.candidate-row')).to_have_count(40)
+        expect(page.locator('.app-diagnostic')).to_have_count(0)
         expect(page.locator('.candidate-index').first).to_have_text('1')
+        expect(page.locator('.audit-pagination')).to_contain_text('209 项 · 1 / 6 页')
+        expect(page.locator('.word-button').first).to_have_text('示例词44')
+        order=page.get_by_label('词语排序')
+        order.select_option('count')
+        expect(page.locator('.word-button').first).to_have_text('缩写0')
+        source=page.get_by_label('筛选来源')
+        source.select_option('word.cloud::dedup')
+        expect(page.locator('.audit-pagination')).to_contain_text('1 项 · 1 / 1 页')
+        expect(page.locator('.candidate-count')).to_have_text('10')
+        source.select_option('all')
+        expect(page.locator('.audit-pagination')).to_contain_text('209 项')
+        order.select_option('cloud')
+        expect(page.locator('.word-button').first).to_have_text('示例词44')
+        for _ in range(5):
+            page.get_by_role('button',name='下一页',exact=True).click()
+        expect(page.locator('.candidate-index').first).to_have_text('201')
+        expect(page.locator('.candidate-row')).to_have_count(9)
+        expect(page.get_by_role('button',name='下一页',exact=True)).to_be_disabled()
+        for _ in range(5):
+            page.get_by_role('button',name='上一页',exact=True).click()
         candidate_list=page.locator('.candidate-list')
         candidate_list.evaluate('(element) => element.scrollTop = 250')
         assert candidate_list.evaluate('(element) => element.scrollTop')>0
@@ -137,6 +173,7 @@ def main():
             expect(detail.get_by_role('heading',name=word,exact=True)).to_be_visible()
 
         inspect_word('超级研究')
+        expect(detail.locator('.audit-observations')).to_contain_text('去复读词频 10')
         button('拆分').click()
         detail.get_by_role('textbox',name='拆分「超级研究」').fill('超级 / 学习')
         button('加入待应用修改').click()
@@ -223,7 +260,9 @@ def main():
             path=urlparse(route.request.url).path
             if not path.startswith('/api/'):
                 route.continue_();return
-            if path.endswith('/corrections'):
+            if path.endswith('/settings/update-status'):
+                route.fulfill(json={'available':False,'templates':{}})
+            elif path.endswith('/corrections'):
                 correction_requests.append(route.request.post_data_json)
                 route.fulfill(json={'analysisId':'corrected'})
             elif path.endswith('/rows'):
@@ -234,7 +273,7 @@ def main():
         isolated=browser.new_page(viewport={'width':1440,'height':1000})
         isolated.route('**/api/**',correction_handler)
         isolated.goto(BASE)
-        isolated.evaluate("""async()=>{const vue=await import('/node_modules/.vite/deps/vue.js');const component=(await import('/src/components/edit/DataReview.vue')).default;const mount=document.createElement('div');document.body.append(mount);vue.createApp(component,{reportId:'demo',used:['meme.hot::main'],source:'meme.hot::main'}).mount(mount)}""")
+        isolated.evaluate("""async()=>{const vue=await import('/node_modules/.vite/deps/vue.js');const component=(await import('/src/components/edit/DataReview.vue')).default;const mount=document.createElement('div');document.body.append(mount);vue.createApp(component,{reportId:'demo',used:['meme.hot::main'],pageSources:['meme.hot::main']}).mount(mount)}""")
         dialog=isolated.get_by_role('dialog',name='数据校对')
         dialog.get_by_label('选择 笑死',exact=True).check()
         dialog.get_by_role('button',name='加入梗候选排除（1）',exact=True).click()

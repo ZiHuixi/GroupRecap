@@ -1365,7 +1365,8 @@ def analysis_members(request: Request, analysis_id: str):
 
 @router.get("/{analysis_id}/text-review")
 def text_review(request: Request, analysis_id: str, offset: int = 0, limit: int = 200,
-                domain: str = '', q: str = '', admitted: bool = False, kind: str = ''):
+                domain: str = '', q: str = '', admitted: bool = False, kind: str = '',
+                source: str = '', order: str = 'rank'):
     from ..corpus.report_evidence import projection
     snapshot = _review_load(request, analysis_id)
     token = snapshot['_reviewToken']
@@ -1379,12 +1380,14 @@ def text_review(request: Request, analysis_id: str, offset: int = 0, limit: int 
         set(op_filters.get("exclude_uins", [])) | set(op_filters.get("exclude_interaction_uins", []))
     )
     if (offset < 0 or not 1 <= limit <= 1000 or domain not in ('','word','meme') or len(q)>1000
-            or kind not in ('', 'expression', 'numeric') or (kind and domain != 'meme')):
+            or kind not in ('', 'expression', 'numeric') or (kind and domain != 'meme')
+            or len(source) > 1000 or order not in ('rank', 'count', 'cloud')
+            or (order == 'cloud' and domain != 'word') or (order == 'count' and not domain)):
         raise HTTPException(400,'审核分页参数无效')
     evidence_path = _review_evidence_path(request, snapshot)
     try:
         projected = projection(evidence_path, analysis_id, offset=offset, limit=limit, domain=domain, query=q,
-                               admitted=admitted, kind=kind)
+                               admitted=admitted, kind=kind, source=source, order=order)
     except (OSError, ValueError, sqlite3.Error) as error:
         raise DiagnosticHTTPError(
             409, '找不到这份报告的文字审计数据，请重新分析', 'request.rejected', 'review', 'read',

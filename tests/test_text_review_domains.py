@@ -62,6 +62,23 @@ def test_get_review_publishes_distinct_domains_and_independent_exclusions(report
     assert not calls
 
 
+def test_catalog_source_filter_keeps_review_identity_and_validates_order(report):
+    client, _, calls = report
+    url = '/api/analysis/domain-review/text-review'
+    initial = client.get(url).json()
+    for domain, kind, source, order in [('word', '', 'word.cloud::main', 'cloud'),
+                                        ('meme', 'expression', 'meme.hot::main', 'count')]:
+        params = dict(domain=domain, kind=kind, admitted=True, source=source, order=order)
+        page = client.get(url, params=params).json()
+        assert page['token'] == initial['token']
+        assert page['total'] == 1 and page['availableSources'] == [source]
+        assert page['candidates'][0]['domain'] == domain
+        assert client.get(url, params={**params, 'q': '不存在'}).json()['total'] == 0
+    for params in [dict(domain='meme', order='cloud'), dict(domain='word', order='other')]:
+        assert client.get(url, params=params).status_code == 400
+    assert not calls
+
+
 @pytest.mark.parametrize('payload,expected', [
     ({'excludeWords': ['新词', '旧词']}, {'excludedWords': ['旧词', '新词']}),
     ({'excludeMemes': ['新梗', '旧梗']}, {'excludedMemes': ['旧梗', '新梗']}),

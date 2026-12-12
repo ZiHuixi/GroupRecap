@@ -9,6 +9,44 @@ def measure(rows=None, facts=None, subject='group'):
     return {'rows': rows or {}, 'facts': facts or {}, 'subject': subject}
 
 
+def test_catalog_orders_all_sources_before_paging_and_keeps_distinct_counts(tmp_path):
+    import sqlite3
+    from types import SimpleNamespace
+    from app.corpus.report_evidence import projection, publish_projection
+
+    path = tmp_path / 'catalog.sqlite3'
+    store = SimpleNamespace(connect=lambda: sqlite3.connect(path))
+    # More than one frontend batch outranks the final tokens by pair counts alone.
+    pairs = {f'组合{i}': {'v': 900+i, 'x': {'ab': f'组合{i}'}} for i in range(207)}
+    words = {key: {'v': 1} for key in pairs}
+    words.update({'周末': {'v': 83}, '羽毛球': {'v': 52}})
+    snapshot = {'analysisId': 'full', 'provenance': {}, 'measures': {
+        'word.pairs': {'main': measure(pairs)},
+        'word.cloud': {'main': measure(words), 'dedup': measure({'周末': {'v': 20}, '羽毛球': {'v': 30}})},
+        'word.abbrev': {'main': measure({'NBA': {'v': 400}})},
+        'word.kaomoji': {'main': measure({'^_^': {'v': 2}})},
+    }}
+    publish_projection(store, snapshot, deepcopy(snapshot))
+
+    def read(**params):
+        return projection(path, 'full', domain='word', admitted=True, **params)
+
+    assert read(limit=1)['candidates'][0]['word'] == '组合206'
+    first = read(order='cloud')
+    assert first['total'] == 211 and first['hasMore']
+    assert 'word.kaomoji::main' in first['availableSources']
+    assert [item['word'] for item in first['candidates'][:2]] == ['周末', '羽毛球']
+    last = read(order='cloud', offset=200)
+    assert not last['hasMore']
+    assert len({item['word'] for item in first['candidates']+last['candidates']}) == 211
+    assert read(order='count', limit=1)['candidates'][0]['word'] == 'NBA'
+    selected = read(order='count', source='word.cloud::dedup', limit=1)
+    assert selected['total'] == 2 and selected['candidates'][0]['word'] == '羽毛球'
+    assert selected['candidates'][0]['wordFrequency'] == 52
+    assert read(order='count', source='word.kaomoji::main', query='^')['total'] == 1
+    assert read(order='count', source='word.cloud::%')['total'] == 0
+
+
 def test_family_members_are_reviewable_without_counting_template_as_a_real_phrase():
     snapshot = {'measures': {'meme.stats': {'main': measure(facts={'families': [{
         'id': 'family-one', 'candidateText': '今天的快乐由狗狗提供', 'template': '今天的快乐由【槽位】提供', 'count': 7,
