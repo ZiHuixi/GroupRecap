@@ -694,7 +694,7 @@
       add(track, fill);
       add(moment, track);
       return moment;
-    }), ['rel.interact::personal', '平台动作搭档']],
+    }, {minSize: 1}), ['rel.interact::personal', '平台动作搭档']],
     ['发出动作', rows(input.sent).length && (target => list(target, rows(input.sent), input.sent, 6, true)), ['social.interactSent::main', '发出的平台动作']],
     ['收到动作', rows(input.received).length && (target => list(target, rows(input.received), input.received, 6, true)), ['social.interactRecv::main', '收到的平台动作']]
     ], context?.personalResult);
