@@ -9,6 +9,20 @@ from app.deliver.site import build_site, budget, site_archive
 from tests._helpers import site_scripts
 
 
+def test_site_stores_woff2_without_recompressing_report_fonts(tmp_path):
+    font = b'wOF2' + bytes(range(256))
+    uri = 'data:font/woff2;base64,' + base64.b64encode(font).decode()
+    archive, info = site_archive(f'<body><script>window.font="{uri}"</script></body>')
+    path = tmp_path / 'fonts.zip'
+    path.write_bytes(archive)
+    with zipfile.ZipFile(path) as bundle:
+        entry, = [row for row in bundle.infolist() if row.filename.endswith('.woff2')]
+        assert entry.compress_type == zipfile.ZIP_STORED
+        assert bundle.read(entry) == font
+        assert bundle.getinfo('report-001.js').compress_type == zipfile.ZIP_DEFLATED
+        assert info['zipBytes'] == len(archive)
+
+
 def test_site_preserves_scripts_and_deduplicates_binary_media(tmp_path):
     avatar = 'data:image/webp;base64,' + base64.b64encode(b'RIFFtest').decode()
     code = 'window.test=' + json.dumps({'text': '你好 </script> \u2028', 'a': avatar, 'b': avatar}).replace('</', '<\\/') + ';'
