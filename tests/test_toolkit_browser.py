@@ -716,7 +716,10 @@ def test_emoji_pop_personal_gallery_handles_missing_art_and_rankings(tmp_path):
         images[md5] = 'data:image/png;base64,' + png
     pictures[mixed]['x']['top'].append({'md5': supplied, 'count': 2})
     media = {'images': images, 'personal': {partial: pictures[partial]['x']['top'][1:]}, 'summary': {}}
-    archive, _ = site_archive(render_analysis(snapshot, expand(manifest, snapshot), media=media))
+    # Explicitly keep the empty gallery to exercise zero and unavailable states.
+    plan = {'theme': 'emoji-pop', 'personal': {'theme': 'emoji-pop', 'overrides': {
+        'my-gallery': {'options': {'showEmpty': True}}}}}
+    archive, _ = site_archive(render_analysis(snapshot, expand(manifest, snapshot, plan), media=media))
     with ZipFile(BytesIO(archive)) as site:
         site.extractall(tmp_path)
 

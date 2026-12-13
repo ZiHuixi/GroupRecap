@@ -210,7 +210,7 @@ POST scene/html 接口额外接受 `{scope:"person",member:"发布后的 pid"}` 
 
 ### 按成员缩短叙事
 
-个人模块可以声明 `personalWhen:[{input:"某个已声明别名",field:"value",test:"positive"}]`，最多十二个条件，任意一个满足即可显示。field 必须是该输出声明或 reader 扩展中的字段；test 为 `valid`（行有效，0 也保留）、`positive`（数值大于 0）、`nonempty`（非空字符串/数组/对象）。没有此声明时沿用原有不足样本展示。此能力不提供任意 JS、统计公式或原消息访问。
+个人模块可以声明 `personalWhen:[{input:"某个已声明别名",field:"value",test:"positive"}]`，最多十二个条件，任意一个满足即可显示。field 必须是该输出声明或 reader 扩展中的字段；test 为 `valid`（行有效，0 也保留）、`positive`（数值大于 0）、`nonempty`（非空字符串/数组/对象）。没有此声明时沿用原有不足样本展示。若模块同时声明布尔选项 `showEmpty`，该选项为 true 时本实例保留空状态，其他实例仍按自己的条件判断。此能力不提供任意 JS、统计公式或原消息访问。
 
 编排器对独立成员预览直接应用条件；离线与轻量预览同时提供完整 `personalLayout` 和 `personalSceneIds[pid]`。主题调用 `QQ_STAGE.personalScenes(pid)` 获取已筛选、按当前顺序编号的 Scene，不自己推算条件或重排章节。没有 personalSceneIds 的旧主题仍返回原 Scene。槽位屏在任一实际模块有效时保留原槽位；空槽不重排。浏览成员只改变当前成员的 Scene 集合，不修改 Plan.personal。
 

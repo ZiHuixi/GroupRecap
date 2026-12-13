@@ -1819,6 +1819,14 @@
       "name": "你的常用贴纸",
       "scope": "person",
       "tier": "full",
+      "personalWhen": [
+        {"input": "pictures", "field": "value", "test": "positive"},
+        {"input": "count", "field": "value", "test": "positive"},
+        {"input": "emoji", "field": "value", "test": "positive"},
+        {"input": "emojiCount", "field": "value", "test": "positive"},
+        {"input": "face", "field": "value", "test": "positive"},
+        {"input": "faceCount", "field": "value", "test": "positive"}
+      ],
       "renderer": "my-gallery",
       "personalImageSlots": 4,
       "aiSlots": {
@@ -1843,6 +1851,7 @@
         "faceCount": "face.count::main"
       },
       "options": {
+        "showEmpty": {"type": "bool", "label": "没有相关记录时也显示本页", "default": false},
         "title": {
           "type": "text",
           "label": "标题",
@@ -1854,6 +1863,12 @@
       "name": "这几句，有点像你。",
       "scope": "person",
       "tier": "full",
+      "personalWhen": [
+        {"input": "words", "field": "words", "test": "nonempty"},
+        {"input": "meme", "field": "top", "test": "nonempty"},
+        {"input": "meme", "field": "text", "test": "nonempty"},
+        {"input": "quotes", "field": "text", "test": "nonempty"}
+      ],
       "renderer": "my-expressions",
       "aiSlots": {
         "commentary": {
@@ -1874,10 +1889,11 @@
         "quotes": "rec.topText::personal"
       },
       "options": {
+        "showEmpty": {"type": "bool", "label": "没有相关记录时也显示本页", "default": false},
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "这几句，有点像你。"
+          "default": "你在群里说过的话"
         }
       }
     },
@@ -1885,6 +1901,11 @@
       "name": "几点能碰见你？",
       "scope": "person",
       "tier": "full",
+      "personalWhen": [
+        {"input": "clock", "field": "total", "test": "positive"},
+        {"input": "months", "field": "total", "test": "positive"},
+        {"input": "week", "field": "total", "test": "positive"}
+      ],
       "renderer": "my-rhythm",
       "aiSlots": {
         "commentary": {
@@ -1905,6 +1926,7 @@
         "week": "time.weekday::personal"
       },
       "options": {
+        "showEmpty": {"type": "bool", "label": "没有相关记录时也显示本页", "default": false},
         "title": {
           "type": "text",
           "label": "标题",
@@ -1916,6 +1938,14 @@
       "name": "碰见这几位",
       "scope": "person",
       "tier": "full",
+      "personalWhen": [
+        {"input": "pairs", "field": "partners", "test": "nonempty"},
+        {"input": "actions", "field": "value", "test": "positive"},
+        {"input": "sent", "field": "value", "test": "positive"},
+        {"input": "received", "field": "value", "test": "positive"},
+        {"input": "atSent", "field": "value", "test": "positive"},
+        {"input": "atReceived", "field": "value", "test": "positive"}
+      ],
       "renderer": "my-connections",
       "aiSlots": {
         "commentary": {
@@ -1939,6 +1969,7 @@
         "atReceived": "social.atRecv::main"
       },
       "options": {
+        "showEmpty": {"type": "bool", "label": "没有相关记录时也显示本页", "default": false},
         "title": {
           "type": "text",
           "label": "标题",
@@ -1950,6 +1981,12 @@
       "name": "你的一句话有多长",
       "scope": "person",
       "tier": "full",
+      "personalWhen": [
+        {"input": "average", "field": "lengthBins", "test": "nonempty"},
+        {"input": "average", "field": "value", "test": "positive"},
+        {"input": "short", "field": "value", "test": "positive"},
+        {"input": "long", "field": "value", "test": "positive"}
+      ],
       "renderer": "my-lengths",
       "aiSlots": {
         "commentary": {
@@ -1970,6 +2007,7 @@
         "long": "msg.longPost::main"
       },
       "options": {
+        "showEmpty": {"type": "bool", "label": "没有相关记录时也显示本页", "default": false},
         "title": {
           "type": "text",
           "label": "标题",
@@ -1981,6 +2019,13 @@
       "name": "这句你也接过",
       "scope": "person",
       "tier": "full",
+      "personalWhen": [
+        {"input": "repeat", "field": "examples", "test": "nonempty"},
+        {"input": "repeat", "field": "segments", "test": "positive"},
+        {"input": "repeat", "field": "followed", "test": "positive"},
+        {"input": "start", "field": "value", "test": "positive"},
+        {"input": "follow", "field": "value", "test": "positive"}
+      ],
       "renderer": "my-repetition",
       "aiSlots": {
         "commentary": {
@@ -2003,10 +2048,11 @@
         "scopeDays": "life.activePeople::personal"
       },
       "options": {
+        "showEmpty": {"type": "bool", "label": "没有相关记录时也显示本页", "default": false},
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "这句你也接过"
+          "default": "你的复读记录"
         }
       }
     },
@@ -2014,6 +2060,12 @@
       "name": "这条，值得展开",
       "scope": "person",
       "tier": "full",
+      "personalWhen": [
+        {"input": "longest", "field": "text", "test": "nonempty"},
+        {"input": "flood", "field": "text", "test": "nonempty"},
+        {"input": "flood", "field": "longest", "test": "positive"},
+        {"input": "surge", "field": "word", "test": "nonempty"}
+      ],
       "renderer": "my-records",
       "aiSlots": {
         "commentary": {
@@ -2035,6 +2087,7 @@
         "average": "msg.avgChars::main"
       },
       "options": {
+        "showEmpty": {"type": "bool", "label": "没有相关记录时也显示本页", "default": false},
         "title": {
           "type": "text",
           "label": "标题",

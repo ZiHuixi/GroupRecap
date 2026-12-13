@@ -42750,6 +42750,10 @@
       "motion": "fade",
       "items": [
         {
+          "id": "memes",
+          "module": "recap-memes"
+        },
+        {
           "id": "names",
           "module": "recap-names",
           "when": {
@@ -42765,10 +42769,6 @@
         {
           "id": "rhythm",
           "module": "recap-rhythm"
-        },
-        {
-          "id": "memes",
-          "module": "recap-memes"
         },
         {
           "id": "actions",

@@ -66,7 +66,9 @@ def paint(manifest, analysis, node, *, scope="group", member=None, cache=None, b
     options.update(deepcopy(node.get("options", {})))
     instance = {"module": module_id, "tier": module.get("tier", "full"), "ops": ops, "options": options,
                 "optionDefaults": option_defaults, "dataDefaults": merge_ops(module.get("data"), base_node.get("data"))}
-    if scope == 'person' and module.get('personalWhen'):
+    allow_empty = (module.get('options', {}).get('showEmpty', {}).get('type') == 'bool'
+                   and options.get('showEmpty') is True)
+    if scope == 'person' and module.get('personalWhen') and not allow_empty:
         instance['personalWhen'] = deepcopy(module['personalWhen'])
     if "reportImages" in module:
         instance["reportImages"] = deepcopy(module["reportImages"])
