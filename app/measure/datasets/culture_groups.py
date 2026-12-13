@@ -403,8 +403,8 @@ def reconcile_expression_groups(candidates, mining, short, rows, usage, families
     return projected, {name: counts for name, counts in changed_usage.items() if name in allowed}, projected_families, diagnostics
 
 
-def _literal_spans(raw, name, owners):
-    from ..toolkit.memes import normalization_map
+def _literal_spans(raw, name, owners, *, include_tail=False):
+    from ..toolkit.memes import TAIL_PARTICLES, normalization_map
 
     if not owners:
         return ()
@@ -413,7 +413,13 @@ def _literal_spans(raw, name, owners):
     for start, end in owners:
         if not 0 <= start < end <= len(body) or body[start:end] != name:
             return None
-        spans.append((offsets[start][0], offsets[end - 1][1]))
+        right = offsets[end - 1][1]
+        # Short variants may retain particles trimmed from the normalized
+        # message end. Extend containment only, never the stored evidence.
+        if include_tail and end == len(body):
+            while right < len(raw) and raw[right] in TAIL_PARTICLES:
+                right += 1
+        spans.append((offsets[start][0], right))
     return spans
 
 
@@ -452,7 +458,7 @@ def _partition_literal(db, row, hits, positions, rows, usage, short):
         sender, ts, _, raw, _ = rows[index]
         spans = {}
         for name, support in positions.items():
-            found = _literal_spans(raw, name, support.get(index))
+            found = _literal_spans(raw, name, support.get(index), include_tail=True)
             if found is None:
                 return None
             if found:
@@ -529,8 +535,11 @@ def absorb_literal_fragments(candidates, usage, rows, mining, short, settings, r
     if not admitted or not raw_hits:
         return candidates, usage
     protected = expression_rule_names(settings)
-    literals = {row['text']: row for row in candidates if row.get('source') in ('A1', 'A2')
-                and row['text'] not in protected and not row.get('supportScope')}
+    # A shared core can own a span just like a literal. A representative of
+    # several whole messages cannot reuse the positions of one spelling.
+    literals = {row['text']: row for row in candidates if row.get('source') in ('A1', 'A2', 'shared')
+                and row['text'] not in protected and not row.get('supportScope')
+                and not row.get('_shared_body_group')}
     fragments = {row['text']: row for row in candidates
                  if row.get('source') == 'short' and row['text'] not in protected}
     sources = {row['text']: row for row in getattr(short, 'candidates', ()) if row['text'] in literals}
@@ -538,20 +547,27 @@ def absorb_literal_fragments(candidates, usage, rows, mining, short, settings, r
         return candidates, usage
 
     absorbed, replacements, additions = set(), {}, defaultdict(list)
-    aliases = defaultdict(set)
-    for term, row in fragments.items():
+    aliases, terms = defaultdict(set), defaultdict(set)
+    # Match in the long miner's normalized space. Only the admitted raw
+    # positions checked by _partition_literal can transfer a hit.
+    for term, row in {**fragments, **sources}.items():
         forms = {_norm(variant['text']) for variant in row.get('variants', ())}
+        for form in forms | {term, _norm(term)}:
+            terms[form].add(term)
+        if term not in fragments:
+            continue
         for name in sorted((forms & literals.keys()) - {term}):
             if _is_short_variant(literals[name], row, admitted.get(name, {}), raw_hits.get(term, {}), rows):
                 aliases[term].add(name)
                 absorbed.add(name)
 
-    matcher = PhraseMatcher({**fragments, **sources})
+    matcher = PhraseMatcher(terms)
     hosts = defaultdict(list)
     for ordinal, name in enumerate(literals):
         check_work(ordinal)
         if name not in absorbed:
-            for term in sorted(matcher.matches(name) - {name} - absorbed):
+            matches = {term for form in matcher.matches(name) if form != name for term in terms[form]}
+            for term in sorted(matches - {name} - absorbed):
                 hosts[term].append(name)
     changed_usage = dict(usage)
     for term, owners in hosts.items():

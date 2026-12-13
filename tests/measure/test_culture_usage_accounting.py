@@ -169,21 +169,62 @@ def test_literal_fragments_require_full_position_evidence_and_respect_correction
     assert reconcile({0: [inside, dict(text=part, span=(8, 12))]}) == (candidates, usage)
 
 
+def test_short_fragment_can_belong_to_multiple_shared_cores():
+    from app.measure.datasets.culture_groups import absorb_literal_fragments
+
+    term = '星光'
+    cores = ['一起看星光', '星光照花园']
+    rows = [('a', 1, 6, '一起看星光吧', 0), ('b', 2, 6, '星光照花园了', 0)]
+    source = [dict(text=name, source='shared', count=1, senders=1, contains=[]) for name in cores]
+    source.append(dict(text=term, source='short', count=2, senders=2))
+    usage = {cores[0]: {'a': 1}, cores[1]: {'b': 1}, term: {'a': 1, 'b': 1}}
+    mining = SimpleNamespace(_candidate_evidence={name: {i: ((0, 5),)} for i, name in enumerate(cores)})
+    short = SimpleNamespace(_candidate_evidence={term: {
+        0: [dict(text=term, span=(3, 5))], 1: [dict(text=term, span=(0, 2))]}})
+    kept, people = absorb_literal_fragments(source, usage, rows, mining, short, {})
+    assert [row['text'] for row in kept] == cores
+    assert [row['contains'][0]['n'] for row in kept] == [1, 1]
+    assert term not in people
+    # A grouped representative can cover a different set of original spellings.
+    source[1]['_shared_body_group'] = ('星光照花园了', '星光照花园呀')
+    assert absorb_literal_fragments(source, usage, rows, mining, short, {}) == (source, usage)
+
+
+def test_normalized_short_variant_requires_an_actual_nested_span():
+    from app.measure.datasets.culture_groups import absorb_literal_fragments
+
+    whole, term, form = '今晚追星光', '星芒', '星，光'
+    rows = [('a', 1, 10, '今晚追星，光和星，光', 0)]
+    source = [dict(text=whole, source='A1', count=1, contains=[]),
+              dict(text=term, source='short', count=1, senders=1, variants=[dict(text=form, count=1)])]
+    usage = {name: {'a': 1} for name in (whole, term)}
+    mining = SimpleNamespace(_candidate_evidence={whole: {0: ((0, 5),)}})
+    hit = dict(text=form, span=(7, 10))
+    short = SimpleNamespace(_candidate_evidence={term: {0: [hit]}})
+    assert absorb_literal_fragments(source, usage, rows, mining, short, {}) == (source, usage)
+    hit['span'] = (3, 6)
+    kept, people = absorb_literal_fragments(source, usage, rows, mining, short, {})
+    assert [row['text'] for row in kept] == [whole] and term not in people
+
+
 def test_short_residual_rechecks_support_and_keeps_same_message_outside_span():
     from app.measure.datasets.culture_groups import absorb_literal_fragments
     from app.measure.toolkit.shortmeme import ShortMemeOptions
 
     term, whole = '星光', '今晚一起看星光'
-    texts = [whole, whole + term, term, term]
+    texts = [whole + '呀', whole + term, term, term]
     rows = [(str(i), i * 86400000, len(body), body, 0) for i, body in enumerate(texts)]
     mining = SimpleNamespace(_candidate_evidence={whole: {i: [(0, len(whole))] for i in range(2)}})
     matches = {i: [dict(text=term, span=(j, j+2), left='', right='')
                    for j in range(len(body)) if body.startswith(term, j)] for i, body in enumerate(texts)}
+    # The long miner trims the final particle, the short miner admits both spellings.
+    matches[0].append(dict(text=term + '呀', span=(5, 8), left='', right=''))
     short = SimpleNamespace(_candidate_evidence={term: matches},
         _source_documents={i: dict(body=body) for i, body in enumerate(texts)},
         _source_options=ShortMemeOptions(min_occ=3))
     source = [dict(text=whole, count=2, source='A1', contains=[]),
-              dict(text=term, count=4, senders=4, source='short', variants=[dict(text=term, count=4)])]
+              dict(text=term, count=4, senders=4, source='short',
+                   variants=[dict(text=term, count=4), dict(text=term + '呀', count=1)])]
     usage = {whole: {'0': 1, '1': 1}, term: {str(i): 1 for i in range(4)}}
     evidence = {}
     kept, people = absorb_literal_fragments(source, usage, rows, mining, short, {}, evidence)
