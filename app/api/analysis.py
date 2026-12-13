@@ -1394,6 +1394,7 @@ def text_review(request: Request, analysis_id: str, offset: int = 0, limit: int 
             evidence=merge_evidence(error_evidence(error), {'subReason': 'text_review_unavailable'}),
         ) from None
     return {"analysisId": analysis_id, "token": token, "confirmed": saved.get("token") == token,
+            "hasParent": bool(snapshot["provenance"].get("parentAnalysisId")),
             **projected,
             "excludedMemberCount": excluded_member_count,
             "excludedWords": settings.get("excludedWords", []),
@@ -1401,6 +1402,27 @@ def text_review(request: Request, analysis_id: str, offset: int = 0, limit: int 
             "mergedWords": settings.get("mergedWords", {}), "joinedWords": settings.get("joinedWords", []),
             "splitWords": settings.get("splitWords", {}), "mergedMemes": settings.get("mergedMemes", {}),
             "splitMemes": settings.get("splitMemes", {}), "addedMemes": settings.get("addedMemes", [])}
+
+
+@router.get("/{analysis_id}/text-review/word-changes")
+def review_word_changes(request: Request, analysis_id: str):
+    from ..corpus.report_evidence import final_word_counts
+    from ..view.word_changes import word_changes
+
+    current = _review_load(request, analysis_id)
+    parent_id = current['provenance'].get('parentAnalysisId')
+    if not parent_id:
+        raise HTTPException(404, '这是首份分析，没有上一次结果可供对照')
+    try:
+        previous = _review_load(request, parent_id)
+        reports = [_operational_settings(request, report) for report in (previous, current)]
+        paths = [_review_evidence_path(request, report) for report in (previous, current)]
+        if paths[0] != paths[1]:
+            raise ValueError('消息库不同')
+        counts = [final_word_counts(path, ident) for path, ident in zip(paths, (parent_id, analysis_id))]
+    except (HTTPException, OSError, ValueError, sqlite3.Error):
+        raise HTTPException(409, '上一次报告或本机审核数据不可用，无法对照。当前报告仍可继续审核。') from None
+    return word_changes(*reports, *counts)
 
 
 @router.get("/{analysis_id}/text-review/context")

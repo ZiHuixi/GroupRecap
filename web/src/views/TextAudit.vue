@@ -2,6 +2,7 @@
 import { localDiagnostic, readDiagnostic, surfaceDiagnostic } from '../lib/diagnostics'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import MemberFilterPanel from '../components/MemberFilterPanel.vue'
+import WordChanges from '../components/WordChanges.vue'
 import {computed,nextTick,onBeforeUnmount,watch,ref} from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { fetchAnalysisMembers } from '../api/analysis'
@@ -13,7 +14,7 @@ import type { MemberFilterResponse } from '../types/analysis'
 type Evidence={source:string;kind:string;label:string;value:number|string;unit?:string;numerator?:number;denominator?:number}
 type Candidate={supportScope?:string;domain:AuditDomain;word:string;count:number;counts?:Record<string,number>;wordFrequency?:number|null;deduplicatedWordFrequency?:number|null;sources:string[];reasons?:string[];warnings?:string[];evidence?:Evidence[];variants?:{text:string;count:number}[];expressionFamilies?:FamilyGroup[]}
 type FamilyGroup={id:string;template:string;members:{text:string;count:number}[];count:number;senders:number;days:number;bursts:number;scope?:'group'|'subset';reviewStatus:string;evidence:Record<string,unknown>}
-type Review=Rules&{total?:number;hasMore?:boolean;availableSources?:string[];analysisId:string;token:string;confirmed:boolean;candidates:Candidate[];familyGroups?:FamilyGroup[];excludedMemberCount?:number}
+type Review=Rules&{hasParent?:boolean;total?:number;hasMore?:boolean;availableSources?:string[];analysisId:string;token:string;confirmed:boolean;candidates:Candidate[];familyGroups?:FamilyGroup[];excludedMemberCount?:number}
 type Context={analysisId:string;word:string;available:boolean;reason:string|null;totalMatches:number;matchedMessages:number;independentMatches?:number;independentMessages?:number;embeddedMatches?:number;embeddedMessages?:number;exampleScope?:'independent-numeric'|'variant'|'counted-word';relatedExpressions?:{word:string;count:number;embeddedMatches:number;embeddedMessages:number}[];examples:{id:string;name:string;senderKey?:string;time:string;text:string;highlights:{start:number;end:number}[];tokens:string[];analysisText:string;truncated:boolean}[];hasMore:boolean}
 type Preview={original:string;before:{text:string;tokens:string[]};after:{text:string;tokens:string[]};changed:boolean}
 const catalogBusy=ref(false)
@@ -560,6 +561,7 @@ async function applyMemberFilters(){
         <button :aria-pressed="domain==='meme'&&memeView==='numeric'" :disabled="locked" @click="domain='meme';memeView='numeric'">数字</button>
       </div>
         <div class="audit-toolbar-actions">
+          <WordChanges v-if="review.hasParent" :key="id" :id="id" :disabled="locked" />
           <button type="button" class="btn btn-sm" :disabled="locked" @click="openMemberFilter()">
             成员屏蔽<span v-if="shieldedMemberCount" class="pill pill-accent">{{ shieldedMemberCount }}</span>
           </button>

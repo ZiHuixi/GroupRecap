@@ -51,6 +51,48 @@ def report(tmp_path, monkeypatch):
         yield client, snapshot, calls
 
 
+def test_word_changes_from_local_projection_only(report):
+    client, snapshot, calls = report
+    original = '/api/analysis/domain-review/text-review'
+    assert client.get(original + '/word-changes').status_code == 404
+    child = deepcopy(snapshot)
+    child['analysisId'] = 'compare-child'
+    child['provenance'].update(parentAnalysisId=snapshot['analysisId'], inputSettings=input_settings({
+        'startMs': 1000, 'filters': {'exclude_uins': ['secret-member']}, 'excludedWords': ['同名候选']}))
+    child['measures']['word.cloud']['main']['rows'].clear()
+    publish_review_fixture(client.app.state.paths, child)
+    url = '/api/analysis/compare-child/text-review'
+    assert client.get(url).json()['hasParent']
+    result = client.get(url + '/word-changes')
+    assert result.status_code == 200 and 'secret-member' not in result.text
+    data = result.json()
+    assert {'成员屏蔽', '统计时间'} <= set(data['scope'])
+    assert data['rows'] == [dict(word='同名候选', before=7, after=None, delta=None, rules=[0])]
+    assert data['rules'][0] == '新增排除：同名候选'
+    assert '撤销拆分：摸鱼下班 → 摸鱼 / 下班' in data['rules']
+    assert '撤销合并：旧写法 → 统一写法' in data['rules']
+    (client.app.state.paths.analyses / 'domain-review.json').unlink()
+    assert client.get(url + '/word-changes').status_code == 409
+    assert client.get(url).status_code == 200 and not calls
+
+
+def test_word_changes_match_rule_targets_case_and_known_zero():
+    from app.view.word_changes import word_changes
+
+    before = dict(provenance=dict(inputSettings=input_settings()), params={})
+    after = dict(provenance=dict(inputSettings=input_settings({
+        'mergedWords': {'A站': '平台'}, 'splitWords': {'周末约球': ['周末', '约球']},
+        'joinedWords': ['新词']})), params={})
+    result = word_changes(before, after, {'a站': ('A站', 2), '平台': ('平台', 1), '约球': ('约球', 0)},
+                          {'平台': ('平台', 3), '约球': ('约球', 8), '新词': ('新词', 4)})
+    rows = {row['word']: row for row in result['rows']}
+    assert rows['平台']['delta'] == 2 and rows['约球']['delta'] == 8
+    assert rows['新词']['delta'] is None and rows['A站']['after'] is None
+    assert rows['A站']['rules'] == rows['平台']['rules']
+    assert all(row['rules'] for row in rows.values())
+    assert word_changes(before, before, {'ai': ('AI', 2)}, {'ai': ('ai', 2)})['rows'] == []
+
+
 def test_get_review_publishes_distinct_domains_and_independent_exclusions(report):
     client, snapshot, calls = report
     response = client.get('/api/analysis/domain-review/text-review')

@@ -153,6 +153,17 @@ def report_expressions(path, ident):
         return [dict(text=text, value=count) for text, count in rows]
 
 
+def final_word_counts(path, ident):
+    from ..core.word_keys import word_key
+
+    with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        if db.execute('SELECT 1 FROM review_meta WHERE analysis_id=?', (ident,)).fetchone() is None:
+            raise ValueError('报告缺少文字审计数据')
+        rows = db.execute("""SELECT word, json_extract(summary, '$.wordFrequency')
+            FROM review_catalog WHERE analysis_id=? AND domain='word'""", (ident,))
+        return {word_key(word): (word, count) for word, count in rows if count is not None}
+
+
 def review_word_frequency(store, analysis_id, word):
     from ..measure.toolkit.word_keys import word_key
 

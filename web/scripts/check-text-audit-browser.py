@@ -46,6 +46,10 @@ def main():
             calls.append((req.method,path))
             if path.endswith('/settings/update-status'):
                 route.fulfill(json={'available':False,'templates':{}})
+            elif path.endswith('/word-changes'):
+                route.fulfill(json={'scope':['成员屏蔽'],'rules':['新增合并：b站 → 哔哩哔哩'],'rows':[
+                    {'word':'b站','before':8,'after':None,'delta':None,'rules':[0]},
+                    {'word':'哔哩哔哩','before':4,'after':12,'delta':8,'rules':[0]}]})
             elif path.endswith('/context'):
                 params=parse_qs(parsed.query)
                 word=params['word'][0];requested_domain=params['domain'][0];pending['last-domain']=requested_domain;pending['last-context']=params
@@ -74,7 +78,7 @@ def main():
                 if identity=='old':pending['old']=route;return
                 data=review(identity)
                 if identity=='next':
-                    data.update(joinedWords=['群友接龙'],splitWords={'超级研究':['超级','研究']},
+                    data.update(hasParent=True,joinedWords=['群友接龙'],splitWords={'超级研究':['超级','研究']},
                         mergedWords={'b站':'哔哩哔哩'},excludedMemes=['666'],
                         mergedMemes={'大的来':'大的要来了','这下懂了':'大的要来了'},
                         splitMemes={'大的来':['大的来了']},addedMemes=['今天也要准点下线'])
@@ -225,6 +229,7 @@ def main():
         button('移出统计').click()
         open_details('.audit-drawer')
         expect(page.locator('.saved-rule')).to_have_count(8)
+        expect(button('对照上次词频')).to_have_count(0)
         page.set_viewport_size({'width':1280,'height':800})
         page.screenshot(path=str(OUTPUT/'desktop-rules.png'),full_page=True)
         for width in (1280, 1024):
@@ -237,6 +242,14 @@ def main():
         pending['apply'].fulfill(json={'analysisId':'next'})
         expect(page).to_have_url(BASE+'#/reports/next/candidates')
         expect(page.locator('.saved-rule')).to_have_count(8)
+        button('对照上次词频').click()
+        comparison = page.get_by_role('dialog', name='最终词频对照')
+        expect(comparison.locator('tbody tr')).to_have_count(2)
+        expect(comparison.locator('tbody')).to_contain_text('未收录')
+        expect(comparison.locator('tbody')).to_contain_text('+8')
+        comparison.get_by_label('变化类型').select_option('次数变化')
+        expect(comparison.locator('tbody tr')).to_have_count(1)
+        comparison.get_by_role('button', name='关闭').click()
         expect(button('确认文字结果，继续')).to_be_enabled()
         # Late previous-report responses must not replace the current report.
         page.evaluate("location.hash='#/reports/old/candidates'")
