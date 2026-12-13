@@ -1071,7 +1071,7 @@ async function applyCopies(rows:CopyResult[]) {
 </aside>
     </div>
     <Teleport to="body">
-<PublishPanel v-if="publishOpen" :id="reportId" :plan="reportPlan" :template="templateId" @close="closePublish" />
+<PublishPanel v-if="publishOpen && candidates" :base-privacy="candidates.privacy" :id="reportId" :plan="reportPlan" :template="templateId" @close="closePublish" />
 <div v-if="pendingInsert" class="insert-backdrop" @click.self="pendingInsert=null">
 <section class="insert-dialog" role="dialog" aria-modal="true" aria-label="插入前预览">
 <header>

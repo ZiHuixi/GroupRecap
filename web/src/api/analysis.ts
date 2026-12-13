@@ -123,5 +123,5 @@ export function fetchAnalysisMembers(id: string): Promise<MemberFilterResponse> 
 }
 
 /** Small editor input: no legacy report conversion or complete measure download. */
-export interface EditorData {group:Analysis['group'];roster:Member[];availableItems:string[];skippedItems?:string[]}
+export interface EditorData {privacy:Analysis['privacy'];group:Analysis['group'];roster:Member[];availableItems:string[];skippedItems?:string[]}
 export function fetchEditorData(id:string):Promise<EditorData>{return requestJSON('/analysis/'+encodeURIComponent(id)+'/editor')}

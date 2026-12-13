@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { shareScope } from '../lib/share-scope'
 import { revealExport } from '../api/export'
 import { bytes, dateTime } from '../lib/format'
 import ExportBudgetUsage from './ExportBudgetUsage.vue'
@@ -26,6 +27,7 @@ async function reveal(item: AnalysisExport) {
       <tbody><tr v-for="item in items" :key="item.exportId">
         <td>
           <strong>{{ item.name }}</strong>
+          <small class="export-path">{{ shareScope(item.privacy) }}</small>
           <small class="muted export-path">{{ item.path }}</small>
           <RouterLink v-if="showReport" class="export-report" :to="{ name: 'editor', params: { id: item.analysisId } }">{{ item.reportName || '打开报告' }}</RouterLink>
         </td>

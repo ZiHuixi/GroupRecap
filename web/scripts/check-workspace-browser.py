@@ -535,10 +535,16 @@ def main():
         panel = page.get_by_role('dialog', name='导出报告')
         expect(panel.get_by_role('button', name='导出站点 ZIP')).to_be_enabled()
         assert plan['theme'] == 'standard' and plan['mode'] == 'default'
-        expect(panel.get_by_role('region', name='导出资源控制')).to_contain_text('20 MiB')
+        expect(panel.locator('.scope-summary')).to_contain_text('群内分享')
+        panel.get_by_text('导出资源预算与图片压缩').click()
+        expect(panel.locator('.resource-controls')).to_contain_text('20 MiB')
         panel.get_by_role('checkbox', name='体积超限时允许压缩图片').uncheck()
         panel.get_by_text('导出时额外隐藏字段', exact=True).click()
         panel.get_by_role('button', name='公开传播：全部隐藏').click()
+        expect(panel.locator('.scope-summary')).to_contain_text('公开传播')
+        panel.get_by_role('checkbox', name='隐藏个人报告').uncheck()
+        expect(panel.locator('.scope-summary')).to_contain_text('自定义范围 · 保留个人报告')
+        panel.get_by_role('checkbox', name='隐藏个人报告').check()
         fail_export = True
         page.get_by_role('button', name='导出站点 ZIP').click()
         expect(page.get_by_role('alert')).to_contain_text('导出目录不可写')

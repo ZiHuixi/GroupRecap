@@ -235,6 +235,7 @@ def test_exports_are_tracked_and_privacy_is_part_of_their_identity(tmp_path):
         analysis_id = snapshot["analysisId"]
         exports = []
         confirm_text_review(client, analysis_id)
+        assert client.get(f"/api/analysis/{analysis_id}/editor").json()["privacy"]["hide"] == []
         for privacy in ("private", "public", "public"):
             response = client.post(f"/api/analysis/{analysis_id}/exports", json={"privacy": {"mode": privacy}})
             assert response.status_code == 200, response.text
@@ -242,6 +243,7 @@ def test_exports_are_tracked_and_privacy_is_part_of_their_identity(tmp_path):
             data = Path(record["path"]).read_bytes()
             assert record["contentHash"] == "sha256:" + hashlib.sha256(data).hexdigest()
             assert len(data) == record["bytes"]
+            assert ("公开传播" if privacy == "public" else "群内分享") in record["name"]
             if privacy == "public":
                 assert "不要公开的群名" not in site_scripts(record["path"])
                 assert "uin" in record["privacy"]["hide"]

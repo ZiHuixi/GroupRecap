@@ -172,7 +172,7 @@ class ExportJobs:
         with self._lock:
             job.progress = 100
             job.budget = result.get("site")
-            job.result = {key: result[key] for key in ("name", "path", "bytes")}
+            job.result = {key: result[key] for key in ("name", "path", "bytes", "privacy") if key in result}
             self._finish(job, "done")
         return result
 

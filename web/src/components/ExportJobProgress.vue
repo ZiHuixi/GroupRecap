@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { shareScope } from '../lib/share-scope'
 import DiagnosticCard from './DiagnosticCard.vue'
 import { computed, ref } from 'vue'
 import { revealExport, type ExportJob } from '../api/export'
@@ -45,6 +46,7 @@ async function reveal(path: string) {
     <div v-if="job.result" class="job-result">
       <div class="result-file">
         <strong>{{ job.result.name }}</strong>
+        <small>{{ shareScope(job.result.privacy) }}</small>
         <small class="muted">{{ bytes(job.result.bytes) }}</small>
       </div>
       <button class="btn btn-sm" :disabled="revealing" :aria-label="`在文件夹中显示 ${job.result.name}`" @click="reveal(job.result.path)">在文件夹中显示</button>

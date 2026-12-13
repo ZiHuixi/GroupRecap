@@ -20,6 +20,9 @@ sys.path.insert(0, str(ROOT))
 from tools.theme import browser_open, load_analysis, preview_avatars
 from app.compose.expand import expand
 from app.declare.registry import ITEMS_BY_ID
+from app.declare.privacy import schemas_for_analysis
+from app.ingest.analysis_privacy import apply_analysis_privacy
+from app.ingest.privacy import PrivacyPolicy
 from app.declare.avatars import REMOTE_AVATAR
 from app.deliver.html import read_manifest
 from app.deliver.analysis import render_analysis
@@ -188,7 +191,8 @@ def main():
                             result['checks'].append({'transport': transport,
                                                      'width': width, 'readSeconds': round(time.perf_counter() - opened, 3)})
                             page.close()
-                    private = {**snapshot, 'privacy': {**snapshot.get('privacy', {}), 'hide': ['personal_entry']}}
+                    private = apply_analysis_privacy(
+                        snapshot, PrivacyPolicy.custom(['personal_entry', 'excerpts']), schemas_for_analysis(snapshot))
                     private_report = root / 'private.html'
                     renderer = render_analysis if args.analysis else render_sample
                     private_report.write_text(renderer(private, expand(manifest, private), root=None, avatars=None),
@@ -198,6 +202,10 @@ def main():
                     page.wait_for_selector('#deck [data-scene]')
                     if not args.analysis:
                         assert page.evaluate('!!__REPORT_DATA__.group.avatarUrl')
+                        repeats = page.locator('.rc-repeat')
+                        assert repeats.count() and not repeats.locator('blockquote[data-recap-key]').count()
+                        assert not page.locator('.rc-repeat[role="button"]').count()
+                        assert all('sha256:' not in text for text in repeats.all_inner_texts())
                         cover = page.locator('.rc-page-cover')
                         assert not cover.locator('.rc-group-avatar').count()
                         assert cover.locator('.rc-group-name + .rc-cover-recap').count() == 1

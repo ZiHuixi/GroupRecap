@@ -17,7 +17,7 @@ export interface ExportJob {
   queuePosition: number | null
   error: string | null
   budget?: SiteBudget | null
-  result?: Pick<AnalysisExport, 'name' | 'path' | 'bytes'> | null
+  result?: Pick<AnalysisExport, 'name' | 'path' | 'bytes' | 'privacy'> | null
   cancelRequested: boolean
   canCancel: boolean
 }

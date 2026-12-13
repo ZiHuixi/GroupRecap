@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Privacy } from '../types/analysis'
 import type { ProviderPrivacyLabels } from '../api/providers'
-const props=defineProps<{modelValue:Privacy;disabled?:boolean;context?:'analysis';labels?:ProviderPrivacyLabels}>()
+const props=defineProps<{modelValue:Privacy;fixed?:string[];disabled?:boolean;context?:'analysis';labels?:ProviderPrivacyLabels}>()
 const emit=defineEmits<{(e:'update:modelValue',value:Privacy):void}>()
 const fields=[
  ['group_name','群名称','标题、页脚和群资料中的名称'],['group_id','群号','可用于搜索群聊的号码'],
@@ -20,9 +20,9 @@ function fieldText(field:string[]) {
 <template>
  <div class="privacy-settings">
   <div class="privacy-presets"><button type="button" class="btn btn-sm" :disabled="disabled" @click="preset('share')" :aria-pressed="modelValue.mode === 'share' && !modelValue.hide?.length">{{ context === 'analysis' ? '保留字段' : '群内分享：全部保留' }}</button><button type="button" class="btn btn-sm" :disabled="disabled" @click="preset('public')" :aria-pressed="modelValue.mode === 'public' && modelValue.hide?.length === fields.length">{{ context === 'analysis' ? '隐藏全部可选字段' : '公开传播：全部隐藏' }}</button></div>
-  <p v-if="context !== 'analysis'" class="muted">勾选要隐藏的内容。默认保留群内辨识信息和号码；可按传播范围调整。导出时会移除对应数据。</p>
+  <p v-if="context !== 'analysis'" class="muted">勾选要隐藏的内容。灰色勾选项在分析时已隐藏，无法恢复。</p>
   <div class="privacy-checks" :class="{ 'privacy-checks-grid': context === 'analysis' }">
-  <label v-for="field in fields" :key="field[0]" class="privacy-field"><input type="checkbox" :disabled="disabled" :checked="modelValue.hide?.includes(field[0]!)" @change="toggle(field[0]!,($event.target as HTMLInputElement).checked)"/><span>隐藏{{fieldText(field)[0]}}<small>{{fieldText(field)[1]}}</small></span></label>
+  <label v-for="field in fields" :key="field[0]" class="privacy-field"><input type="checkbox" :disabled="disabled || fixed?.includes(field[0]!)" :checked="fixed?.includes(field[0]!) || modelValue.hide?.includes(field[0]!)" @change="toggle(field[0]!,($event.target as HTMLInputElement).checked)"/><span>隐藏{{fieldText(field)[0]}}<small>{{fieldText(field)[1]}}</small></span></label>
   </div>
  </div>
 </template>

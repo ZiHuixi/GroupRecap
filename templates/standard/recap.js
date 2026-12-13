@@ -624,7 +624,9 @@
     if(hasDedup)switchContent(parent,['全部消息','连续复读计一次'],paint);else paint(0,parent);
   }
   function repeatWall(parent,p,limit){
-    var wall=E('div','rc-repeat-wall');rows(p).slice(0,limit).forEach(function(r,i){var q=E('article','rc-repeat'),original=text(r.label || r.text || r.key),quote=E('blockquote','',original),quoteArea=E('div','rc-repeat-text');quote.dataset.recapKey='word:'+original;
+    var wall=E('div','rc-repeat-wall');rows(p).slice(0,limit).forEach(function(r,i){var q=E('article','rc-repeat'),original=text(r.label || r.text || '');
+      var quote=E('blockquote','',original || '原话已隐藏'),quoteArea=E('div','rc-repeat-text');
+      if(original)quote.dataset.recapKey='word:'+original;
       A(quoteArea,quote);A(q,quoteArea,E('p','rc-quote-meta',fmt(r.value)+' 条 · '+fmt(r.senders || (r.members || []).length)+' 人'));var faces=E('div','rc-repeat-people');(r.members || []).slice(0,i?4:8).forEach(function(pid){A(faces,avatar(pid));});A(q,faces);
       if(original.length>22){q.setAttribute('role','button');q.tabIndex=0;q.setAttribute('aria-label','展开复读原话');q.onclick=function(){var d=dialog('复读原话');A(d,E('blockquote','',original));d.showModal();};q.onkeydown=function(e){if(e.target===q && (e.key==='Enter'||e.key===' ')){e.preventDefault();q.onclick();}};}
       A(wall,q);});A(parent,wall);note(parent,'同一句话，最多凑了这些人。');

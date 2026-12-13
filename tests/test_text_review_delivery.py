@@ -71,6 +71,7 @@ def test_editor_and_exports_require_review_before_any_artifact_is_written(tmp_pa
 def test_export_queue_progress_cancellation_and_persistent_history(tmp_path, monkeypatch):
     app = create_app(str(tmp_path))
     snapshot = json.loads(Path("templates/_toolkit/dataset/analysis.json").read_text(encoding="utf8"))
+    snapshot["privacy"] = {"mode": "share", "hide": ["excerpts"]}
     publish_review_fixture(app.state.paths, snapshot)
     analysis_id = snapshot["analysisId"]
     base = f"/api/analysis/{analysis_id}"
@@ -108,7 +109,7 @@ def test_export_queue_progress_cancellation_and_persistent_history(tmp_path, mon
     with TestClient(app) as client:
         confirm_text_review(client, analysis_id)
         try:
-            first = client.post(base + "/exports/jobs", json={})
+            first = client.post(base + "/exports/jobs", json={"privacy": {"mode": "public", "hide": ["uin"]}})
             assert first.status_code == 202, first.text
             first_id = first.json()["id"]
             assert asset_entered.wait(5)
@@ -150,7 +151,9 @@ def test_export_queue_progress_cancellation_and_persistent_history(tmp_path, mon
         wait_job(client, fourth_id, "cancelled")
         records = client.get("/api/export/history").json()["exports"]
         assert [(row["exportId"], row["analysisId"], row["exists"]) for row in records] == [(first_id, analysis_id, True)]
-        assert completed["result"] == {key: records[0][key] for key in ("name", "path", "bytes")}
+        assert completed["result"] == {key: records[0][key] for key in ("name", "path", "bytes", "privacy")}
+        assert records[0]["privacy"]["hide"] == ["excerpts", "uin"]
+        assert "自定义范围" in records[0]["name"]
         assert records[0]["site"]["fileLimit"] == 209_715_200
         assert list(app.state.paths.exports.iterdir()) == [Path(records[0]["path"])]
 

@@ -738,7 +738,7 @@ def editor_data(request: Request, analysis_id: str):
     snapshot = _load(request, analysis_id)
     if not text_review_status(request, analysis_id)["confirmed"]:
         raise HTTPException(409, "请先完成文字审计，再进入报告编辑器")
-    return {"group": snapshot["group"], "roster": snapshot["roster"],
+    return {"group": snapshot["group"], "roster": snapshot["roster"], "privacy": snapshot["privacy"],
             "availableItems": [key for key, state in snapshot["results"].items() if state.get("status") == "ok"],
             "skippedItems": [key for key, state in snapshot["results"].items() if state.get("status") == "skipped"]}
 
@@ -880,7 +880,10 @@ def _run_export(request, analysis_id, export_id, name, report_name, template, pl
         render_signature = fingerprint({"analysis": fingerprint(snapshot), "manifest": manifest,
                                         "layout": layout, "contentHash": content_hash})
         advance("saving", 97)
-        target = write_export(request.app.state.paths.exports, export_id, name, data, max_bytes=size_info["zipLimit"])
+        hidden = set(snapshot["privacy"]["hide"])
+        scope = "群内分享" if not hidden else (
+            "公开传播" if hidden == PrivacyPolicy.from_mode("public").hide else "自定义范围")
+        target = write_export(request.app.state.paths.exports, export_id, f"{scope}-{name}", data, max_bytes=size_info["zipLimit"])
     except SiteBudgetError as error:
         raise ExportFailure(400, str(error), budget=error.info,
                             evidence=merge_evidence(error_evidence(error), {'subReason': 'export_budget_exceeded'})) from None
