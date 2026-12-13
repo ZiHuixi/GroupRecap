@@ -190,10 +190,12 @@ def candidates(snapshot):
                 if overlap > 0:
                     reason += f'其中 {overlap} 条同时有两种用法。'
                 _append_unique(row['reasons'], reason)
-            if extra.get('reuse_episodes') == 1 and extra.get('senders', 0) > 1:
+            days, episodes, people, share = (extra.get(key) for key in
+                                             ('days', 'reuse_episodes', 'senders', 'top_share'))
+            if episodes == 1 and _number(people) and people > 1:
                 _append_unique(row['reasons'], '多人使用集中在同一轮，可能是临时接话或集中回复。')
-            elif (extra.get('days', 0) >= 3 and extra.get('reuse_episodes', 0) >= 3
-                  and extra.get('senders', 0) >= 3 and extra.get('top_share', 1) <= 0.5):
+            elif (all(_number(value) for value in (days, episodes, people, share))
+                  and min(days, episodes, people) >= 3 and share <= 0.5):
                 _append_unique(row['reasons'], '多人跨日反复使用。可对照原文，区分日常应答和群内约定的说法。')
             if extra.get('source') == 'short_template':
                 template = extra['template']

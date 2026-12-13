@@ -195,6 +195,63 @@ def _import_template_hits(db, stem, sources, rows, mining, short):
     return True
 
 
+def restore_whole_spellings(candidates, usage, rows, mining, short, settings, evidence):
+    """Use an exact observed message when every hit has that single full form."""
+    admitted = getattr(short, '_candidate_evidence', None)
+    if not admitted:
+        return candidates, usage
+    occupied = {row['text']: row for row in candidates}
+    literals = getattr(mining, '_candidate_evidence', {}) or {}
+    protected = expression_rule_names(settings)
+    result, people = [], dict(usage)
+    for row in candidates:
+        name = row['text']
+        result.append(row)
+        if (row.get('source') != 'short' or row.get('supportScope') or name in protected
+                or name not in usage):
+            continue
+        forms = [v['text'] for v in row.get('variants', ()) if v['count'] == row['count']
+                 and v['text'] != name]
+        if not forms:
+            continue
+        whole = max(forms, key=lambda text: (len(text), text))
+        hits = admitted.get(name, {})
+        existing = occupied.get(whole)
+        if existing and (whole in protected or existing.get('source') not in ('A1', 'A2')
+                         or usage.get(whole) != usage[name] or existing['count'] != row['count']):
+            continue
+        support = literals.get(whole, {}) if existing else {}
+        if existing and len(support) != len(hits):
+            continue
+        if not hits or len(hits) != row['count']:
+            continue
+        counts = Counter()
+        for ordinal, (index, matches) in enumerate(hits.items()):
+            check_work(ordinal)
+            if not 0 <= index < len(rows) or rows[index][3] != whole or not any(
+                    hit['text'] == whole and tuple(hit['span']) == (0, len(whole)) for hit in matches):
+                break
+            if existing and tuple(support.get(index, ())) != ((0, len(whole)),):
+                break
+            counts[rows[index][0]] += 1
+        else:
+            if counts != usage[name]:
+                continue
+            if existing:
+                result.pop()
+                people.pop(name)
+                continue
+            people[whole] = people.pop(name)
+            evidence[whole] = freeze_positions((index, ((0, len(whole), whole),)) for index in hits)
+            updated = dict(row, text=whole, variants=[dict(text=whole, count=len(hits))],
+                           occurrences=len(hits), supportScope='review_positions')
+            for key in ('boundary_completion', 'in_dict'):
+                updated.pop(key, None)
+            occupied[whole] = updated
+            result[-1] = updated
+    return result, people
+
+
 def group_short_templates(candidates, usage, rows, mining, short, settings):
     """Reconcile short spellings of the same arrival construction across miners."""
     if short is None:

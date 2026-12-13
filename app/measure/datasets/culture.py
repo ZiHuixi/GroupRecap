@@ -401,12 +401,14 @@ class CultureDataset:
             for row in (*candidates, *suppressed):
                 if row.get('source') == 'shared' and not expression_variants(row):
                     row.pop('variants', None)
-            from .culture_review import apply_expression_rules, group_short_templates
+            from .culture_review import apply_expression_rules, group_short_templates, restore_whole_spellings
             settings = review_settings or {}
             candidates, usage, review_evidence = group_short_templates(
                 candidates, usage, rows, mining, short, settings)
             before = len(candidates)
             candidates, usage = absorb_literal_fragments(
+                candidates, usage, rows, mining, short, settings, review_evidence)
+            candidates, usage = restore_whole_spellings(
                 candidates, usage, rows, mining, short, settings, review_evidence)
             manual = any(settings.get(key) for key in ('mergedMemes', 'splitMemes', 'addedMemes'))
             if manual:

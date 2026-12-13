@@ -123,6 +123,24 @@ def test_observed_short_spellings_absorb_exact_variants_but_preserve_negation(tm
         i for i in range(len(messages)) if i % 6 < 4}
 
 
+def test_completion_uses_whole_attested_spelling_in_group_personal_and_evidence(tmp_path):
+    whole = '作业写了吗'
+    texts = [whole]*24 + ['热水来啦']*24
+    messages = [msg(msg_id=str(i), seq=i+1, ts=1793080800000 + i * 3600000,
+                    sender=user(str(10001+i % 4), '成员'), elements=[text_element(body)])
+                for i, body in enumerate(texts)]
+    export = load_export(str(write_export(tmp_path, messages)))
+    session = AnalysisSession(export, build_identity_index(export.messages), 'whole')
+    result = session.run('whole', item_ids=['meme.hot', 'meme.stats'])
+    assert not session.engine.errors
+    hot = result['measures']['meme.hot']
+    assert set(hot['main']['rows']) == set(texts)
+    assert {row['word'] for row in candidates(result) if row['domain'] == 'meme'} == set(texts)
+    assert all({entry['text'] for entry in row['x']['top']} == set(texts)
+               for row in hot['personal']['rows'].values())
+    assert session.expression_review_evidence(result)['热水来啦'][24] == ((0, 4, '热水来啦'),)
+
+
 def test_short_expression_reaches_report_and_audit_as_one_item(tmp_path):
     texts = ['笑死了'] * 24 + ['笑死我了'] * 16
     messages = [msg(msg_id=str(i), seq=i + 1, ts=1793080800000 + i * 86400000,
