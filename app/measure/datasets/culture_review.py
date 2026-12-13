@@ -326,6 +326,81 @@ def group_short_templates(candidates, usage, rows, mining, short, settings):
                     **grouped_usage}, evidence
 
 
+def absorb_family_fragments(candidates, usage, rows, mining, short, settings):
+    """Only absorb a fragment when every admitted span belongs to a longer template variant."""
+    protected = expression_rule_names(settings)
+    owners = {r['text']: r for r in candidates if r.get('source') == 'family' and r['text'] not in protected}
+    if not owners or not getattr(mining, '_source_documents', None):
+        return candidates, usage
+    families = {f['candidateText']: f for f in getattr(mining, 'family_records', ())
+                if f.get('candidateText') in owners and f.get('_memberEvidence')}
+    if not families:
+        return candidates, usage
+
+    removed, additions = set(), defaultdict(list)
+    with observation_db() as db:
+        db.executescript(_HIT_TABLES + """
+            CREATE INDEX coverage ON hits(position,start,end);
+            CREATE TEMP TABLE parts(owner TEXT,position INTEGER,PRIMARY KEY(owner,position)) WITHOUT ROWID;""")
+
+        def complete(row, table):
+            counts = dict(db.execute(f'''SELECT sender,count(*) FROM messages WHERE position IN
+                (SELECT position FROM {table}) GROUP BY sender'''))
+            return bool(counts) and sum(counts.values()) == row['count'] and counts == usage.get(row['text'])
+
+        for name, family in families.items():
+            db.execute('DELETE FROM owner_seen')
+            try:
+                for pos, form, left, right in _admitted_spans(owners[name], rows, mining, short, family, None):
+                    _record_hit(db, rows, name, pos, left, right, form)
+                    db.execute('INSERT OR IGNORE INTO owner_seen VALUES(?)', (pos,))
+                if complete(owners[name], 'owner_seen'):
+                    continue
+            except (ExpressionReviewError, KeyError, IndexError):
+                pass
+            db.execute('DELETE FROM hits WHERE owner=?', (name,))
+        if not db.execute('SELECT 1 FROM hits LIMIT 1').fetchone():
+            return candidates, usage
+
+        for row in candidates:
+            name, source = row['text'], row.get('source')
+            if (source not in ('A1', 'A2', 'shared', 'short') or name in protected
+                    or row.get('supportScope') or _whole_forms(row)
+                    or not getattr(short if source == 'short' else mining, '_candidate_evidence', None)):
+                continue
+            db.execute('DELETE FROM parts')
+            try:
+                spans = _admitted_spans(row, rows, mining, short, None, None)
+                for index, (pos, form, left, right) in enumerate(spans):
+                    check_work(index)
+                    if source == 'short' and (not 0 <= pos < len(rows) or rows[pos][3][left:right] != form):
+                        break
+                    matches = db.execute('''SELECT DISTINCT owner,position FROM hits
+                        WHERE position=? AND start<=? AND end>=? AND end-start>?''',
+                        (pos, left, right, right-left)).fetchall()
+                    if not matches:
+                        break
+                    db.executemany('INSERT OR IGNORE INTO parts VALUES(?,?)', matches)
+                else:
+                    if complete(row, 'parts'):
+                        removed.add(name)
+                        for owner, n in db.execute('SELECT owner,count(*) FROM parts GROUP BY owner'):
+                            additions[owner].append(dict(text=name, n=n))
+            except (ExpressionReviewError, KeyError, IndexError):
+                continue
+    kept = []
+    for row in candidates:
+        name = row['text']
+        if name in additions:
+            existing = {part['text']: part for part in row.get('contains', ())}
+            for part in additions[name]:
+                existing.setdefault(part['text'], part)
+            row = dict(row, contains=list(existing.values()))
+        if name not in removed:
+            kept.append(row)
+    return kept, {name: counts for name, counts in usage.items() if name not in removed}
+
+
 def apply_expression_rules(candidates, usage, families, rows, mining, short, settings, *, original_texts=None, admitted_evidence=None):
     admitted_evidence = admitted_evidence or {}
     merges = settings.get('mergedMemes', {})

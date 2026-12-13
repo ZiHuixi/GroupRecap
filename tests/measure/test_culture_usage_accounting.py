@@ -238,6 +238,51 @@ def test_short_residual_rechecks_support_and_keeps_same_message_outside_span():
     assert len(kept) == 1 and term not in people
 
 
+def test_template_union_requires_every_position_and_respects_review_and_incomplete_evidence():
+    from app.measure.datasets.culture_review import absorb_family_fragments
+
+    first, second, part = '一起去看星光', '一起去看晚霞', '一起去看'
+    rows = [('a', 1, 6, first, 0), ('b', 2, 6, second, 0), ('a', 3, 4, part, 0)]
+    source = [dict(text=first, count=2, source='family'), dict(text=part, count=2, source='shared')]
+    usage = {name: {'a': 1, 'b': 1} for name in (first, part)}
+    variants = {name: [dict(message=i, spans=[(0, 6)])] for i, name in enumerate([first, second])}
+    mining = SimpleNamespace(family_records=[dict(candidateText=first, _memberEvidence=variants)],
+        _source_documents={i: dict(message=i) for i in range(2)},
+        _candidate_evidence={part: {0: [(0, 4)], 1: [(0, 4)]}})
+
+    def reconcile(settings=None):
+        return absorb_family_fragments(source, usage, rows, mining, None, settings or {})
+
+    kept, people = reconcile()
+    assert kept == [dict(source[0], contains=[dict(text=part, n=2)])]
+    assert people == {first: usage[first]}
+    assert reconcile({'addedMemes': [part]}) == (source, usage)
+    mining._candidate_evidence[part] = {2: [(0, 4)], 1: [(0, 4)]}
+    assert reconcile() == (source, usage)
+    mining._candidate_evidence[part] = {0: [(0, 4)]}
+    assert reconcile() == (source, usage)
+    mining._candidate_evidence[part][1] = [(0, 4)]
+    variants[second][0]['spans'] = [(1, 6)]
+    assert reconcile() == (source, usage)
+
+
+def test_template_does_not_absorb_a_second_use_in_the_same_message():
+    from app.measure.datasets.culture_review import absorb_family_fragments
+
+    whole, part = '一起去看星光', '星光'
+    rows = [('a', 1, 8, whole + part, 0)]
+    source = [dict(text=whole, count=1, source='family'), dict(text=part, count=1, source='short')]
+    usage = {name: {'a': 1} for name in (whole, part)}
+    evidence = {whole: [dict(message=0, spans=[(0, 6)])]}
+    mining = SimpleNamespace(family_records=[dict(candidateText=whole, _memberEvidence=evidence)],
+                             _source_documents={0: dict(message=0)})
+    hits = [dict(text=part, span=(4, 6))]
+    short = SimpleNamespace(_candidate_evidence={part: {0: hits}})
+    assert absorb_family_fragments(source, usage, rows, mining, short, {})[1] == {whole: {'a': 1}}
+    hits.append(dict(text=part, span=(6, 8)))
+    assert absorb_family_fragments(source, usage, rows, mining, short, {}) == (source, usage)
+
+
 def _overlapping_windows():
     from collections import Counter
 
