@@ -402,7 +402,7 @@ class CultureDataset:
                 if row.get('source') == 'shared' and not expression_variants(row):
                     row.pop('variants', None)
             from .culture_review import (
-                absorb_family_fragments, apply_expression_rules, group_short_templates, reconcile_spellings,
+                absorb_family_fragments, apply_expression_rules, group_short_templates, join_literal_windows, reconcile_spellings,
                 restore_whole_spellings,
             )
             settings = review_settings or {}
@@ -417,6 +417,8 @@ class CultureDataset:
                 candidates, usage, rows, mining, short, settings, review_evidence)
             candidates, usage = reconcile_spellings(
                 candidates, usage, rows, mining, short, settings, review_evidence)
+            candidates, usage = join_literal_windows(
+                candidates, usage, rows, mining, settings, review_evidence)
             manual = any(settings.get(key) for key in ('mergedMemes', 'splitMemes', 'addedMemes'))
             if manual:
                 candidates, usage, families, review_evidence = apply_expression_rules(

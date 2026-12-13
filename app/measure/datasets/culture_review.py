@@ -7,7 +7,7 @@ from itertools import groupby
 from .culture_support import check_work, observation_db
 from .frozen import freeze_positions
 from ..toolkit.matching import PhraseMatcher
-from ..toolkit.memes import clean_text, normalization_map, normalize_text
+from ..toolkit.memes import cjk_ratio_ok, clean_text, normalization_map, normalize_text
 from ..toolkit.text_clean import URL_RE
 
 
@@ -614,6 +614,102 @@ def reconcile_spellings(candidates, usage, rows, mining, short, settings, eviden
         return candidates, usage
     return ([replacements.get(row['text'], row) for row in candidates if row['text'] not in removed],
             {name: combined.get(name, counts) for name, counts in usage.items() if name not in removed})
+
+
+def _aligned_windows(candidates, mining, protected):
+    """Group one-hit A2 windows with identical messages and rigid relative offsets."""
+    admitted = getattr(mining, '_candidate_evidence', {}) or {}
+    buckets = defaultdict(list)
+    for row in candidates:
+        # Larger evidence tables may be disk-backed. Never materialize them for
+        # this optional reconciliation, or infer positions from equal totals.
+        if (row.get('source') == 'A2' and not row.get('supportScope')
+                and row['text'] not in protected and 1 < row['count'] <= 4096
+                and row.get('occurrences') == row['count']):
+            buckets[row['count']].append(row['text'])
+    for count, names in buckets.items():
+        if len(names) < 2:
+            continue
+        groups = defaultdict(list)
+        for index, name in enumerate(names):
+            check_work(index)
+            hits = admitted.get(name, {})
+            if len(hits) != count:
+                continue
+            spans = sorted(hits.items())
+            if any(len(parts) != 1 or parts[0][1] - parts[0][0] != len(name)
+                   for _, parts in spans):
+                continue
+            anchor = spans[0][1][0][0]
+            signature = tuple((pos, parts[0][0] - anchor) for pos, parts in spans)
+            groups[signature].append((anchor, anchor + len(name), name))
+        for signature, windows in groups.items():
+            group = []
+            end = 0
+            for window in sorted(windows):
+                if window[0] >= end:
+                    if len(group) > 1:
+                        yield signature, group
+                    group = []
+                group.append(window)
+                end = max(end, window[1])
+            if len(group) > 1:
+                yield signature, group
+
+
+def join_literal_windows(candidates, usage, rows, mining, settings, evidence):
+    """Undo token-window cuts only where every position proves the same union."""
+    options = getattr(mining, 'family_options', None)
+    excluded = set(settings.get('excludedMemes', ())) | set(getattr(mining, '_excluded_texts', ()))
+    reserved = {row['text'] for row in candidates} | set(settings.get('addedMemes', ()))
+    removed, replacements, people = set(), {}, {}
+    groups = _aligned_windows(candidates, mining, expression_rule_names(settings))
+    for signature, windows in groups:
+        left = windows[0][0]
+        right = max(end for _, end, _ in windows)
+        if right - left > getattr(options, 'max_len', 60):
+            continue
+        names = {name for _, _, name in windows}
+        owners, matches = Counter(), []
+        combined = None
+        for index, (pos, delta) in enumerate(signature):
+            check_work(index)
+            if not 0 <= pos < len(rows):
+                break
+            sender, _, _, raw, _ = rows[pos]
+            body, offsets = normalization_map(raw)
+            start, end = left + delta, right + delta
+            if (not 0 <= start < end <= len(body)
+                    or any(body[a + delta:b + delta] != name for a, b, name in windows)):
+                break
+            text = body[start:end]
+            if combined is not None and text != combined:
+                break
+            combined = text
+            low, high = offsets[start][0], offsets[end - 1][1]
+            matches.append((pos, low, high, raw[low:high]))
+            owners[sender] += 1
+        else:
+            if (combined in reserved or not cjk_ratio_ok(combined, getattr(options, 'min_cjk_ratio', .5))
+                    or any(usage.get(name) != owners for name in names)):
+                continue
+            reserved.add(combined)
+            removed.update(names)
+            if combined in excluded:
+                continue
+            with observation_db() as db:
+                db.executescript(_HIT_TABLES)
+                for match in matches:
+                    _record_hit(db, rows, combined, *match)
+                projected, attribution, positions = _project_hits(db, mining, source='A2')
+            replacements[windows[0][2]] = projected[combined]
+            people.update(attribution)
+            evidence.update(positions)
+    if not removed:
+        return candidates, usage
+    return ([replacements.get(row['text'], row) for row in candidates
+             if row['text'] not in removed or row['text'] in replacements],
+            {**{k: v for k, v in usage.items() if k not in removed}, **people})
 
 
 def apply_expression_rules(candidates, usage, families, rows, mining, short, settings, *, original_texts=None, admitted_evidence=None):
