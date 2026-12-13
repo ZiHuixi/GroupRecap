@@ -66,7 +66,7 @@ def test_word_changes_from_local_projection_only(report):
     result = client.get(url + '/word-changes')
     assert result.status_code == 200 and 'secret-member' not in result.text
     data = result.json()
-    assert {'成员屏蔽', '统计时间'} <= set(data['scope'])
+    assert {'成员范围', '统计时间'} <= set(data['scope'])
     assert data['rows'] == [dict(word='同名候选', before=7, after=None, delta=None, rules=[0])]
     assert data['rules'][0] == '新增排除：同名候选'
     assert '撤销拆分：摸鱼下班 → 摸鱼 / 下班' in data['rules']

@@ -82,7 +82,15 @@ def test_expression_merge_split_and_restore_through_report_reanalysis(tmp_path):
         _, initial = read(original)
         assert title in initial and alias in initial, list(initial)
         assert custom not in initial
-        merged = apply(original, {'mergedMemes':{alias:title},'addedMemes':[custom]})
+        words = client.get(original, params={'domain': 'word', 'order': 'cloud'}).json()['candidates']
+        word = next(row for row in words if row.get('wordFrequency'))
+        merged = apply(original, {'mergedMemes':{alias:title},'addedMemes':[custom],
+                                  'excludedWords': [word['word']]})
+        comparison = client.get(merged + '/word-changes').json()
+        assert not comparison['scope']
+        removed = next(row for row in comparison['rows'] if row['word'] == word['word'])
+        assert removed['before'] == word['wordFrequency'] and removed['after'] is None
+        assert comparison['rules'] == ['新增排除：' + word['word']]
         settings, result = read(merged)
         assert alias not in result and result[title]['count'] == 37
         assert settings['addedMemes'] == [custom] and result[custom]['count'] == 2
@@ -101,7 +109,11 @@ def test_expression_merge_split_and_restore_through_report_reanalysis(tmp_path):
         _, separate = read(split)
         assert separate[title]['count'] == separate[alias]['count'] == 19
         assert separate[custom]['count'] == 2
-        restored = apply(split, {'mergedMemes':{}, 'splitMemes':{}, 'addedMemes':[]})
+        restored = apply(split, {'mergedMemes':{}, 'splitMemes':{}, 'addedMemes':[], 'excludedWords': []})
+        comparison = client.get(restored + '/word-changes').json()
+        returned = next(row for row in comparison['rows'] if row['word'] == word['word'])
+        assert returned['before'] is None and returned['after'] == word['wordFrequency']
+        assert comparison['rules'] == ['撤销排除：' + word['word']]
         _, final = read(restored)
         assert final == initial
 

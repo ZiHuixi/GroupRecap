@@ -20,9 +20,9 @@ def _scope(before, after):
     if any(previous.get(key) != current.get(key) for key in ('startMs', 'endMs')):
         changes.append('统计时间')
     old, new = previous.get('filters', {}), current.get('filters', {})
-    members = {'exclude_uins', 'exclude_interaction_uins'}
+    members = {'exclude_uins', 'exclude_interaction_uins', 'only_uins'}
     if any(set(old.get(key, [])) != set(new.get(key, [])) for key in members):
-        changes.append('成员屏蔽')
+        changes.append('成员范围')
     if any(old.get(key) != new.get(key) for key in (old.keys() | new.keys()) - members):
         changes.append('消息筛选')
     if before['params'].get('word.cloud') != after['params'].get('word.cloud'):

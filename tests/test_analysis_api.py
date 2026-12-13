@@ -203,6 +203,10 @@ def test_privacy_is_published_before_return_and_survives_reanalysis(tmp_path, mo
         # Replaces the exclusion list: 10003 has two kept messages in this fixture.
         assert filtered.json()["group"]["analyzedMessages"] == first["group"]["analyzedMessages"] + 2 - active["messages"]
         filtered_id = filtered.json()["analysisId"]
+        comparison = client.get(f"/api/analysis/{filtered_id}/text-review/word-changes")
+        assert comparison.status_code == 200, comparison.text
+        assert '成员范围' in comparison.json()['scope']
+        assert 'exclude_uins' not in comparison.text
         again = client.post(f"/api/analysis/{filtered_id}/reanalyze", json={"changes": {}})
         assert again.status_code == 200, again.text
         assert again.json()["roster"] == filtered.json()["roster"]
