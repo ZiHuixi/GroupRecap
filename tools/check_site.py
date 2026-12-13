@@ -142,13 +142,6 @@ def main():
                             first = page.locator('#deck [data-scene]').first
                             if transport == 'file' and width == 390 and not args.analysis:
                                 check_poster(page, first.get_by_role('button', name='群聊海报'), '')
-                                assert page.evaluate("""() => {
-                                    const rows = [{text:'夜宵', value:3, senders:2},
-                                      {text:'吃夜宵', value:3, senders:2}, {text:'夜宵', value:2, senders:2}];
-                                    const {highlights, variants} = QQ_UTIL.phraseHighlights(rows);
-                                    return highlights[0] === rows[1] && highlights[1] === rows[2] &&
-                                      variants[0] === rows[0] && rows[0].value === 3;
-                                }""")
                             first.get_by_role('button', name='下一页', exact=True).click()
                             page.wait_for_function('QQ_STAGE.current() === 1')
                             second = page.locator('#deck [data-scene]').nth(1)

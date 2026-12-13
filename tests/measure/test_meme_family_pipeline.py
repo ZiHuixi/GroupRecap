@@ -55,6 +55,32 @@ def test_rare_variants_reach_report_and_review_as_an_observed_whole_family(tmp_p
     assert all(texts[0] not in {member['text'] for member in row['members']} for row in remaining)
 
 
+def test_toolkit_slogan_has_one_admitted_expression_across_miners():
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[2] / 'templates/_toolkit/dataset/corpus.json'
+    export = load_export(str(path))
+    session = AnalysisSession(export, build_identity_index(export.messages), 'toolkit-corpus')
+    result = session.run('toolkit', item_ids=['meme.hot', 'meme.stats', 'meme.verdicts'])
+    assert not session.engine.errors
+    whole, parts = '球可以输夜宵不能少', {'球可以输', '夜宵不能少'}
+    hot = result['measures']['meme.hot']
+    group = hot['main']['rows']
+    assert group[whole]['v'] == 37 and group[whole]['x']['senders'] == 17
+    assert not parts.intersection(group)
+    fragments = [row['text'] for row in group[whole]['x']['contains']]
+    assert all(fragments.count(term) == 1 for term in parts)
+    # Core and particle-suffixed variants cover the same position in each message.
+    assert '落我这儿' not in group
+    lost = next(entry for entry in group['落我这儿了']['x']['contains'] if entry['text'] == '落我这儿')
+    assert lost['n'] == lost['occurrences'] == group['落我这儿了']['v'] == 21
+    assert not parts.intersection(entry['text'] for row in hot['personal']['rows'].values()
+                                  for entry in row.get('x', {}).get('top', []))
+    audit = {row['word'] for row in candidates(result) if row['domain'] == 'meme'}
+    assert whole in audit and not parts.intersection(audit)
+    assert result['measures']['meme.verdicts']['main']['facts']['total'] == len(group)
+
+
 def test_short_expression_reaches_report_and_audit_as_one_item(tmp_path):
     texts = ['笑死了'] * 24 + ['笑死我了'] * 16
     messages = [msg(msg_id=str(i), seq=i + 1, ts=1793080800000 + i * 86400000,

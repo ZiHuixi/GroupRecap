@@ -875,8 +875,7 @@
       return banner;
     }
     function cards(target, payload) {
-      const parts = window.QQ_UTIL.phraseHighlights(rows(payload));
-      const entries = parts.highlights.concat(parts.variants);
+      const entries = rows(payload);
       const book = el('div', 'expression-board');
       batch(book, entries, 8, (row, index) => {
         const quote = row.text || row.label || row.samples?.[0] || label(row);
@@ -1463,7 +1462,7 @@
       ],
       days: rows(input.days).filter(row => typeof row.x === 'string' && Number.isFinite(row.value))
         .map(row => ({ date: row.x, count: row.value })),
-      groupExpressions: window.QQ_UTIL.phraseHighlights(rows(input.memes)).highlights.map(row => row.text).filter(text => typeof text === 'string' && text.trim()),
+      groupExpressions: rows(input.memes).map(row => row.text).filter(text => typeof text === 'string' && text.trim()),
       interactions: [sum(input.replies), sum(input.mentions)],
       stickers
     }, 'story-action ending-save');

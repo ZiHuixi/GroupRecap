@@ -58,7 +58,7 @@
   }
   async function paint(data,stage,url){
     await document.fonts.ready;
-    var group=data.group||{},volume=rows(published(stage,'group.volume::main')),ranks=rows(published(stage,'msg.count::main')).slice(0,3),stickers=rows(published(stage,'pack.top::main')).slice(0,3),hours=rows(published(stage,'time.hour::main')),memes=U.phraseHighlights(rows(published(stage,'meme.hot::main')).filter(function(r){return text(r.text||r.label||r.word).trim();})).highlights.slice(0,3);
+    var group=data.group||{},volume=rows(published(stage,'group.volume::main')),ranks=rows(published(stage,'msg.count::main')).slice(0,3),stickers=rows(published(stage,'pack.top::main')).slice(0,3),hours=rows(published(stage,'time.hour::main')),memes=rows(published(stage,'meme.hot::main')).filter(function(r){return text(r.text||r.label||r.word).trim();}).slice(0,3);
     if(!memes.length)memes=rows(published(stage,'word.cloud::main')).slice(0,3);
     var groupAvPromise=group.avatarUrl?localImage(group.avatarUrl):Promise.resolve(null);
     var facesLoaded=await Promise.all([groupAvPromise,Promise.all(ranks.map(function(r){return localImage(((data.media||{}).rasterAvatars||{})[r.key]||stage.avatarUrl(r.key));})),Promise.all(stickers.map(function(r){return localImage(r.imageUrl||((data.media||{}).images||{})[r.md5||r.key]);}))]);

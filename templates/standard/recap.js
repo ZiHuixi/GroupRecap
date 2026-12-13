@@ -155,8 +155,6 @@
   function expressionBatches(parent,p,opt){
     var items=U.limitItems(U.qualifiedItems(rows(p),opt.minimumValue),opt.displayLimit);
     if(!items.length){empty(parent);return;}
-    var parts=U.phraseHighlights(items);
-    items=parts.highlights.concat(parts.variants);
     var wall=E('div','rc-expression-wall'),tools=E('div','rc-tools rc-batch-tools'),status=E('span','rc-note');
     var flat=stage.layout.viewport==='flat',size=flat?items.length:1,index=0;
     status.setAttribute('aria-live','polite');

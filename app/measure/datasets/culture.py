@@ -325,7 +325,7 @@ class CultureDataset:
 
     @classmethod
     def build(cls, mining, rows, mode, short=None, *, body_weights=None, review_settings=None, original_texts=None):
-        from .culture_groups import private_short_data, reconcile_expression_groups
+        from .culture_groups import absorb_literal_fragments, private_short_data, reconcile_expression_groups
         families = list(getattr(mining, 'family_records', ()))
         stats = dict(mining.stats or {})
         short_candidates = list(short.candidates) if short is not None else (list(mining.items) if mode == "short" else [])
@@ -405,12 +405,14 @@ class CultureDataset:
             settings = review_settings or {}
             candidates, usage, review_evidence = group_short_templates(
                 candidates, usage, rows, mining, short, settings)
+            before = len(candidates)
+            candidates, usage = absorb_literal_fragments(candidates, usage, rows, mining, short, settings)
             manual = any(settings.get(key) for key in ('mergedMemes', 'splitMemes', 'addedMemes'))
             if manual:
                 candidates, usage, families, review_evidence = apply_expression_rules(
                     candidates, usage, families, rows, mining, short, settings,
                     original_texts=original_texts, admitted_evidence=review_evidence)
-            if manual or review_evidence:
+            if manual or review_evidence or len(candidates) != before:
                 stats['kept'] = len(candidates)
             stats['families'] = [{key: value for key, value in family.items() if not key.startswith('_')}
                                  for family in families]

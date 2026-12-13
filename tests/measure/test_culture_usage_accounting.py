@@ -142,6 +142,33 @@ def test_shared_core_absorbs_only_short_forms_with_identical_scope_and_containin
     assert not _shared_short_aliases([core], independent, rows + (('d', 4, 4, '星光格外', 0),))
 
 
+def test_literal_fragments_require_full_position_evidence_and_respect_corrections():
+    from app.measure.datasets.culture_groups import absorb_literal_fragments
+
+    whole, part = '星光明亮如水', '明亮如水'
+    rows = [('a', 1, 7, '星光，明亮如水', 0), ('a', 1, 4, part, 0)]
+    candidates = [dict(text=whole, source='A2', count=1, contains=[]),
+                  dict(text=part, source='short', count=1, senders=1)]
+    mining = SimpleNamespace(_candidate_evidence={whole: {0: ((0, 6),)}})
+    usage = {whole: {'a': 1}, part: {'a': 1}}
+
+    def reconcile(hits, settings=None):
+        short = SimpleNamespace(_candidate_evidence={part: hits})
+        return absorb_literal_fragments(candidates, usage, rows, mining, short, settings or {})
+
+    inside = dict(text=part, span=(3, 7))
+    kept, people = reconcile({0: [inside, inside]})
+    assert [row['text'] for row in kept] == [whole] and people == {whole: {'a': 1}}
+    assert kept[0]['contains'][0]['occurrences'] == 1
+    assert not candidates[0]['contains']
+    # Equal counts, same sender and same timestamp do not identify the same message.
+    assert reconcile({1: [dict(text=part, span=(0, 4))]}) == (candidates, usage)
+    assert reconcile({}) == (candidates, usage)
+    assert reconcile({0: [inside]}, {'addedMemes': [part]}) == (candidates, usage)
+    rows[0] = ('a', 1, 12, '星光，明亮如水，明亮如水', 0)
+    assert reconcile({0: [inside, dict(text=part, span=(8, 12))]}) == (candidates, usage)
+
+
 def _overlapping_windows():
     from collections import Counter
 
