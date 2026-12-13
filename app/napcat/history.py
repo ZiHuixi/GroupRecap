@@ -54,6 +54,7 @@ ANOMALY_KEYS = frozenset((
 ))
 FORWARD_QUERY_LIMIT = 120
 FORWARD_TIME_LIMIT = 90
+NATIVE_FAILURE_LIMIT = 10
 GAP_QUERY_TIMEOUT = 20
 CAPTURE_MILESTONES = dict(fetch=0.0, coverage=0.90, forwards=0.93, index=0.97, snapshot=0.995)
 
@@ -391,7 +392,11 @@ class History:
             except NativeError as error:
                 self.metrics['nativeFailures'] = self.metrics.get('nativeFailures', 0) + 1
                 self.consecutive_failures += 1
-                if self.consecutive_failures >= 10:
+                if self.consecutive_failures >= NATIVE_FAILURE_LIMIT:
+                    # Optional expansion can stop at its budget and still
+                    # publish the outer messages. History failures must pause.
+                    if op == 'forwards':
+                        raise
                     raise DiagnosticError(
                         'acquire.transport.interrupted', 'acquire', self.failure_stage,
                         recovery='checkpoint_preserved',
@@ -1140,7 +1145,8 @@ class History:
         deadline = time.monotonic() + FORWARD_TIME_LIMIT
         cache = {}
         def has_budget():
-            return queries < FORWARD_QUERY_LIMIT and time.monotonic() < deadline
+            return (queries < FORWARD_QUERY_LIMIT and time.monotonic() < deadline
+                    and self.consecutive_failures < NATIVE_FAILURE_LIMIT)
 
         def expand(raw, depth, seen, budget, outer):
             nonlocal queries

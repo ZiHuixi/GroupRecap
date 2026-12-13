@@ -414,6 +414,26 @@ def test_forward_budget_keeps_outer_messages_and_resumes_untouched_first(tmp_pat
         h.close()
 
 
+def test_consecutive_forward_failures_stop_expansion_but_publish_history(tmp_path):
+    outers = [dict(message(i), elements=[dict(multiForwardMsgElement=dict(resId=f'root-{i}'))])
+              for i in range(1, 14)]
+    fake = Fake(outers)
+    def fail(op, params):
+        if op == 'forwards':
+            raise NativeError('无法展开转发')
+    fake.hook = fail
+    h = task(tmp_path, fake)
+    try:
+        result = h.run()
+        assert result['status'] == 'complete_with_warnings'
+        assert result['forwardFailures'] == len(outers)
+        assert result['metrics']['forwardQueries'] == 10
+        assert len(open_export(tmp_path, result['dataset']).messages) == len(outers)
+        assert sum(op == 'forwards' for op, _ in fake.calls) == 10
+    finally:
+        h.close()
+
+
 def test_changed_account_stops_before_query(tmp_path):
     fake = Fake([message(1)])
     h = task(tmp_path, fake)
