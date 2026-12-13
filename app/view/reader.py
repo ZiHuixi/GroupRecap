@@ -23,9 +23,16 @@ def _related_people(analysis, outputs, members):
             a, b = cell.get('x', {}).get('a'), cell.get('x', {}).get('b')
             if a not in members or b not in members or a == b or cell.get('state') or not cell.get('v', 0) > 0:
                 continue
-            for owner, other in ((a, b), (b, a)):
-                neighbors[owner].append({'pid': other, 'name': members[other]['name'],
-                                         'value': cell['v'], 'display': f"{cell['v']:,} 次"})
+            extra = cell['x']
+            for owner, other, side in ((a, b, 'forward'), (b, a, 'backward')):
+                entry = {'pid': other, 'name': members[other]['name'],
+                         'value': cell['v'], 'display': f"{cell['v']:,} 次"}
+                if item_id == 'rel.closest' and side in extra:
+                    sent = extra[side]
+                    received = cell['v'] - sent
+                    entry.update(sent=sent, received=received,
+                                 display=f"{cell['v']:,} 次（发出 {sent:,} · 收到 {received:,}）")
+                neighbors[owner].append(entry)
         for pid, row in outputs[item_id + '::personal']['rows'].items():
             if not row.get('state'):
                 row['partners'] = sorted(neighbors[pid], key=lambda r: (-r['value'], r['pid']))[:12]

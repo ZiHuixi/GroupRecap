@@ -16,9 +16,12 @@ EXTENSIONS = {
         'projection': 'Sorted personal preferences become words/wordDetails; raw preferences are not exposed.'},
     **{source: {'rowExtensions': {'partners': PARTNERS}, 'direction': direction}
        for source, direction in (
-           ('rel.closest::personal', 'both'), ('rel.interact::personal', 'both'),
+           ('rel.interact::personal', 'both'),
            ('social.replySent::main', 'outgoing'), ('social.replyRecv::main', 'incoming'),
            ('social.atSent::main', 'outgoing'), ('social.atRecv::main', 'incoming'))},
+    'rel.closest::personal': {'direction': 'both', 'rowExtensions': {
+        'partners': {**PARTNERS, 'fields': {**PARTNERS['fields'],
+                                            'sent': 'optional number', 'received': 'optional number'}}}},
     'meme.repeat::personal': {'rowExtensions': {
         'examples': REPEAT_EXAMPLES,
         'startedExamples': {**REPEAT_EXAMPLES, 'selection': 'This person initiated the published segment.'},

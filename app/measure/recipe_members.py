@@ -122,7 +122,7 @@ def member_recipe(op, m, ctx, out):
 
             out.facts(
                 "main",
-                note="四轴按群内中位数切分：主动 @/回复相对消息量高记 E，长文占比高记 N，图片与表情相对消息量高记 F，活跃日占比高记 J，低者分别 I/S/T/P。发言 <%d 条标未定，距切点 <%d%% 标边界型（%d 人）；行为字母卡，不是心理测验"
+                note="四轴按群内中位数切分，零值归低侧。主动 @/回复相对消息量高记 E，长文占比高记 N，图片与表情相对消息量高记 F，活跃日占比高记 J，低者分别 I/S/T/P。发言 <%d 条标未定，距切点 <%d%% 标边界型（%d 人）；行为字母卡，不是心理测验"
                 % (floor, int(ctx.param("threshold.play.mbti_edge_ratio") * 100), m["edge_people"]),
                 cutoffs={axis: round(value, 4) for axis, value in m["cutoffs"].items()},
                 cohortPeople=len(raw),

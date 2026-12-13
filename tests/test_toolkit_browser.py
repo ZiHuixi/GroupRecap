@@ -229,7 +229,11 @@ def test_standard_export_applies_module_data_settings(tmp_path):
             relaxed.get_by_role('button', name='换一批').click()
             expect(relaxed.locator('.rc-language-item')).to_have_count(3)
             page.goto(address + '#personal/' + quote(member))
-            expect(page.get_by_role('main', name='个人群聊报告').locator('.pr-contact')).to_have_count(1)
+            contact = page.get_by_role('main', name='个人群聊报告').locator('.pr-contact')
+            expect(contact).to_have_count(1)
+            partner = contacts[member]['partners'][0]
+            expect(contact.locator('.pr-contact-direction')).to_have_text(
+                f"发 {partner['sent']} · 收 {partner['received']}")
             assert not errors, errors
         finally:
             browser.close()

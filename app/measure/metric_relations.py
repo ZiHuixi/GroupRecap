@@ -16,15 +16,12 @@ def relation_summary(dataset):
         pairs[pair] = pairs.get(pair, 0) + n
     focus, balance, arrow = ({}, {}, {})
     for pid, targets in dataset.outgoing.items():
-        target = max(targets, key=targets.get)
-        focus[pid] = (targets[target] / sum(targets.values()), target)
+        target = min(targets, key=lambda other: (-targets[other], dataset.sort_keys[other]))
+        total = sum(targets.values())
+        focus[pid] = (targets[target] / total, target, total)
         for other, n in targets.items():
             back = dataset.combined.get((other, pid), 0)
-            if back:
-                score, total = (min(n, back) / max(n, back), n + back)
-                if pid not in balance or (score, total) > balance[pid][:2]:
-                    balance[pid] = (score, total, other, n, back)
-            elif pid not in arrow or n > arrow[pid][0]:
+            if not back and (pid not in arrow or n > arrow[pid][0]):
                 arrow[pid] = (n, other)
     nearest = {}
     for (a, b), n in pairs.items():
@@ -39,10 +36,16 @@ def relation_summary(dataset):
     for (a, b), value in dataset.combined.items():
         back = dataset.combined.get((b, a), 0)
         pair = tuple(sorted((a, b)))
-        if back and min(value, back) / max(value, back) >= 0.8 and (pair not in balanced_pairs):
+        if min(value, back) >= 2 and min(value, back) / max(value, back) >= 0.8 and pair not in balanced_pairs:
+            score = min(value, back) / max(value, back)
+            for me, other, sent, received in ((a, b, value, back), (b, a, back, value)):
+                current = balance.get(me)
+                if current is None or (-score, -(sent + received), dataset.sort_keys[other]) < (
+                        -current[0], -current[1], dataset.sort_keys[current[2]]):
+                    balance[me] = (score, sent + received, other, sent, received)
             balanced_pairs[pair] = (
                 value + back,
-                min(value, back) / max(value, back),
+                score,
                 a,
                 b,
                 value,

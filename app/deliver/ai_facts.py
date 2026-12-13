@@ -6,7 +6,7 @@ from ..declare.registry import ITEMS_BY_ID
 from ..declare.recipes import RECIPES
 from ..view.present.common import display
 
-_NUMBERS = set('value rank of n minN count counts total messages people days share ratio score average median hours durationSeconds chars bytes size before after change forward backward balance fresh removed sharedCount asked answered chances chance cold times amount bins months weeks nightShare nights longest maxDays minDays strength medianSeconds percent numerator denominator segments followed distinct messageCount hour weekday images expressions streakDays z EI SN TF JP'.split())
+_NUMBERS = set('value rank of n minN count counts total messages people days share ratio score average median hours durationSeconds chars bytes size before after change forward backward balance contacts fresh removed sharedCount asked answered chances chance cold times amount bins months weeks nightShare nights longest maxDays minDays strength medianSeconds percent numerator denominator segments followed distinct messageCount hour weekday images expressions streakDays z EI SN TF JP'.split())
 _FIELDS = _NUMBERS | set('state prim label x y rows checks points nodes edges left right transitions types pairs partners top axes type edge labels kind wordDetails words'.split())
 _STATES = {'ok', 'insufficient', 'not_applicable', 'not_computed', 'no_result', 'failed', 'disabled', 'skipped'}
 _AXIS = re.compile(r'^(?:\d{1,4}(?:[-/:.年 月日点时分秒周]+\d{0,2})*|星期[一二三四五六日天]|周[一二三四五六日天])$')
@@ -27,7 +27,7 @@ _MEANINGS = {
     'word.habit::main': 'wordDetails 只提供已选表达各自的出现次数，不提供词语文本，不能解释词义；内部选词得分不外发。',
     'play.mbti::main': 'type 是四种聊天行为的娱乐字母分类，axes 是行为读数，edge 为接近分界标记，不是心理或人格测量。',
     'social.cited::main': 'value 是每条发言平均被引用的次数，乘以 100 得每百条被引用次数。同一条可被多次引用。',
-    'social.focus::main': 'value 是本人发给同一人的 @ 和引用回复占全部这两类互动的最大比例。',
+    'social.focus::main': 'value 是本人发给同一人的 @ 和引用回复占比最大值。若有 contacts，它是同一消息对同一人去重后的总次数。',
     'topic.surge::main': 'value 是匿名候选词某日的出现次数，同条内重复计数。z 为相对平时的标准化偏离，不等于首次出现。',
     'topic.surge::personal': 'value 是本人匿名候选词某日的出现次数，同条内重复计数。z 为偏离平时的读数，不等于首次提及。',
 }

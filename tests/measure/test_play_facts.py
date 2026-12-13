@@ -49,6 +49,8 @@ def test_mbti_retains_axes_cutoffs_and_distinguishes_small_cohorts(tmp_path):
     snapshot = session.run("four-people", item_ids=["play.mbti"])
     measure = snapshot["measures"]["play.mbti"]["main"]
     assert measure["facts"]["cohortPeople"] == 4
+    # No mentions, long messages or visual elements. Positive ties still count as high.
+    assert {row["x"]["type"] for row in measure["rows"].values()} == {"ISTJ"}
     assert set(measure["facts"]["cutoffs"]) == {"EI", "SN", "TF", "JP"}
     assert all(set(row["x"]["axes"]) == {"EI", "SN", "TF", "JP"} for row in measure["rows"].values())
     payload = blocks(snapshot, items=["play.mbti"])["blocks"]["play.mbti"]["main"]

@@ -81,6 +81,7 @@ class RelationDataset:
                 if message.message_id:
                     ids.setdefault(message.message_id, i)
         at, replies, received, sent, mentioned, mentions_sent = (Counter() for _ in range(6))
+        combined = Counter()
         positions = defaultdict(lambda: array("q"))
         for index, pid in enumerate(keys):
             if pid:
@@ -111,6 +112,9 @@ class RelationDataset:
         for index, message in reply_facts(messages):
             pid, ts = keys[index], stamps[index]
             reply = message.reply_to
+            # Keep the separate event totals, but count a message only once
+            # per recipient in the combined graph (e.g. a reply with an @).
+            recipients = {}
             target, ref = "", None
             if reply:
                 if pid and reply.message_id:
@@ -125,6 +129,7 @@ class RelationDataset:
                     received[target] += 1
                     if pid and pid != target:
                         replies[pid, target] += 1
+                        recipients[target] = None
                     if pid:
                         if last == (pid, target):
                             reply_chain[pid] += 1
@@ -169,6 +174,7 @@ class RelationDataset:
                 mentioned[target] += 1
                 if pid and pid != target:
                     at[pid, target] += 1
+                    recipients[target] = None
                 later = positions.get(target, ())
                 pos = bisect_right(later, index)
                 ignored_gaps[target].append(
@@ -176,6 +182,8 @@ class RelationDataset:
                     if pos < len(later)
                     else -(stamps[-1] - ts) / 1000 - 1
                 )
+            for other in recipients:
+                combined[pid, other] += 1
         interactions, interaction_sent, interaction_received, verbs, interact_tails = (Counter() for _ in range(5))
         personal_verbs = defaultdict(Counter)
         for message in event_facts(events, ('interact',), interactions=True):
@@ -199,7 +207,6 @@ class RelationDataset:
             tail = (getattr(action, "tail", "") or "").strip()[:60]
             if tail:
                 interact_tails[tail] += 1
-        combined = replies + at
         outgoing, adjacency, weighted, degree = (
             defaultdict(dict),
             defaultdict(set),

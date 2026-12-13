@@ -119,8 +119,8 @@ ITEMS = (
     ),
     ItemDecl(
         id="rel.closest",
-        name="最黏的一对",
-        desc="两个人互相回复次数最多的组合",
+        name="互动最多的组合",
+        desc="按两人之间的 @ 和引用回复总次数排名，包含单向互动",
         domain="rel",
         grade="二档",
         cost="<10ms",
@@ -132,7 +132,7 @@ ITEMS = (
                 subject="group",
                 prim="pairs",
                 schema="rel.closest/main",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={"unit": "次", "references": (("a", "a_name"), ("b", "b_name"))},
                 rule={"rank": "desc", "filter": "all", "top": 20},
             ),
@@ -140,7 +140,7 @@ ITEMS = (
                 subject="person",
                 prim="person",
                 schema="rel.closest/personal",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={
                     "unit": "次",
                     "references": (("partner", "partnerName"),),

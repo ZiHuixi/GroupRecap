@@ -1,6 +1,7 @@
 """Social outputs preserve topology and references without presentation builders."""
 from copy import deepcopy
 from pathlib import Path
+from app.declare.analysis import validate_analysis
 from app.declare.registry import ITEMS_BY_ID
 from app.ingest.identity import build_identity_index
 from tests.fixture_messages import load_export
@@ -11,8 +12,71 @@ from app.view.blocks import blocks
 from app.view.personal import personal
 from app.view.reader import reader
 from app.view.review import review_rows
-from tests._helpers import reply_element, text_element
+from tests._helpers import at_element, reply_element, text_element
 from tests.measure.test_member_scope import message, session_for
+
+
+def test_combined_interactions_count_each_recipient_once_and_keep_directions(tmp_path):
+    a, b, c = '10001', '10002', '10003'
+    messages = []
+
+    def send(pid, *elements):
+        i = len(messages) + 1
+        messages.append(message(i, pid, f'2026-01-01T12:00:{i:02d}', *elements, text_element(f'第{i}场')))
+
+    for pid in (a, b, c):
+        for _ in range(5):
+            send(pid)
+    send(a, reply_element('6', b, '成员乙'), at_element(b, '成员乙'),
+         at_element(b, '成员乙'), at_element(c, '成员丙'))
+    send(a, at_element(b, '成员乙'))
+    send(b, at_element(a, '成员甲'))
+    send(c, at_element(a, '成员甲'))
+    items = ['rel.closest', 'social.focus', 'social.balance', 'social.at', 'social.reply']
+    snapshot = session_for(tmp_path, messages, {}).run('contacts', item_ids=items)
+    measures = snapshot['measures']
+    assert sum(r['v'] for r in measures['social.at']['main']['edges']) == 6
+    assert sum(r['v'] for r in measures['social.reply']['main']['edges']) == 1
+    closest = measures['rel.closest']
+    assert sum(r['v'] for r in closest['main']['rows'].values()) == 5
+    assert closest['personal']['rows'][a]['x'] == {'partner': b, 'total': 3, 'sent': 2, 'received': 1}
+    partners = reader(snapshot)['outputs']['rel.closest::personal']['rows']
+    assert [(p['pid'], p['sent'], p['received']) for p in partners[a]['partners']] == [(b, 2, 1), (c, 1, 1)]
+    assert partners[b]['partners'][0]['received'] == 2
+    focus = measures['social.focus']['main']['rows']
+    assert (focus[a]['v'], focus[a]['x']) == (0.667, {'target': b, 'contacts': 3})
+    assert focus[b]['state'] == 'not_applicable'
+    assert not measures['social.balance']['main']['rows']
+    assert measures['social.balance']['personal']['rows'][c]['state'] == 'not_applicable'
+
+    # Older reports contain totals only. Never infer a direction from their ranking.
+    for item, output, fields in (('social.focus', 'main', ('contacts',)),
+                                 ('rel.closest', 'main', ('forward', 'backward')),
+                                 ('rel.closest', 'personal', ('sent', 'received'))):
+        snapshot['results'][item]['outputRevisions'][output] = 2
+        for row in measures[item][output]['rows'].values():
+            for key in fields:
+                row.get('x', {}).pop(key, None)
+    validate_analysis(snapshot)
+    old = reader(snapshot)['outputs']['rel.closest::personal']['rows'][a]['partners'][0]
+    assert old['value'] == 3 and 'sent' not in old and 'received' not in old
+
+
+def test_balance_personal_uses_the_same_qualified_pairs_as_the_group(tmp_path):
+    a, b, c, d = '10001', '10002', '10003', '10004'
+    messages = []
+    for sender, target, count in ((a, b, 5), (b, a, 4), (a, c, 1), (c, a, 1), (b, d, 3), (d, b, 2)):
+        for _ in range(count):
+            i = len(messages) + 1
+            messages.append(message(i, sender, f'2026-01-01T12:00:{i:02d}',
+                                    at_element(target, '成员' + target), text_element(f'报名{i}')))
+    snapshot = session_for(tmp_path, messages, {}).run('balanced', item_ids=['social.balance'])
+    measures = snapshot['measures']['social.balance']
+    pair, = measures['main']['rows'].values()
+    assert (pair['v'], pair['x']['balance']) == (9, 0.8)
+    people = measures['personal']['rows']
+    assert (people[a]['v'], people[a]['x']['partner'], people[b]['x']['partner']) == (0.8, b, a)
+    assert people[c]['state'] == people[d]['state'] == 'not_applicable'
 
 
 def test_repeat_citations_and_reply_only_focus_keep_their_denominators(tmp_path):

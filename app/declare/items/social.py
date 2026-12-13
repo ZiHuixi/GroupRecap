@@ -29,7 +29,7 @@ ITEMS = (
         id="social.focus",
         computeRevision=2,
         name="互动专注度",
-        desc="发给同一人的 @ 和引用回复，最多占本人这两类互动的多少",
+        desc="至少发起 3 次互动后，发给同一人的互动最多占多少",
         domain="social",
         grade="一档",
         cost="<10ms",
@@ -41,7 +41,7 @@ ITEMS = (
                 subject="person",
                 prim="rank",
                 schema="social.focus/main",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={"unit": "", "style": "percent", "references": (("target", "targetName"),)},
                 rule={"rank": "desc", "filter": "nonzero"},
             )
@@ -268,7 +268,7 @@ ITEMS = (
     ItemDecl(
         id="social.balance",
         name="双向对等度",
-        desc="两个人互相回复的比例是否对等",
+        desc="双方各发起至少 2 次互动，较少一方达到另一方的 80%",
         domain="social",
         grade="二档",
         cost="<10ms",

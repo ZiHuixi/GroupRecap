@@ -1,7 +1,7 @@
 {
   "id": "standard",
-  "version": "1.1.1",
-  "updatedAt": "2026-12-12",
+  "version": "1.1.2",
+  "updatedAt": "2026-12-13",
   "name": "群聊纪事",
   "author": {
     "name": "GroupRecap",
@@ -8872,7 +8872,7 @@
       }
     },
     "rel-closest": {
-      "name": "最黏的一对",
+      "name": "互动最多的组合",
       "tier": "full",
       "dataControls": [
         "note"
@@ -8918,7 +8918,7 @@
       }
     },
     "rel-closest-personal": {
-      "name": "最黏的一对 · 个人明细",
+      "name": "互动最多的组合 · 个人明细",
       "tier": "full",
       "dataControls": [
         "note"
@@ -26045,7 +26045,7 @@
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "发给同一人的 @ 和引用回复，最多占本人这两类互动的多少"
+          "default": "至少发起 3 次互动后，发给同一人的互动最多占多少"
         },
         "showRanks": {
           "type": "bool",
@@ -26084,7 +26084,7 @@
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "发给同一人的 @ 和引用回复，最多占本人这两类互动的多少"
+          "default": "至少发起 3 次互动后，发给同一人的互动最多占多少"
         },
         "showRanks": {
           "type": "bool",
@@ -26123,7 +26123,7 @@
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "发给同一人的 @ 和引用回复，最多占本人这两类互动的多少"
+          "default": "至少发起 3 次互动后，发给同一人的互动最多占多少"
         },
         "showRanks": {
           "type": "bool",
@@ -27085,7 +27085,7 @@
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "两个人互相回复的比例是否对等"
+          "default": "双方各发起至少 2 次互动，较少一方达到另一方的 80%"
         },
         "showRanks": {
           "type": "bool",
@@ -27124,7 +27124,7 @@
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "两个人互相回复的比例是否对等"
+          "default": "双方各发起至少 2 次互动，较少一方达到另一方的 80%"
         },
         "showRanks": {
           "type": "bool",
@@ -27163,7 +27163,7 @@
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "两个人互相回复的比例是否对等"
+          "default": "双方各发起至少 2 次互动，较少一方达到另一方的 80%"
         },
         "showRanks": {
           "type": "bool",
@@ -28005,7 +28005,7 @@
       }
     },
     "personal.rel.closest.personal": {
-      "name": "最黏的一对 · 个人",
+      "name": "互动最多的组合 · 个人",
       "scope": "person",
       "tier": "full",
       "renderer": "personal.fact",
@@ -28016,12 +28016,12 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "最黏的一对"
+          "default": "互动最多的组合"
         },
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "两个人互相回复次数最多的组合"
+          "default": "按两人之间的 @ 和引用回复总次数排名，包含单向互动"
         },
         "showRanks": {
           "type": "bool",
@@ -28044,7 +28044,7 @@
           "maxRows": 24
         }
       },
-      "name": "最黏的一对 · 个人 · half",
+      "name": "互动最多的组合 · 个人 · half",
       "scope": "person",
       "tier": "half",
       "renderer": "personal.fact",
@@ -28055,12 +28055,12 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "最黏的一对"
+          "default": "互动最多的组合"
         },
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "两个人互相回复次数最多的组合"
+          "default": "按两人之间的 @ 和引用回复总次数排名，包含单向互动"
         },
         "showRanks": {
           "type": "bool",
@@ -28083,7 +28083,7 @@
           "maxRows": 24
         }
       },
-      "name": "最黏的一对 · 个人 · third",
+      "name": "互动最多的组合 · 个人 · third",
       "scope": "person",
       "tier": "third",
       "renderer": "personal.fact",
@@ -28094,12 +28094,12 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "最黏的一对"
+          "default": "互动最多的组合"
         },
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "两个人互相回复次数最多的组合"
+          "default": "按两人之间的 @ 和引用回复总次数排名，包含单向互动"
         },
         "showRanks": {
           "type": "bool",
@@ -38084,7 +38084,7 @@
       "options": {
         "showPartners": {
           "type": "bool",
-          "label": "显示来回接话",
+          "label": "显示互动次数",
           "default": true
         },
         "showReplySent": {

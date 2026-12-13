@@ -34,19 +34,21 @@ def social_recipe(operation, metric, ctx, out):
         floor = sample_min(ctx)
         ctx.declare_floor(floor)
         rows = metric["focus"]
-        scored = {pid: round(row[0], 3) for pid, row in rows.items() if ctx.count_of(pid) >= floor}
+        scored = {pid: round(row[0], 3) for pid, row in rows.items()
+                  if ctx.count_of(pid) >= floor and row[2] >= 3}
         write_people(
             ctx,
             out,
             scored,
             min_n=floor,
             fmt=pct,
-            extra_of=lambda pid: {"target": rows[pid][1]} if pid in rows else None,
+            absent=None,
+            extra_of=lambda pid: {"target": rows[pid][1], "contacts": rows[pid][2]} if pid in scored else None,
         )
         if scored:
             out.facts(
                 "main",
-                note="合并统计发给他人的 @ 和引用回复。有 %d 人把至少一半的这类互动发给了同一个人。"
+                note="合并统计 @ 和引用回复，同条消息对同一人只计一次。至少发起 3 次才参与，有 %d 人的互动至少一半指向同一人。"
                 % sum((rows[pid][0] >= 0.5 for pid in scored)),
                 total=len(scored),
             )
@@ -86,7 +88,7 @@ def social_recipe(operation, metric, ctx, out):
         def own(pid):
             row = rows.get(pid)
             if not row:
-                return (0.0, "", None, 0)
+                return None if operation == "balance" else (0.0, "", None, 0)
             if operation == "balance":
                 score, total, partner, forward, back = row
                 return (
@@ -109,6 +111,7 @@ def social_recipe(operation, metric, ctx, out):
             out,
             own,
             unit="%" if operation == "balance" else "次",
+            absent=None if operation == "balance" else 0.0,
             fmt=(lambda v: "对等 %.0f%%" % (v * 100)) if operation == "balance" else None,
         )
         matched = 0
@@ -142,7 +145,7 @@ def social_recipe(operation, metric, ctx, out):
             out.facts(
                 "main",
                 note=(
-                    "双向互动量之比 ≥80%% 算对等关系；共 %d 对"
+                    "双方各发起至少 2 次互动，较少一方达到另一方的 80%% 才计入。共 %d 对"
                     if operation == "balance"
                     else "单向 ≥10 次、反向 0 次；共 %d 对"
                 )

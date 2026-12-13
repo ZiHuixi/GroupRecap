@@ -635,7 +635,7 @@ window.STANDARD_ADAPTATIONS = {
   },
   "social.focus::main": {
     "title": "互动专注度",
-    "description": "发给同一人的 @ 和引用回复，最多占本人这两类互动的多少",
+    "description": "至少发起 3 次互动后，发给同一人的互动最多占多少",
     "domain": "社交网络",
     "view": "ranking",
     "prim": "rank",
@@ -657,7 +657,7 @@ window.STANDARD_ADAPTATIONS = {
       "rank": "desc",
       "filter": "nonzero"
     },
-    "story": "发给同一人的 @ 和引用回复，最多占本人这两类互动的多少"
+    "story": "至少发起 3 次互动后，发给同一人的互动最多占多少"
   },
   "social.cited::main": {
     "title": "被引用频次",
@@ -832,7 +832,7 @@ window.STANDARD_ADAPTATIONS = {
   },
   "social.balance::main": {
     "title": "双向对等度",
-    "description": "两个人互相回复的比例是否对等",
+    "description": "双方各发起至少 2 次互动，较少一方达到另一方的 80%",
     "domain": "社交网络",
     "view": "pairs",
     "prim": "pairs",
@@ -861,11 +861,11 @@ window.STANDARD_ADAPTATIONS = {
       "rank": "desc",
       "filter": "all"
     },
-    "story": "两个人互相回复的比例是否对等"
+    "story": "双方各发起至少 2 次互动，较少一方达到另一方的 80%"
   },
   "social.balance::personal": {
     "title": "双向对等度",
-    "description": "两个人互相回复的比例是否对等",
+    "description": "双方各发起至少 2 次互动，较少一方达到另一方的 80%",
     "domain": "社交网络",
     "view": "profile",
     "prim": "person",
@@ -882,7 +882,7 @@ window.STANDARD_ADAPTATIONS = {
       "rank": "desc",
       "filter": "all"
     },
-    "story": "两个人互相回复的比例是否对等"
+    "story": "双方各发起至少 2 次互动，较少一方达到另一方的 80%"
   },
   "social.repeatFaction::main": {
     "title": "复读派系",
@@ -1116,8 +1116,8 @@ window.STANDARD_ADAPTATIONS = {
     "story": "本人消息中引用回复的占比，同时附回复条数"
   },
   "rel.closest::main": {
-    "title": "最黏的一对",
-    "description": "两个人互相回复次数最多的组合",
+    "title": "互动最多的组合",
+    "description": "按两人之间的 @ 和引用回复总次数排名，包含单向互动",
     "domain": "关系情感",
     "view": "pairs",
     "prim": "pairs",
@@ -1144,11 +1144,11 @@ window.STANDARD_ADAPTATIONS = {
       "filter": "all",
       "top": 20
     },
-    "story": "两个人互相回复次数最多的组合"
+    "story": "按两人之间的 @ 和引用回复总次数排名，包含单向互动"
   },
   "rel.closest::personal": {
-    "title": "最黏的一对",
-    "description": "两个人互相回复次数最多的组合",
+    "title": "互动最多的组合",
+    "description": "按两人之间的 @ 和引用回复总次数排名，包含单向互动",
     "domain": "关系情感",
     "view": "profile",
     "prim": "person",
@@ -1171,7 +1171,7 @@ window.STANDARD_ADAPTATIONS = {
       "rank": "desc",
       "filter": "all"
     },
-    "story": "两个人互相回复次数最多的组合"
+    "story": "按两人之间的 @ 和引用回复总次数排名，包含单向互动"
   },
   "rel.oneArrow::main": {
     "title": "互动方向差",

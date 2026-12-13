@@ -819,9 +819,15 @@ _extend_schema("time.hour/main", extra=HOUR_DETAILS)
 _HOUR_CELL = obj(**HOUR_DETAILS)
 _HOUR_BASE = _SCHEMAS["time.hour/personal"]
 _READ_SCHEMAS = {
+    ("rel.closest/main", 2): _SCHEMAS["rel.closest/main"],
+    ("rel.closest/personal", 2): _SCHEMAS["rel.closest/personal"],
+    ("social.focus/main", 2): _SCHEMAS["social.focus/main"],
     ("time.hour/personal", 3): _replace(
         _HOUR_BASE, extra=obj(**dict(_HOUR_BASE.extra.fields), hours=seq(_HOUR_CELL, 24))),
 }
+_extend_schema("rel.closest/main", extra=dict(forward=INTEGER, backward=INTEGER))
+_extend_schema("rel.closest/personal", extra=dict(sent=INTEGER, received=INTEGER))
+_extend_schema("social.focus/main", extra=dict(contacts=INTEGER))
 _extend_schema("time.hour/personal", extra=dict(
     hoursByIndex=obj(**{str(hour): _HOUR_CELL for hour in range(24)})))
 _extend_schema("meme.hot/personal", extra=dict(top=seq(obj(text=TEXT, count=INTEGER))))

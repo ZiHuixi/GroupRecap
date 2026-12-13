@@ -142,7 +142,9 @@ def playful_types(dataset, *, floor, long_chars, edge_ratio):
     cutoffs = {axis: median([row[axis] for row in raw.values()]) for axis, _, _ in axes}
     detail = {}
     for pid, row in raw.items():
-        letters = "".join(high if row[axis] >= cutoffs[axis] else low for axis, high, low in axes)
+        letters = "".join(
+            high if row[axis] > 0 and row[axis] >= cutoffs[axis] else low for axis, high, low in axes
+        )
         detail[pid] = dict(
             type=letters,
             edge=any(

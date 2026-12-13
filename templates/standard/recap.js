@@ -245,7 +245,7 @@
   }
   function mbtiLegend(type,longMessageChars){
     var content=E('div','rc-mbti-legend');
-    var midpoint='以样本充分成员的各轴中位数分界。达到中位数归入较高一侧。';
+    var midpoint='各轴以发言达标成员的中位数为参照。';
     if(!Number.isInteger(longMessageChars)){
       note(content,'这份分析使用旧版分型。主动 @ 和回复较多记 E，长消息占比较高记 S，图片和表情相对消息量较高记 T，活跃日占比较高记 J。较低一侧依次记 I、N、F、P。');
       note(content,midpoint+'重新分析后可查看新版字母定义。');

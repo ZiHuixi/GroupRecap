@@ -138,7 +138,7 @@ RECIPES = MappingProxyType(
                     ("long_chars", "$threshold.play.mbti_long_chars"),
                     ("edge_ratio", "$threshold.play.mbti_edge_ratio"),
                 ),
-                "四轴 EI=（主动 @ 次数+回复消息数）/消息数，SN=达到长文阈值的消息数/消息数，TF=（图片+贴纸+QQ 表情+商城表情+正文 Unicode emoji）数/消息数，JP=个人活跃日/全群活跃日。至少 4 位达标成员，达到各轴群内中位数依次取 E/N/F/J，低于中位数取 I/S/T/P。接近分界标 edge，类型记录在 x.type，仅作群聊行为分类。",
+                "四轴 EI=（主动 @ 次数+回复消息数）/消息数，SN=达到长文阈值的消息数/消息数，TF=（图片+贴纸+QQ 表情+商城表情+正文 Unicode emoji）数/消息数，JP=个人活跃日/全群活跃日。至少 4 位达标成员，各轴大于零且达到群内中位数依次取 E/N/F/J，其余取 I/S/T/P。接近分界标 edge，类型记录在 x.type，仅作群聊行为分类。",
                 "娱乐性的群内相对分组，不是心理学人格测验。",
             ),
             RecipeDecl(
@@ -572,7 +572,7 @@ RECIPES = MappingProxyType(
                 "relation.summary",
                 "social:focus",
                 (),
-                "合并本人发给其他人的 @ 和引用回复，取次数最多的对象，计算其占全部这两类互动的比例。",
+                "合并本人发给他人的 @ 和引用回复，同一消息对同一人只计一次。发言达标且至少发起 3 次互动，取互动最多的对象占比。",
                 "互动记录不能证明真实私交、情感或影响力。",
             ),
             RecipeDecl(
@@ -580,7 +580,7 @@ RECIPES = MappingProxyType(
                 "relation.summary",
                 "social:balance",
                 (),
-                "关系事件指标的群体结构与个人位置。",
+                "合并 @ 和引用回复，同一消息对同一人只计一次。双方各发起至少 2 次且较少一方达到另一方的 80%。个人按比例最高、总次数最多的顺序选择达标对象。",
                 "互动记录不能证明真实私交、情感或影响力。",
             ),
             RecipeDecl(
@@ -704,7 +704,7 @@ RECIPES = MappingProxyType(
                 "relation.summary",
                 "relation:closest",
                 (),
-                "从同一份解析后的事件读取个人与配对结果。",
+                "双方的 @ 和引用回复合计排名，同一消息对同一人只计一次。包含单向互动，分列两人的发起次数。",
                 "只描述导出里的联系，不推断感情或故意忽视。",
             ),
             RecipeDecl(

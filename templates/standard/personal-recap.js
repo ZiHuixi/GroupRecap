@@ -72,12 +72,17 @@
   }
   function connections(inst,pid,box){
     var batchSize=count(inst.options.contactsPerBatch,1,6);
-    var modes=[['rel.closest::personal','来回接话','回复与 @ 合计 · 双方记录','showPartners'],['social.replySent::main','你回复谁','当前成员 →︎ 对方 · 回复次数','showReplySent'],['social.replyRecv::main','谁回复你','对方 →︎ 当前成员 · 回复次数','showReplyReceived'],['rel.interact::personal','小动作','双方小动作合计 · 不表示方向','showActions']].filter(function(m){var r=row(inst,m[0],pid);return inst.options[m[3]]!==false&&valid(r)&&r.partners&&r.partners.length;});
+    var modes=[['rel.closest::personal','互动次数','引用回复与 @ 合计，包含单向互动','showPartners'],['social.replySent::main','你回复谁','当前成员 →︎ 对方 · 回复次数','showReplySent'],['social.replyRecv::main','谁回复你','对方 →︎ 当前成员 · 回复次数','showReplyReceived'],['rel.interact::personal','小动作','双方小动作合计 · 不表示方向','showActions']].filter(function(m){var r=row(inst,m[0],pid);return inst.options[m[3]]!==false&&valid(r)&&r.partners&&r.partners.length;});
     var h=heading('IN GOOD COMPANY',inst.options.title);h.classList.add('pr-reveal');A(box,h);var tabs=E('div','pr-tabs pr-reveal'),body=E('div','pr-connection-body pr-reveal'),note=E('p','pr-connection-note');A(box,tabs,body,note,commentary(inst,pid));var mode=0,batch=0;
     function paint(){U.clear(body);Array.from(tabs.children).forEach(function(b,i){b.setAttribute('aria-pressed',i===mode);});if(!modes.length){A(body,E('div','pr-rel-empty','没有开启且有记录的互动组。'),face(pid,'pr-rel-self'));return;}
       var spec=modes[mode],r=row(inst,spec[0],pid),all=r.partners,start=batch*batchSize%all.length,people=all.slice(start,start+batchSize);if(people.length<Math.min(batchSize,all.length))people=people.concat(all.slice(0,Math.min(batchSize,all.length)-people.length));var field=E('div','pr-constellation'),svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('preserveAspectRatio','none');svg.classList.add('pr-links');A(field,svg);
       var positions=[[17,16],[83,16],[17,49],[83,49],[17,82],[83,82]];
-      people.forEach(function(p,i){var at=positions[i],line=document.createElementNS(svg.namespaceURI,'path');line.setAttribute('d','M 50 50 Q '+at[0]+' 50 '+at[0]+' '+at[1]);line.setAttribute('stroke-width',.35+.65*(p.value/people[0].value));A(svg,line);var node=btn('',function(){window.STANDARD_PERSONAL.open(p.pid);},'pr-contact');node.style.left=at[0]+'%';node.style.top=at[1]+'%';node.setAttribute('aria-label','浏览 '+p.name+' 的 Recap，'+p.display);A(node,face(p.pid),E('strong','pr-contact-count',num(p.value)),E('span','pr-contact-name',p.name));A(field,node);});
+      people.forEach(function(p,i){var at=positions[i],line=document.createElementNS(svg.namespaceURI,'path');line.setAttribute('d','M 50 50 Q '+at[0]+' 50 '+at[0]+' '+at[1]);line.setAttribute('stroke-width',.35+.65*(p.value/people[0].value));A(svg,line);var node=btn('',function(){window.STANDARD_PERSONAL.open(p.pid);},'pr-contact');node.style.left=at[0]+'%';node.style.top=at[1]+'%';node.setAttribute('aria-label','浏览 '+p.name+' 的 Recap，'+p.display);A(node,face(p.pid),E('strong','pr-contact-count',num(p.value)));
+        if(Number.isInteger(p.sent)&&Number.isInteger(p.received)){
+          node.classList.add('pr-directed');
+          A(node,E('span','pr-contact-direction','发 '+num(p.sent)+' · 收 '+num(p.received)));
+        }
+        A(node,E('span','pr-contact-name',p.name));A(field,node);});
       var self=E('div','pr-center');A(self,face(pid,'pr-rel-self'),E('span','','当前成员'));A(field,self);A(body,field);note.textContent=spec[2];if(all.length>batchSize)A(body,btn('再看几位',function(){batch++;paint();},'pr-more-contacts'));}
     modes.forEach(function(m,i){A(tabs,btn(m[1],function(){mode=i;batch=0;paint();},'pr-tab'));});paint();
   }

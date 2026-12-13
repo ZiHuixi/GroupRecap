@@ -63,14 +63,24 @@ def relation_recipe(operation, metric, ctx, out):
 
         def own(pid):
             n, partner = personal.get(pid, (0, ""))
-            return (n, None, {"partner": partner, "total": n}, n) if partner else (0, "", None, 0)
+            if not partner:
+                return (0, "", None, 0)
+            extra = {"partner": partner, "total": n}
+            if operation == "closest":
+                sent = metric["dataset"].combined.get((pid, partner), 0)
+                extra.update(sent=sent, received=n - sent)
+            return n, None, extra, n
 
         write_projection(ctx, out, own, unit="次")
         for (a, b), n in pairs.items():
-            out.group("main", fingerprint([a, b]), v=n, x={"a": a, "b": b})
+            extra = {"a": a, "b": b}
+            if operation == "closest":
+                forward = metric["dataset"].combined.get((a, b), 0)
+                extra.update(forward=forward, backward=n - forward)
+            out.group("main", fingerprint([a, b]), v=n, x=extra)
         if pairs:
             note = (
-                "@ 与回复合并计权；双向合计后按次数排"
+                "按双方发起的 @ 和引用回复合计排名，包含单向记录。同一条消息对同一人只计一次。"
                 if operation == "closest"
                 else "互动动作（戳一戳、拍一拍…）的发起与受者合并计权"
 
