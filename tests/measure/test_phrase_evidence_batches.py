@@ -82,7 +82,8 @@ def test_indexed_ownership_keeps_overlapping_intervals_distinct(tmp_path):
             owners.add(1, [(0, 4, 'a'), (3, 7, 'b'), (0, 5, 'a'), (0, 5, 'a')])
             owners.add(2, [(0, 8, 'elsewhere')])
             _, _, _, coverage = next(owners.weighted_rows([(1, [(0, 5)], 1)]))
-            assert set(coverage.matching(3, 4)) == {'a', 'b'}
+            assert coverage.matching(3, 4) == ('a', 'b')
+            assert coverage.matching(0, 4) == ('a',)
             assert coverage.matching(0, 5) == ('a',)
             assert not coverage.covers(0, 6)
             assert not coverage.matching(0, 6)

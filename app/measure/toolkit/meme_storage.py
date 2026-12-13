@@ -708,9 +708,9 @@ class _IndexedOwnerCoverage:
         self.db, self.body = db, body
 
     def matching(self, start, end):
-        rows = self.db.execute('SELECT DISTINCT owner FROM owners WHERE doc=? AND end>=? AND start<=?',
+        rows = self.db.execute('SELECT owner FROM owners WHERE doc=? AND end>=? AND start<=?',
                                (self.body, end, start))
-        return tuple(owner for owner, in rows)
+        return tuple(dict.fromkeys(map(itemgetter(0), rows)))
 
     def covers(self, start, end):
         return self.db.execute('SELECT 1 FROM owners WHERE doc=? AND end>=? AND start<=? LIMIT 1',
