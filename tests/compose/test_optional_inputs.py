@@ -25,6 +25,20 @@ def test_sparse_summary_keeps_available_inputs_and_editor_scene():
     assert snapshot == original
 
 
+def test_private_composite_uses_member_keys_and_drops_unavailable_exclusions():
+    snapshot = analysis()
+    snapshot["privacy"] = {"hide": ["nickname", "excerpts"]}
+    snapshot["results"]["meme.hot"]["status"] = "failed"
+    manifest = template()
+    data = {"inputDrops": {"messages": ["旧昵称"], "memes": ["旧正文"]}}
+    manifest["defaultPlan"][0]["data"] = data
+    layout = expand(manifest, snapshot, row_keys={"text": {"旧昵称": "正文 000001"}, "identity": {"旧昵称": "a"}})
+    module = layout["scenes"][0]["modules"][0]
+    assert module["ops"] == module["dataDefaults"] == {"inputDrops": {"messages": ["a"]}}
+    assert [row["key"] for row in module["inputs"]["messages"]["rows"]] == ["b", "c"]
+    assert data["inputDrops"]["memes"] == ["旧正文"]
+
+
 def test_empty_summary_is_removed_by_composer_not_theme():
     snapshot = analysis()
     for result in snapshot["results"].values():

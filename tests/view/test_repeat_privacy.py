@@ -113,9 +113,30 @@ def test_repeated_body_keys_and_old_copy_notes_follow_privacy(repeated_snapshot,
     plan = {'theme': 'standard', 'mode': 'custom', 'items': [
         {'id': 'quotes', 'module': 'rec-topText', 'data': {'drop': [raw[0]]}}]}
     manifest = read_manifest(template_dir('standard'))
-    layout = expand(manifest, result, plan, text_keys=dict(zip(raw, rows)))
+    layout = expand(manifest, result, plan, row_keys={"text": dict(zip(raw, rows))})
     assert [r['value'] for r in layout['scenes'][0]['modules'][0]['payload']['rows']] == [3]
     assert phrase not in str(layout['scenes'])
     monkeypatch.setattr('app.deliver.raster_avatars.group_avatar', lambda *args: None)
     monkeypatch.setattr('app.deliver.raster_avatars.prepare', lambda *args, **kwargs: {})
     assert phrase not in str(render_analysis(result, layout))
+
+
+def test_private_scene_resolves_hidden_text_before_matching_nicknames(repeated_snapshot, monkeypatch):
+    import json
+    from app.api import analysis as api
+
+    snapshot = deepcopy(repeated_snapshot[0])
+    name = snapshot['roster'][0]['name']
+    phrase = '同桌带了两块方糖'
+    keys = [name, phrase, '约在星期五']
+    snapshot['measures']['rec.topText']['main']['rows'] = {
+        text: {'v': i, 'x': {'label': text}} for i, text in enumerate(keys, 2)}
+    monkeypatch.setattr(api, '_load', lambda *args: snapshot)
+    plan = {'theme': 'standard', 'mode': 'custom', 'items': [
+        {'id': 'quotes', 'module': 'rec-topText', 'data': {'drop': keys[:2]}}]}
+    body = {'plan': plan, 'privacy': {'hide': ['nickname', 'excerpts']}}
+    layout = json.loads(api.preview_scene(None, 'synthetic', body).body)
+    module = layout['scenes'][0]['modules'][0]
+    assert [r['value'] for r in module['payload']['rows']] == [4]
+    assert phrase not in str(layout)
+    assert plan['items'][0]['data']['drop'] == keys[:2]

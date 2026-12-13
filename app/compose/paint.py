@@ -49,7 +49,31 @@ def _compatible_refs(module, scope):
                 yield ref
 
 
-def paint(manifest, analysis, node, *, scope="group", member=None, cache=None, base_node=None, text_keys=None):
+def _map_exclusions(config, ref, alias, analysis, row_keys):
+    text = (ref["itemId"] == "rec.topText" and ref["outputId"] == "main"
+            and {"excerpts", "nickname", "uin"}.intersection(analysis.get("privacy", {}).get("hide", ())))
+    mapping = row_keys.get("text" if text else "identity", {})
+    keys = analysis["measures"]["rec.topText"]["main"]["rows"] if text else None
+
+    def mapped(key):
+        if isinstance(key, str):
+            value = mapping.get(key, key)
+            return value if keys is None or value in keys else None
+        return key if keys is None and type(key) is int else None
+
+    if alias is None:
+        if isinstance(config.get("drop"), list):
+            config["drop"] = [value for key in config["drop"] if (value := mapped(key)) is not None]
+        if isinstance(config.get("rename"), dict):
+            config["rename"] = {value: label for key, label in config["rename"].items()
+                                if (value := mapped(key)) is not None}
+    else:
+        drops = config.get("inputDrops")
+        if isinstance(drops, dict) and isinstance(drops.get(alias), list):
+            config["inputDrops"] = {**drops, alias: [v for k in drops[alias] if (v := mapped(k)) is not None]}
+
+
+def paint(manifest, analysis, node, *, scope="group", member=None, cache=None, base_node=None, row_keys=None):
     module_id = node.get("module")
     module = manifest["modules"].get(module_id)
     if module is None:
@@ -83,23 +107,9 @@ def paint(manifest, analysis, node, *, scope="group", member=None, cache=None, b
             return {"personalSource": ref["itemId"] + "::" + ref["outputId"], "prim": output.prim}
         if not available(analysis, ref, cache):
             raise NoDisplayData(ITEMS_BY_ID[ref["itemId"]].name + "没有符合条件的展示结果，已略过")
-        if (ref["itemId"] == "rec.topText" and ref["outputId"] == "main"
-                and {"excerpts", "nickname", "uin"}.intersection(analysis.get("privacy", {}).get("hide", ()))):
-            # Private row identifiers are whole messages. Never carry stale
-            # editor keys into a scene, even in a third-party composite.
-            keys = analysis["measures"]["rec.topText"]["main"]["rows"]
-            def mapped(key):
-                return (text_keys or {}).get(key, key)
-
+        if row_keys is not None or ref["itemId"] == "rec.topText":
             for config in (ops, instance["dataDefaults"]):
-                if alias is None:
-                    if isinstance(config.get("drop"), list):
-                        config["drop"] = [mapped(k) for k in config["drop"] if isinstance(k, str) and mapped(k) in keys]
-                    if isinstance(config.get("rename"), dict):
-                        config["rename"] = {mapped(k): v for k, v in config["rename"].items() if mapped(k) in keys}
-                elif isinstance(config.get("inputDrops", {}).get(alias), list):
-                    drops = config["inputDrops"]
-                    config["inputDrops"] = {**drops, alias: [mapped(k) for k in drops[alias] if isinstance(k, str) and mapped(k) in keys]}
+                _map_exclusions(config, ref, alias, analysis, row_keys or {})
         input_drops = ops.get("inputDrops", {})
         source_ops = {key: value for key, value in ops.items() if key != "inputDrops" and (alias is None or key != "drop")}
         if alias is not None and isinstance(input_drops, dict) and alias in input_drops:
@@ -164,6 +174,14 @@ def paint(manifest, analysis, node, *, scope="group", member=None, cache=None, b
             instance["sourceChoices"] = [candidate["itemId"] + "::" + candidate["outputId"]
                 for candidate in _compatible_refs(module, scope)
                 if scope == "person" or available(analysis, candidate, cache)]
+    if row_keys is not None:
+        # Optional inputs may have disappeared since the plan was saved.
+        for config in (ops, instance["dataDefaults"]):
+            if "payload" not in instance:
+                config.pop("drop", None)
+                config.pop("rename", None)
+            if isinstance(config.get("inputDrops"), dict):
+                config["inputDrops"] = {k: v for k, v in config["inputDrops"].items() if k in instance.get("inputs", {})}
     from .copy import attach_copy
     attach_copy(manifest, analysis, module, instance, scope=scope, member=member)
     return instance

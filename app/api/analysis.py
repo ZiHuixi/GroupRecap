@@ -686,20 +686,17 @@ def _scene(request, analysis_id, template_id=None, plan=_UNSET_PLAN, privacy=Non
         plan = _saved_plan(request, analysis_id)
     if not template_id:
         template_id = (plan.get("theme") if isinstance(plan, dict) else None) or template_files.default_template()
-    text_keys = None
+    row_keys = None
     if privacy is not None:
         original = snapshot
         snapshot = apply_analysis_privacy(snapshot, _policy(privacy), schemas_for_analysis(snapshot))
         from ..compose.privacy import redact_plan
-        plan = redact_plan(plan, original, snapshot)
         if plan and {"excerpts", "nickname", "uin"}.intersection(snapshot["privacy"]["hide"]):
-            # Keep private row keys out of the redacted snapshot and layout.
-            def texts(report):
-                return report["measures"].get("rec.topText", {}).get("main", {}).get("rows", {})
-            text_keys = dict(zip(texts(original), texts(snapshot)))
+            row_keys = {}
+        plan = redact_plan(plan, original, snapshot, row_keys=row_keys)
     try:
         manifest = template_files.read_manifest(template_files.template_dir(template_id))
-        layout = expand(manifest, snapshot, plan, scope=scope, member=member, text_keys=text_keys,
+        layout = expand(manifest, snapshot, plan, scope=scope, member=member, row_keys=row_keys,
                         view_cache=_view_cache(*_revision(request, analysis_id)) if privacy is None else {})
     except (template_files.TemplateError, LayoutError) as error:
         raise HTTPException(400, str(error)) from None
@@ -713,8 +710,12 @@ def get_scene(request: Request, analysis_id: str, template: str | None = None):
 
 @router.post("/{analysis_id}/scene")
 def preview_scene(request: Request, analysis_id: str, body: dict = Body(...)):
-    return JSONResponse(_scene(request, analysis_id, body.get("template"), body.get("plan", _UNSET_PLAN), body.get("privacy"),
-                  scope=body.get("scope", "group"), member=body.get("member"))[2])
+    snapshot, _, layout = _scene(request, analysis_id, body.get("template"), body.get("plan", _UNSET_PLAN),
+                                 body.get("privacy"), scope=body.get("scope", "group"), member=body.get("member"))
+    # The editable plan can contain stale exclusions, even for hidden modules.
+    if body.get("privacy") is not None and snapshot["privacy"]["hide"]:
+        layout.pop("plan", None)
+    return JSONResponse(layout)
 
 
 @router.post("/{analysis_id}/html")
