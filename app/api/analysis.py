@@ -686,14 +686,20 @@ def _scene(request, analysis_id, template_id=None, plan=_UNSET_PLAN, privacy=Non
         plan = _saved_plan(request, analysis_id)
     if not template_id:
         template_id = (plan.get("theme") if isinstance(plan, dict) else None) or template_files.default_template()
+    text_keys = None
     if privacy is not None:
         original = snapshot
         snapshot = apply_analysis_privacy(snapshot, _policy(privacy), schemas_for_analysis(snapshot))
         from ..compose.privacy import redact_plan
         plan = redact_plan(plan, original, snapshot)
+        if plan and {"excerpts", "nickname", "uin"}.intersection(snapshot["privacy"]["hide"]):
+            # Keep private row keys out of the redacted snapshot and layout.
+            def texts(report):
+                return report["measures"].get("rec.topText", {}).get("main", {}).get("rows", {})
+            text_keys = dict(zip(texts(original), texts(snapshot)))
     try:
         manifest = template_files.read_manifest(template_files.template_dir(template_id))
-        layout = expand(manifest, snapshot, plan, scope=scope, member=member,
+        layout = expand(manifest, snapshot, plan, scope=scope, member=member, text_keys=text_keys,
                         view_cache=_view_cache(*_revision(request, analysis_id)) if privacy is None else {})
     except (template_files.TemplateError, LayoutError) as error:
         raise HTTPException(400, str(error)) from None

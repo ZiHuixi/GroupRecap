@@ -183,7 +183,8 @@ def apply_analysis_privacy(analysis, policy, schemas, *, reuse_unredacted=False)
                         if schema.role(field) == "person_name" and isinstance(previous, list):
                             transformed["x"][field] = [aliases[owner] for _ in previous]
                             identities.update({name: aliases[owner] for name in previous if isinstance(name, str) and name})
-        if policy.hides("excerpts") and item_id.startswith(("rec.", "hist.")):
+        if (policy.hides("excerpts") and item_id.startswith(("rec.", "hist."))) or (
+                item_id == "rec.topText" and anonymize):
             transformed.pop("d", None)
         if "d" in transformed:
             text = transformed["d"]
@@ -208,6 +209,14 @@ def apply_analysis_privacy(analysis, policy, schemas, *, reuse_unredacted=False)
             raw_rows = measure.get("rows", {})
             measure["rows"] = {(aliases.get(key, key) if hide_identity and (schema.person_keys or schema.graph_person_keys) else key): cell(value, schema, key if schema.person_keys or schema.graph_person_keys else None)
                                for key, value in raw_rows.items()}
+            if item_id == "rec.topText" and output_id == "main" and (policy.hides("excerpts") or anonymize):
+                # The original key is the *entire* message, even when its
+                # visible label is shortened. Keep indistinguishable rows
+                # separate without publishing text or a guessable text hash.
+                measure["rows"] = {f"正文 {i:06d}": row for i, row in enumerate(measure["rows"].values(), 1)}
+                if policy.hides("excerpts"):
+                    for row in measure["rows"].values():
+                        row["x"] = {"label": "原话已隐藏"}
             if "edges" in measure:
                 measure["edges"] = scrub(measure["edges"], schema)
                 if hide_identity and schema.graph_person_keys:
@@ -218,6 +227,9 @@ def apply_analysis_privacy(analysis, policy, schemas, *, reuse_unredacted=False)
                 measure["facts"] = scrub(measure["facts"], schema)
                 if isinstance(measure["facts"].get("note"), str):
                     note = measure["facts"]["note"]
+                    if item_id == "rec.copyPaste" and policy.hides("excerpts"):
+                        # Older snapshots embed a sample directly in the note.
+                        note = note.partition("「")[0]
                     if anonymize:
                         note = _replace_known(note, {**names, **(aliases if hide_identity else {})})
                     measure["facts"]["note"] = _coarsen(note) if hide_time else note

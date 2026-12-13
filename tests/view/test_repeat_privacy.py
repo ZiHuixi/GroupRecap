@@ -81,3 +81,40 @@ def test_hiding_excerpts_preserves_message_counters_in_newcomers_and_forwarding(
     assert checked == {"life.newcomers", "social.forward", "time.rhythm", "social.isolated"}
     assert any("text" in row.get("x", {}) for row in snapshot["measures"]["rec.longest"]["main"]["rows"].values())
     assert all("text" not in row.get("x", {}) for row in result["measures"]["rec.longest"]["main"]["rows"].values())
+
+
+@pytest.mark.parametrize('hidden', ['excerpts', 'nickname', 'uin', 'public'])
+def test_repeated_body_keys_and_old_copy_notes_follow_privacy(repeated_snapshot, hidden, monkeypatch):
+    from app.compose.expand import expand
+    from app.deliver.html import read_manifest, template_dir
+    from app.deliver.analysis import render_analysis
+
+    original, phrase = repeated_snapshot
+    snapshot = deepcopy(original)
+    person = snapshot['roster'][0]
+    output = snapshot['measures']['rec.topText']
+    raw = [phrase + '甲', phrase + '乙']
+    output['main']['rows'] = {text: {'v': i, 'x': {'label': text[:40]}} for i, text in enumerate(raw, 2)}
+    output['personal']['rows'][person['pid']] = {'v': 1, 'x': {'text': phrase}, 'd': phrase}
+    snapshot['measures']['rec.copyPaste']['main']['facts'] = {'note': '最大一组 3 条「' + phrase + '」'}
+    policy = PrivacyPolicy.from_mode('public') if hidden == 'public' else PrivacyPolicy.custom([hidden])
+    result = apply_analysis_privacy(snapshot, policy, schemas_for_analysis(snapshot))
+    validate_analysis(result)
+    safe = result['measures']['rec.topText']
+    rows = safe['main']['rows']
+    assert [row['v'] for row in rows.values()] == [2, 3]
+    assert phrase not in str(safe)
+    assert phrase not in result['measures']['rec.copyPaste']['main']['facts']['note']
+    assert list(output['main']['rows']) == raw
+    if policy.hides('excerpts'):
+        assert '周五靠窗那桌' not in str(safe)
+    else:
+        assert '周五靠窗那桌' in str(safe)
+    plan = {'theme': 'standard', 'mode': 'custom', 'items': [
+        {'id': 'quotes', 'module': 'rec-topText', 'data': {'drop': [raw[0]]}}]}
+    manifest = read_manifest(template_dir('standard'))
+    layout = expand(manifest, result, plan, text_keys=dict(zip(raw, rows)))
+    assert [r['value'] for r in layout['scenes'][0]['modules'][0]['payload']['rows']] == [3]
+    assert phrase not in str(layout['scenes'])
+    monkeypatch.setattr('app.deliver.raster_avatars.prepare', lambda *args, **kwargs: {})
+    assert phrase not in str(render_analysis(result, layout))

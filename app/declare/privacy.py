@@ -54,6 +54,7 @@ def schema_for(item_id, output):
         "cross.lengthCrowd": (("members", "person_ref"),),
         "life.revival": (("to", "content"), ("toName", "content")),
         "time.golden": (("text", "precise_time"), ("start", "time_minutes")),
+        "rec.topText": (("label", "excerpt"),),
         "rec.busiestMinute": (("text", "precise_time"), ("minute", "time_minutes")),
         "rec.sameSecond": (("text", "precise_time"), ("second", "time_seconds"), ("members", "person_ref")),
         "life.silence": (("text", "content"),),

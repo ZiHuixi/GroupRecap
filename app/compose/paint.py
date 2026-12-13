@@ -49,7 +49,7 @@ def _compatible_refs(module, scope):
                 yield ref
 
 
-def paint(manifest, analysis, node, *, scope="group", member=None, cache=None, base_node=None):
+def paint(manifest, analysis, node, *, scope="group", member=None, cache=None, base_node=None, text_keys=None):
     module_id = node.get("module")
     module = manifest["modules"].get(module_id)
     if module is None:
@@ -70,7 +70,6 @@ def paint(manifest, analysis, node, *, scope="group", member=None, cache=None, b
         instance['personalWhen'] = deepcopy(module['personalWhen'])
     if "reportImages" in module:
         instance["reportImages"] = deepcopy(module["reportImages"])
-    input_drops = ops.get("inputDrops", {})
 
     def payload(ref, alias=None):
         if scope == "person":
@@ -82,6 +81,24 @@ def paint(manifest, analysis, node, *, scope="group", member=None, cache=None, b
             return {"personalSource": ref["itemId"] + "::" + ref["outputId"], "prim": output.prim}
         if not available(analysis, ref, cache):
             raise NoDisplayData(ITEMS_BY_ID[ref["itemId"]].name + "没有符合条件的展示结果，已略过")
+        if (ref["itemId"] == "rec.topText" and ref["outputId"] == "main"
+                and {"excerpts", "nickname", "uin"}.intersection(analysis.get("privacy", {}).get("hide", ()))):
+            # Private row identifiers are whole messages. Never carry stale
+            # editor keys into a scene, even in a third-party composite.
+            keys = analysis["measures"]["rec.topText"]["main"]["rows"]
+            def mapped(key):
+                return (text_keys or {}).get(key, key)
+
+            for config in (ops, instance["dataDefaults"]):
+                if alias is None:
+                    if isinstance(config.get("drop"), list):
+                        config["drop"] = [mapped(k) for k in config["drop"] if isinstance(k, str) and mapped(k) in keys]
+                    if isinstance(config.get("rename"), dict):
+                        config["rename"] = {mapped(k): v for k, v in config["rename"].items() if mapped(k) in keys}
+                elif isinstance(config.get("inputDrops", {}).get(alias), list):
+                    drops = config["inputDrops"]
+                    config["inputDrops"] = {**drops, alias: [mapped(k) for k in drops[alias] if isinstance(k, str) and mapped(k) in keys]}
+        input_drops = ops.get("inputDrops", {})
         source_ops = {key: value for key, value in ops.items() if key != "inputDrops" and (alias is None or key != "drop")}
         if alias is not None and isinstance(input_drops, dict) and alias in input_drops:
             source_ops["drop"] = input_drops[alias]

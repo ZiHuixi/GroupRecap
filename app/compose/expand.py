@@ -106,7 +106,7 @@ def _apply_option_overrides(base_node, caps):
     return {**base_node, "options": merged} if changed else base_node
 
 
-def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", member=None, view_cache=None):
+def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", member=None, view_cache=None, text_keys=None):
     if scope not in ("group", "person"):
         raise LayoutError("报告 scope 必须是 group 或 person")
     if member is not None and not any(row["pid"] == member for row in analysis.get("roster", [])):
@@ -165,7 +165,7 @@ def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", mem
                     child = patch(dict(base_child), entry["id"] + "." + str(index))
                     if not child.get("hidden") and _matches_when(child.get("when"), analysis_caps):
                         try:
-                            instance = paint(manifest, analysis, child, scope=scope, member=member, cache=view_cache,
+                            instance = paint(manifest, analysis, child, scope=scope, member=member, cache=view_cache, text_keys=text_keys,
                                              base_node=base_child)
                         except LayoutError as error:
                             unavailable_slots += 1
@@ -177,9 +177,9 @@ def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", mem
                 if unavailable_slots and not any(it.get("module") for it in scene["modules"]):
                     continue
                 if slot_id in manifest["modules"]:
-                    scene["backgroundInstance"] = paint(manifest, analysis, node, scope=scope, member=member, cache=view_cache)
+                    scene["backgroundInstance"] = paint(manifest, analysis, node, scope=scope, member=member, cache=view_cache, text_keys=text_keys)
             else:
-                instance = paint(manifest, analysis, node, scope=scope, member=member, cache=view_cache,
+                instance = paint(manifest, analysis, node, scope=scope, member=member, cache=view_cache, text_keys=text_keys,
                                  base_node=base_node)
                 if scope == "group" and plan["mode"] == "default" and not has_group_content(instance):
                     raise NoDisplayData("本屏没有可展示的实际记录，已略过")
