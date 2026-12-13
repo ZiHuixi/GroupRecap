@@ -94,7 +94,7 @@
       single(ctx,'群聊回顾',716,915,292,22,ink,500);
       single(ctx,'RE:',716,1041,292,82,blue,500);single(ctx,'CAP',716,1130,292,82,blue,500);
     }
-    rule(ctx,1300);single(ctx,published(stage,'meme.hot::main')?'群里常见的梗':'群里常用的词',72,1354,610,20,muted);
+    rule(ctx,1300);single(ctx,published(stage,'meme.hot::main')?'群里常说的话':'群里常用的词',72,1354,610,20,muted);
     memes.forEach(function(r,i){single(ctx,r.text||r.word||r.label,72,1411+i*49,424,33,i?ink:blue,500);single(ctx,number(r.value)+' 次',516,1411+i*49,180,20,muted);});
     if(!memes.length)single(ctx,'这一段聊天，留下了这些记忆。',72,1422,590,29,ink,500);
     posterCredit(ctx,data.attribution,!!url);posterCode(ctx,url,'扫码看群聊报告');

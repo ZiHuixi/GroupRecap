@@ -39,20 +39,20 @@
     'inventory': '表情包出门遛弯，回来顺手带了个排行榜。',
     'actions': '有时候一个字都没打，动静倒是不小。',
     'calendar': '日历原本只管报日期，现在还兼职记热闹。',
-    'memes': '说完会走的叫句子，隔几天回来的叫群梗。',
+    'memes': '每个人都有哪些话，连输入法都快背下来了？',
     'newcomers': '门铃负责响一声，欢迎词归群友即兴发挥。',
     'map': '群聊没有固定座位，坐标图先替大家贴张座位表。',
     'surge': '有些词临时加了个班，忙完连请假条都没留。',
     'numeric': '这些数字不是来考数学的，是聊天时顺路上镜。',
     'replies': '一条消息发出去，有时还能坐着引用回来。',
-    'lengths': '有人标点就收工，有人顺手写了个加长版。',
+    'lengths': '这一回，谁在一条消息里写的字最多？',
     'voice': '打字太慢的时候，语音条直接接管聊天窗。',
     'shared': '一张图在群里走亲戚，顺手留下了时间戳。',
     'links': '群里传递的除了话筒，还有一串串门牌号。',
     'shares': '顺手丢进群里的卡片，比聊天还热闹。',
     'videofeed': '刷到好玩的顺手一转，群聊秒变放映厅。',
     'faces': '同一张键盘，两班表情轮着上工。',
-    'longreads': '聊天窗说收起，作者说还没讲完。',
+    'longreads': '翻翻记录，看看谁的一条消息字数最多。',
     'oldreplies': '引用有时候像个时光机，还省了找遥控器。',
     'forward': '有人负责搬运，聊天窗负责腾地方。',
     'wallet': '手速与心意都在场，这里只记次数不提金额。',
@@ -913,8 +913,9 @@
       }, { balanceLast: true });
       add(target, expressionBanner(), board);
     }
-    tabs(box, [['常见表达', target => cards(target, p)],
-      ['群友常用', rows(input.personal).length && (target => favorites(target, input.personal))]]);
+    const modes = [['常见表达', target => cards(target, p)]];
+    if (rows(input.personal).length) modes.unshift(['群友常用', target => favorites(target, input.personal)]);
+    tabs(box, modes);
   }
 
   function longMemeRows(payload) {

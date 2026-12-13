@@ -757,7 +757,7 @@
       ]
     },
     "memes": {
-      "name": "本群黑话词典",
+      "name": "群聊高频台词",
       "tier": "full",
       "renderer": "memes",
       "aiSlots": {
@@ -796,7 +796,7 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "本群黑话词典"
+          "default": "群聊高频台词"
         }
       },
       "accepts": [
@@ -1366,7 +1366,7 @@
       ]
     },
     "longreads": {
-      "name": "小作文请展开",
+      "name": "单条字数榜",
       "tier": "full",
       "renderer": "longreads",
       "aiSlots": {
@@ -1396,7 +1396,7 @@
         "title": {
           "type": "text",
           "label": "标题",
-          "default": "小作文请展开"
+          "default": "单条字数榜"
         }
       },
       "accepts": [

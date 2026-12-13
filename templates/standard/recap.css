@@ -224,7 +224,7 @@ button.rc-avatar:hover{box-shadow:0 0 0 3px #4255ed25}
 .rc-dense-module .rc-rank-head{grid-template-columns:4cqw minmax(0,1fr) auto;gap:1.1cqw}
 .rc-dense-module .rc-avatar{width:4cqw;height:4cqw;font-size:2.1cqw}
 .rc-dense-module .rc-name{font-size:2.75cqw}
-.rc-dense-module .rc-rank-value{font-size:2.6cqw;max-width:15cqw;white-space:nowrap}
+.rc-dense-module .rc-rank-value{font-size:2.6cqw;max-width:19cqw;white-space:nowrap}
 .rc-dense-module .rc-text-button{font-size:2.6cqw;min-height:7cqw;padding:1cqw 0;margin-top:auto}
 .rc-dense-module .rc-face-wall{gap:2cqw;grid-template-columns:repeat(3,minmax(0,1fr))}
 .rc-dense-module .rc-glyph{font-size:5cqw}

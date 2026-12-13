@@ -2833,7 +2833,7 @@ window.STANDARD_ADAPTATIONS = {
   },
   "meme.hot::main": {
     "title": "梗榜",
-    "description": "全群公认的梗，按出现次数排",
+    "description": "常用表达，按命中消息数排",
     "domain": "梗文化",
     "view": "memes",
     "prim": "rank",
@@ -2879,11 +2879,11 @@ window.STANDARD_ADAPTATIONS = {
       "rank": "desc",
       "filter": "nonzero"
     },
-    "story": "全群公认的梗，按出现次数排"
+    "story": "常用表达，按命中消息数排"
   },
   "meme.hot::personal": {
     "title": "梗榜",
-    "description": "全群公认的梗，按出现次数排",
+    "description": "常用表达，按命中消息数排",
     "domain": "梗文化",
     "view": "profile",
     "prim": "person",
@@ -2899,7 +2899,7 @@ window.STANDARD_ADAPTATIONS = {
       "rank": "desc",
       "filter": "all"
     },
-    "story": "全群公认的梗，按出现次数排"
+    "story": "常用表达，按命中消息数排"
   },
   "meme.repeat::main": {
     "title": "复读榜",

@@ -7,6 +7,7 @@ from .normalize import normalize_plan
 from .paint import NoDisplayData, paint
 from .section import annotate
 from ..view.ops import capabilities
+from ..view.availability import has_group_content
 
 
 def plan_entries(manifest, plan, scope):
@@ -178,8 +179,11 @@ def expand(manifest, analysis, plan=None, *, viewport="deck", scope="group", mem
                 if slot_id in manifest["modules"]:
                     scene["backgroundInstance"] = paint(manifest, analysis, node, scope=scope, member=member, cache=view_cache)
             else:
-                scene["modules"].append(paint(manifest, analysis, node, scope=scope, member=member, cache=view_cache,
-                                              base_node=base_node))
+                instance = paint(manifest, analysis, node, scope=scope, member=member, cache=view_cache,
+                                 base_node=base_node)
+                if scope == "group" and plan["mode"] == "default" and not has_group_content(instance):
+                    raise NoDisplayData("本屏没有可展示的实际记录，已略过")
+                scene["modules"].append(instance)
                 scene["tier"] = node.get("tier", module.get("tier", "full"))
             if scene["modules"] or scene.get("background"):
                 scenes.append(scene)

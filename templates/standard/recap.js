@@ -676,7 +676,7 @@
     }
     else if(kind==='names' || kind==='habits')multiCards(parent,p,kind,opt);
     else if(kind==='rhythm') {clock(parent,p);if(input.weekday){var week=E('div','rc-week');rows(input.weekday).forEach(function(r,i){var it=E('div');A(it,E('span','',['一','二','三','四','五','六','日'][i]),E('strong','',fmt(r.value)));A(week,it);});A(parent,week);}var duo=E('div','rc-two-columns');[['early','清晨'],['night','夜间']].forEach(function(d){if(input[d[0]]){var col=E('section');A(col,E('h3','',d[1]));rowBatches(col,input[d[0]],3,opt,function(n,source){ranking(n,source,3,true);});A(duo,col);}});A(parent,duo);}
-    else if(kind==='memes')switchContent(parent,['常见表达','大家常用的梗'],function(i,n){if(i){var all=rows(input.personal).filter(function(r){return r.text;});batched(n,all,6,opt,function(n,batch){var grid=E('div','rc-language-grid');batch.forEach(function(r){var card=E('article','rc-language-item');portrait(card,r.key,r.name);A(card,E('blockquote','',r.text),E('small','',value(r)));A(grid,card);});A(n,grid);if(!batch.length)empty(n);});}else expressionBatches(n,p,opt);});
+    else if(kind==='memes')switchContent(parent,['常见表达','群友常说'],function(i,n){if(i){var all=rows(input.personal).filter(function(r){return r.text;});batched(n,all,6,opt,function(n,batch){var grid=E('div','rc-language-grid');batch.forEach(function(r){var card=E('article','rc-language-item');portrait(card,r.key,r.name);A(card,E('blockquote','',r.text),E('small','',value(r)));A(grid,card);});A(n,grid);if(!batch.length)empty(n);});}else expressionBatches(n,p,opt);});
     else if(kind==='actions'){
       if(input.verbs){
         var strip=E('div','rc-action-words');

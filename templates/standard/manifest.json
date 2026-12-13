@@ -32389,7 +32389,7 @@
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "全群公认的梗，按出现次数排"
+          "default": "常用表达，按命中消息数排"
         },
         "showRanks": {
           "type": "bool",
@@ -32428,7 +32428,7 @@
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "全群公认的梗，按出现次数排"
+          "default": "常用表达，按命中消息数排"
         },
         "showRanks": {
           "type": "bool",
@@ -32467,7 +32467,7 @@
         "intro": {
           "type": "longtext",
           "label": "引导文案",
-          "default": "全群公认的梗，按出现次数排"
+          "default": "常用表达，按命中消息数排"
         },
         "showRanks": {
           "type": "bool",
@@ -37008,7 +37008,7 @@
       }
     },
     "recap-memes": {
-      "name": "群里常见的梗",
+      "name": "群里常说的话",
       "tier": "full",
       "renderer": "recap",
       "inputs": {
@@ -37028,19 +37028,19 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "群里\n常见的梗"
+          "default": "群里\n常说的话"
         },
         "subtitle": {
           "type": "longtext",
           "label": "默认页面说明",
-          "default": "有些话，打出来就知道在说什么。",
+          "default": "按消息条数排，看看这些话有多少人说过。",
           "hint": "编辑后的说明会显示在本屏。使用模板默认值时，已保存的旁白会优先展示。"
         }
       },
       "aiSlots": {
         "observation": {
           "label": "本屏短评",
-          "purpose": "从本屏提供的梗文本中抓一个具体词句作包袱，点评反复搬用或接梗的方式。不要写通用的这群人很会玩梗，不编造词的出处和含义，不罗列次数。",
+          "purpose": "选一句反复出现的话点评。区分日常应答和群内玩笑，不推断全群都认可的含义，不编造出处。",
           "position": "after-heading",
           "minChars": 8,
           "targetChars": 26,
@@ -37736,12 +37736,12 @@
         "title": {
           "type": "longtext",
           "label": "标题",
-          "default": "这几条\n有点长"
+          "default": "群里\n最长的消息"
         },
         "subtitle": {
           "type": "longtext",
           "label": "页面说明",
-          "default": "聊天框偶尔也会变成阅读理解。"
+          "default": "数一数，谁在一条消息里写的字最多。"
         }
       },
       "aiSlots": {},
