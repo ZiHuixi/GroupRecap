@@ -283,6 +283,86 @@ def test_template_does_not_absorb_a_second_use_in_the_same_message():
     assert absorb_family_fragments(source, usage, rows, mining, short, {}) == (source, usage)
 
 
+def test_template_mixed_usage_recounts_only_independent_short_positions():
+    from app.measure.datasets.culture_review import absorb_family_fragments
+    from app.measure.toolkit.shortmeme import ShortMemeOptions
+
+    first, second, part = '今晚一起看星光', '明晚一起看星光', '星光'
+    bodies = [first, second + part, part, part]
+    rows = [(str(i), i * 86400000, len(body), body, 0) for i, body in enumerate(bodies)]
+    variants = {name: [dict(message=i, spans=[(0, 7)])] for i, name in enumerate((first, second))}
+    mining = SimpleNamespace(family_records=[dict(candidateText=first, _memberEvidence=variants)],
+                             _source_documents={i: dict(message=i) for i in range(2)})
+    hits = {i: [dict(text=part, span=(j, j+2), left='', right='')
+                for j in range(len(body)) if body.startswith(part, j)] for i, body in enumerate(bodies)}
+    short = SimpleNamespace(_candidate_evidence={part: hits}, _source_options=ShortMemeOptions(min_occ=3),
+                            _source_documents={i: dict(body=body) for i, body in enumerate(bodies)})
+    source = [dict(text=first, count=2, source='family'), dict(text=part, count=4, source='short')]
+    usage = {first: {'0': 1, '1': 1}, part: {str(i): 1 for i in range(4)}}
+    evidence = {}
+    kept, people = absorb_family_fragments(source, usage, rows, mining, short, {}, evidence)
+    row = kept[1]
+    assert row['totalMessages'] == 4 and row['embeddedMessages'] == 2
+    assert row['count'] == row['senders'] == row['days'] == row['occurrences'] == row['bursts'] == 3
+    assert row['first_ts'] == 86400000 and row['top_share'] == 1/3
+    assert row['variants'] == [dict(text=part, count=3)]
+    assert people[part] == {'1': 1, '2': 1, '3': 1}
+    assert set(evidence[part]) == {1, 2, 3} and evidence[part][1] == ((7, 9, part),)
+    assert people[first] == usage[first] and len(usage[part]) == 4
+    short._source_options = ShortMemeOptions(min_occ=4)
+    kept, people = absorb_family_fragments(source, usage, rows, mining, short, {}, {})
+    assert len(kept) == 1 and part not in people
+
+
+def test_template_and_literal_count_a_shared_embedded_message_only_once():
+    from app.measure.datasets.culture_review import absorb_family_fragments
+    from app.measure.toolkit.shortmeme import ShortMemeOptions
+
+    whole, part = '今晚一起看星光', '星光'
+    bodies = ['漫天星光' + whole, part, part, part]
+    rows = [(str(i), i, len(body), body, 0) for i, body in enumerate(bodies)]
+    original = {i: [dict(text=part, span=(j, j+2), left='', right='')
+                    for j in range(len(body)) if body.startswith(part, j)] for i, body in enumerate(bodies)}
+    short = SimpleNamespace(_candidate_evidence={part: original}, _source_options=ShortMemeOptions(min_occ=3),
+                            _source_documents={i: dict(body=body) for i, body in enumerate(bodies)})
+    mining = SimpleNamespace(_source_documents={0: dict(message=0)}, family_records=[
+        dict(candidateText=whole, _memberEvidence={whole: [dict(message=0, spans=[(4, 11)])]})])
+    source = [dict(text=whole, count=1, source='family'),
+              dict(text=part, count=4, source='short', totalMessages=4, embeddedMessages=1,
+                   supportScope='review_positions')]
+    usage = {whole: {'0': 1}, part: {str(i): 1 for i in range(4)}}
+    evidence = {part: {i: [(*hits[-1]['span'], part)] for i, hits in original.items()}}
+    kept, people = absorb_family_fragments(source, usage, rows, mining, short, {}, evidence)
+    assert kept[1]['embeddedMessages'] == 1 and kept[1]['count'] == 3
+    assert set(evidence[part]) == {1, 2, 3} and '0' not in people[part]
+
+
+def test_ungrouped_long_windows_recheck_multiple_owners_and_retain_independent_uses():
+    from app.measure.datasets.culture_review import absorb_family_fragments
+
+    part = '星光格外明亮'
+    left, right = '今晚' + part, '此刻' + part
+    rows = [(str(i), i, len(body), body, 0) for i, body in enumerate((left, right, part, part))]
+    hits = {left: {0: [(0, 8)]}, right: {1: [(0, 8)]},
+            part: {0: [(2, 8)], 1: [(2, 8)], 2: [(0, 6)], 3: [(0, 6)]}}
+    mining = SimpleNamespace(_candidate_evidence=hits, family_options=SimpleNamespace(min_count=2))
+    source = [dict(text=name, count=1, source='A1', contains=[dict(text=part, n=1)])
+              for name in (left, right)]
+    source.append(dict(text=part, count=4, source='A2', score=99))
+    usage = {left: {'0': 1}, right: {'1': 1}, part: {str(i): 1 for i in range(4)}}
+    evidence = {}
+    kept, people = absorb_family_fragments(source, usage, rows, mining, None, {}, evidence)
+    assert kept[2]['count'] == kept[2]['embeddedMessages'] == 2 and 'score' not in kept[2]
+    assert kept[2]['totalMessages'] == 4 and people[part] == {'2': 1, '3': 1}
+    assert set(evidence[part]) == {2, 3}
+    mining.family_options.min_count = 3
+    kept, people = absorb_family_fragments(source, usage, rows, mining, None, {}, {})
+    assert len(kept) == 2 and part not in people
+    assert absorb_family_fragments(source, usage, rows, mining, None, {'addedMemes': [part]}, {}) == (source, usage)
+    hits[right] = {}
+    assert absorb_family_fragments(source, usage, rows, mining, None, {}, {}) == (source, usage)
+
+
 def _overlapping_windows():
     from collections import Counter
 

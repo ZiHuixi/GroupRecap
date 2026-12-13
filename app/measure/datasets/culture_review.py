@@ -326,71 +326,202 @@ def group_short_templates(candidates, usage, rows, mining, short, settings):
                     **grouped_usage}, evidence
 
 
-def absorb_family_fragments(candidates, usage, rows, mining, short, settings):
-    """Only absorb a fragment when every admitted span belongs to a longer template variant."""
-    protected = expression_rule_names(settings)
-    owners = {r['text']: r for r in candidates if r.get('source') == 'family' and r['text'] not in protected}
-    if not owners or not getattr(mining, '_source_documents', None):
-        return candidates, usage
-    families = {f['candidateText']: f for f in getattr(mining, 'family_records', ())
-                if f.get('candidateText') in owners and f.get('_memberEvidence')}
-    if not families:
-        return candidates, usage
+def _partition_owned_hits(db, residual, row, rows, mining, short, usage, prior, allowed):
+    from .culture_groups import _literal_spans
 
-    removed, additions = set(), defaultdict(list)
+    name = row['text']
+    is_short = row['source'] == 'short'
+    raw_hits = (short if is_short else mining)._candidate_evidence.get(name, {})
+    evidence = prior if prior is not None else raw_hits
+    if not evidence or len(evidence) != row['count']:
+        return None
+    residual.execute('DELETE FROM hits')
+    db.execute('DELETE FROM parts')
+    senders, frames = Counter(), Counter()
+    independent = embedded = links = 0
+    previous_overlap = row.get('embeddedMessages', 0) + row['count'] - row.get('totalMessages', row['count'])
+    for ordinal, (pos, hits) in enumerate(evidence.items()):
+        check_work(ordinal)
+        if not hits or not 0 <= pos < len(rows):
+            return None
+        sender, _, _, body, _ = rows[pos]
+        senders[sender] += 1
+        if is_short:
+            source_hits = raw_hits.get(pos, ()) if prior is not None else hits
+            matches = {tuple(hit['span']): hit for hit in source_hits}
+        if prior is not None:
+            spans = hits
+        elif is_short:
+            spans = [(left, right, hit['text']) for (left, right), hit in matches.items()]
+        else:
+            bounds = _literal_spans(body, name, hits)
+            if not bounds:
+                return None
+            spans = [(left, right, body[left:right]) for left, right in bounds]
+        if any(not 0 <= left < right <= len(body) or body[left:right] != form for left, right, form in spans):
+            return None
+
+        # Raw variants at the same location can be nested. Test the maximal
+        # spellings, preserving a second use elsewhere in the same message.
+        owners = db.execute('SELECT owner,start,end FROM hits WHERE position=?', (pos,)).fetchall()
+        covered, rest = set(), []
+        for left, right, form in _outer(spans):
+            hosts = {owner for owner, start, end in owners
+                     if (allowed is None or owner in allowed) and start <= left and right <= end
+                     and end-start > right-left}
+            if hosts:
+                covered.update(hosts)
+            else:
+                rest.append((left, right, form))
+        if covered:
+            db.executemany('INSERT INTO parts VALUES(?,?)', ((owner, pos) for owner in covered))
+            # Literal reconciliation may already have counted this message
+            # as embedded while retaining an independent position.
+            already = False
+            if previous_overlap:
+                original = getattr(short, '_candidate_evidence', {}).get(name, {}).get(pos, ())
+                if not original:
+                    return None
+                remaining = {(left, right) for left, right, _ in spans}
+                already = any((left, right) not in remaining for left, right, _ in
+                              _outer((*hit['span'], hit['text']) for hit in original))
+            embedded += not already
+        if rest:
+            independent += 1
+            if is_short:
+                doc = getattr(short, '_source_documents', {}).get(pos)
+                if not doc or doc['body'] != body:
+                    return None
+                links += bool(doc.get('link'))
+                chosen = max((matches[left, right] for left, right, _ in rest),
+                             key=lambda h: (len(h['text']), h['text']))
+                frames[chosen['left'], chosen['right']] += 1
+            for left, right, form in rest:
+                _record_hit(residual, rows, name, pos, left, right, form)
+    if senders != usage.get(name) or not db.execute('SELECT 1 FROM parts LIMIT 1').fetchone():
+        return None
+    return independent, row.get('embeddedMessages', 0) + embedded, frames, links
+
+
+def _independent_use(db, row, mining, short, independent, frames, links):
+    if not independent:
+        return None
+    if row['source'] == 'short':
+        from .culture_groups import _independent_candidate
+        return _independent_candidate(db, row, mining, short, independent, frames, links)
+    if independent < mining.family_options.min_count:
+        return None
+    projected, people, evidence = _project_hits(db, mining, source=row['source'])
+    name = row['text']
+    updated = dict(row, **projected[name])
+    for key in ('score', 'cohesion', 'fixedness', 'burst_duration_h', 'self_ratio', 'end_ratio'):
+        updated.pop(key, None)
+    return updated, people[name], evidence[name]
+
+
+def absorb_family_fragments(candidates, usage, rows, mining, short, settings, review_evidence=None):
+    """Reconcile templates, then examine long windows with multiple remaining owners."""
+    protected = expression_rule_names(settings)
+    eligible = {r['text']: r for r in candidates if r['text'] not in protected}
+    families = {f['candidateText']: f for f in getattr(mining, 'family_records', ())
+                if eligible.get(f.get('candidateText'), {}).get('source') == 'family' and f.get('_memberEvidence')}
+    if families and getattr(mining, '_source_documents', None):
+        candidates, usage = _absorb_fragments(candidates, usage, rows, mining, short, protected, review_evidence,
+                                              {name: eligible[name] for name in families}, families)
+
+    # The long miner keeps common trunks until it has grouped their expansions.
+    # Only reconsider ungrouped windows with several surviving literal owners.
+    windows = {r['text'] for r in candidates if r.get('source') == 'A2'
+               and r['text'] not in protected and not r.get('supportScope')}
+    links, literals = defaultdict(set), {}
+    for row in candidates:
+        name = row['text']
+        if name in protected or row.get('source') not in ('A1', 'A2') or row.get('supportScope'):
+            continue
+        for part in row.get('contains', ()):
+            term = part['text']
+            if term in windows and term != name and term in name:
+                links[term].add(name)
+                literals[name] = row
+    targets = {term: names for term, names in links.items() if len(names) > 1}
+    if not targets or not getattr(mining, '_candidate_evidence', None):
+        return candidates, usage
+    owners = {name: literals[name] for names in targets.values() for name in names}
+    return _absorb_fragments(candidates, usage, rows, mining, short, protected, review_evidence,
+                             owners, {}, targets)
+
+
+def _absorb_fragments(candidates, usage, rows, mining, short, protected, review_evidence,
+                      owners, families, targets=None):
+    removed, additions, replacements = set(), defaultdict(list), {}
+    people = dict(usage)
     with observation_db() as db:
         db.executescript(_HIT_TABLES + """
             CREATE INDEX coverage ON hits(position,start,end);
             CREATE TEMP TABLE parts(owner TEXT,position INTEGER,PRIMARY KEY(owner,position)) WITHOUT ROWID;""")
 
-        def complete(row, table):
-            counts = dict(db.execute(f'''SELECT sender,count(*) FROM messages WHERE position IN
-                (SELECT position FROM {table}) GROUP BY sender'''))
+        def complete(row):
+            counts = dict(db.execute('''SELECT sender,count(*) FROM messages WHERE position IN
+                (SELECT position FROM owner_seen) GROUP BY sender'''))
             return bool(counts) and sum(counts.values()) == row['count'] and counts == usage.get(row['text'])
 
-        for name, family in families.items():
+        valid = set()
+        for name in owners:
+            family = families.get(name)
             db.execute('DELETE FROM owner_seen')
             try:
                 for pos, form, left, right in _admitted_spans(owners[name], rows, mining, short, family, None):
                     _record_hit(db, rows, name, pos, left, right, form)
                     db.execute('INSERT OR IGNORE INTO owner_seen VALUES(?)', (pos,))
-                if complete(owners[name], 'owner_seen'):
+                if complete(owners[name]):
+                    valid.add(name)
                     continue
             except (ExpressionReviewError, KeyError, IndexError):
                 pass
             db.execute('DELETE FROM hits WHERE owner=?', (name,))
-        if not db.execute('SELECT 1 FROM hits LIMIT 1').fetchone():
+        if not valid:
             return candidates, usage
 
-        for row in candidates:
-            name, source = row['text'], row.get('source')
-            if (source not in ('A1', 'A2', 'shared', 'short') or name in protected
-                    or row.get('supportScope') or _whole_forms(row)
-                    or not getattr(short if source == 'short' else mining, '_candidate_evidence', None)):
-                continue
-            db.execute('DELETE FROM parts')
-            try:
-                spans = _admitted_spans(row, rows, mining, short, None, None)
-                for index, (pos, form, left, right) in enumerate(spans):
-                    check_work(index)
-                    if source == 'short' and (not 0 <= pos < len(rows) or rows[pos][3][left:right] != form):
-                        break
-                    matches = db.execute('''SELECT DISTINCT owner,position FROM hits
-                        WHERE position=? AND start<=? AND end>=? AND end-start>?''',
-                        (pos, left, right, right-left)).fetchall()
-                    if not matches:
-                        break
-                    db.executemany('INSERT OR IGNORE INTO parts VALUES(?,?)', matches)
+        with observation_db() as residual:
+            residual.executescript(_HIT_TABLES)
+            for row in candidates:
+                name, source = row['text'], row.get('source')
+                if (source not in ('A1', 'A2', 'shared', 'short') or name in protected
+                        or _whole_forms(row)
+                        or not getattr(short if source == 'short' else mining, '_candidate_evidence', None)):
+                    continue
+                allowed = targets.get(name) if targets is not None else None
+                if targets is not None and (not allowed or not allowed <= valid):
+                    continue
+                prior = (review_evidence or {}).get(name)
+                if row.get('supportScope') and (not prior or 'embeddedMessages' not in row):
+                    continue
+                try:
+                    result = _partition_owned_hits(db, residual, row, rows, mining, short, usage, prior, allowed)
+                except (KeyError, IndexError):
+                    continue
+                if not result:
+                    continue
+                independent, embedded, frames, links = result
+                options = (getattr(short, '_source_options', None) if source == 'short'
+                           else getattr(mining, 'family_options', None))
+                if independent and (review_evidence is None or not options):
+                    continue
+                retained = _independent_use(residual, row, mining, short, independent, frames, links)
+                if retained:
+                    updated, people[name], review_evidence[name] = retained
+                    updated.update(totalMessages=row.get('totalMessages', row['count']), embeddedMessages=embedded)
+                    replacements[name] = updated
                 else:
-                    if complete(row, 'parts'):
-                        removed.add(name)
-                        for owner, n in db.execute('SELECT owner,count(*) FROM parts GROUP BY owner'):
-                            additions[owner].append(dict(text=name, n=n))
-            except (ExpressionReviewError, KeyError, IndexError):
-                continue
+                    removed.add(name)
+                    if review_evidence is not None:
+                        review_evidence.pop(name, None)
+                for owner, n in db.execute('SELECT owner,count(*) FROM parts GROUP BY owner'):
+                    additions[owner].append(dict(text=name, n=n))
     kept = []
     for row in candidates:
         name = row['text']
+        row = replacements.get(name, row)
         if name in additions:
             existing = {part['text']: part for part in row.get('contains', ())}
             for part in additions[name]:
@@ -398,7 +529,7 @@ def absorb_family_fragments(candidates, usage, rows, mining, short, settings):
             row = dict(row, contains=list(existing.values()))
         if name not in removed:
             kept.append(row)
-    return kept, {name: counts for name, counts in usage.items() if name not in removed}
+    return kept, {name: counts for name, counts in people.items() if name not in removed}
 
 
 def apply_expression_rules(candidates, usage, families, rows, mining, short, settings, *, original_texts=None, admitted_evidence=None):

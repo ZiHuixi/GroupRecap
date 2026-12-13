@@ -412,7 +412,8 @@ class CultureDataset:
                 candidates, usage, rows, mining, short, settings, review_evidence)
             candidates, usage = restore_whole_spellings(
                 candidates, usage, rows, mining, short, settings, review_evidence)
-            candidates, usage = absorb_family_fragments(candidates, usage, rows, mining, short, settings)
+            candidates, usage = absorb_family_fragments(
+                candidates, usage, rows, mining, short, settings, review_evidence)
             manual = any(settings.get(key) for key in ('mergedMemes', 'splitMemes', 'addedMemes'))
             if manual:
                 candidates, usage, families, review_evidence = apply_expression_rules(
