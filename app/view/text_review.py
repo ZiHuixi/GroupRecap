@@ -183,6 +183,18 @@ def candidates(snapshot):
         if domain == 'meme':
             if extra.get('supportScope') in {'validated_bodies', 'review_positions'}:
                 row['supportScope'] = extra['supportScope']
+            if _number(extra.get('embeddedMessages')) and _number(extra.get('totalMessages')):
+                overlap = count + extra['embeddedMessages'] - extra['totalMessages']
+                reason = (f"共命中 {extra['totalMessages']} 条，其中 {extra['embeddedMessages']} 条嵌入长表达，"
+                          f"按独立使用的 {count} 条排名。")
+                if overlap > 0:
+                    reason += f'其中 {overlap} 条同时有两种用法。'
+                _append_unique(row['reasons'], reason)
+            if extra.get('reuse_episodes') == 1 and extra.get('senders', 0) > 1:
+                _append_unique(row['reasons'], '多人使用集中在同一轮，可能是临时接话或集中回复。')
+            elif (extra.get('days', 0) >= 3 and extra.get('reuse_episodes', 0) >= 3
+                  and extra.get('senders', 0) >= 3 and extra.get('top_share', 1) <= 0.5):
+                _append_unique(row['reasons'], '多人跨日反复使用。可对照原文，区分日常应答和群内约定的说法。')
             if extra.get('source') == 'short_template':
                 template = extra['template']
                 _append_unique(row['reasons'], f'按「{template}」归并。同一位置只计较完整的写法，组内每条消息计一次，以命中消息最多的写法为代表。')

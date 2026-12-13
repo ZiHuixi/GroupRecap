@@ -96,6 +96,8 @@ MEME_CANDIDATE = obj(
     contains=seq(obj(text=TEXT, n=INTEGER, senders=INTEGER, occurrences=INTEGER,
                      first_ts=INTEGER, last_ts=INTEGER)),
     occurrences=INTEGER,
+    totalMessages=INTEGER,
+    embeddedMessages=INTEGER,
     reuse_episodes=INTEGER,
     frame_share=NUMBER,
     frame=TEXT,

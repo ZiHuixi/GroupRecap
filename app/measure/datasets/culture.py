@@ -406,7 +406,8 @@ class CultureDataset:
             candidates, usage, review_evidence = group_short_templates(
                 candidates, usage, rows, mining, short, settings)
             before = len(candidates)
-            candidates, usage = absorb_literal_fragments(candidates, usage, rows, mining, short, settings)
+            candidates, usage = absorb_literal_fragments(
+                candidates, usage, rows, mining, short, settings, review_evidence)
             manual = any(settings.get(key) for key in ('mergedMemes', 'splitMemes', 'addedMemes'))
             if manual:
                 candidates, usage, families, review_evidence = apply_expression_rules(

@@ -169,6 +169,34 @@ def test_literal_fragments_require_full_position_evidence_and_respect_correction
     assert reconcile({0: [inside, dict(text=part, span=(8, 12))]}) == (candidates, usage)
 
 
+def test_short_residual_rechecks_support_and_keeps_same_message_outside_span():
+    from app.measure.datasets.culture_groups import absorb_literal_fragments
+    from app.measure.toolkit.shortmeme import ShortMemeOptions
+
+    term, whole = '星光', '今晚一起看星光'
+    texts = [whole, whole + term, term, term]
+    rows = [(str(i), i * 86400000, len(body), body, 0) for i, body in enumerate(texts)]
+    mining = SimpleNamespace(_candidate_evidence={whole: {i: [(0, len(whole))] for i in range(2)}})
+    matches = {i: [dict(text=term, span=(j, j+2), left='', right='')
+                   for j in range(len(body)) if body.startswith(term, j)] for i, body in enumerate(texts)}
+    short = SimpleNamespace(_candidate_evidence={term: matches},
+        _source_documents={i: dict(body=body) for i, body in enumerate(texts)},
+        _source_options=ShortMemeOptions(min_occ=3))
+    source = [dict(text=whole, count=2, source='A1', contains=[]),
+              dict(text=term, count=4, senders=4, source='short', variants=[dict(text=term, count=4)])]
+    usage = {whole: {'0': 1, '1': 1}, term: {str(i): 1 for i in range(4)}}
+    evidence = {}
+    kept, people = absorb_literal_fragments(source, usage, rows, mining, short, {}, evidence)
+    assert kept[0]['contains'][0]['n'] == 2
+    assert kept[1]['count'] == kept[1]['occurrences'] == kept[1]['days'] == 3
+    assert kept[1]['totalMessages'] == 4 and kept[1]['embeddedMessages'] == 2
+    assert people[term] == {'1': 1, '2': 1, '3': 1}
+    assert evidence[term][1] == ((7, 9, term),)
+    short._source_options = ShortMemeOptions(min_occ=4)
+    kept, people = absorb_literal_fragments(source, usage, rows, mining, short, {}, {})
+    assert len(kept) == 1 and term not in people
+
+
 def _overlapping_windows():
     from collections import Counter
 

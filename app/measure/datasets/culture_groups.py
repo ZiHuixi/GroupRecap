@@ -403,50 +403,125 @@ def reconcile_expression_groups(candidates, mining, short, rows, usage, families
     return projected, {name: counts for name, counts in changed_usage.items() if name in allowed}, projected_families, diagnostics
 
 
-def _covered_by_literal(row, host, hits, positions, rows, usage):
-    """Certify the short miner's raw spans against one admitted long literal."""
+def _literal_spans(raw, name, owners):
     from ..toolkit.memes import normalization_map
 
-    if not hits or len(hits) != row['count'] or len(positions) != host['count']:
+    if not owners:
+        return ()
+    body, offsets = normalization_map(raw)
+    spans = []
+    for start, end in owners:
+        if not 0 <= start < end <= len(body) or body[start:end] != name:
+            return None
+        spans.append((offsets[start][0], offsets[end - 1][1]))
+    return spans
+
+
+def _is_short_variant(host, row, positions, hits, rows):
+    """Require the entire literal to be an observed spelling at the same positions."""
+    if (not positions or len(positions) != host['count'] or len(hits) != row['count']
+            or len(hits) <= len(positions)):
+        return False
+    for ordinal, (index, owners) in enumerate(positions.items()):
+        check_work(ordinal)
+        if not 0 <= index < len(rows):
+            return False
+        raw = rows[index][3]
+        spans = _literal_spans(raw, host['text'], owners)
+        forms = [hit for hit in hits.get(index, ()) if hit['text'] != row['text']
+                 and raw[slice(*hit['span'])] == hit['text'] and _norm(hit['text']) == host['text']]
+        if not spans or not all(any(hit['span'][0] == start and hit['span'][1] >= end
+                                   for hit in forms) for start, end in spans):
+            return False
+    return True
+
+
+def _partition_literal(db, row, hits, positions, rows, usage, short):
+    """Count the covered portion and spool only independently admitted positions."""
+    from .culture_review import _record_hit
+
+    if not hits or len(hits) != row['count']:
         return None
-    senders, spellings = Counter(), Counter()
-    occurrences = 0
-    first = last = None
+    senders, spellings, frames = Counter(), Counter(), Counter()
+    fragments, people = {}, defaultdict(set)
+    embedded = independent = links = 0
     for ordinal, (index, matches) in enumerate(hits.items()):
         check_work(ordinal)
-        owners = positions.get(index)
-        if not owners or not matches or not 0 <= index < len(rows):
+        if not matches or not 0 <= index < len(rows):
             return None
         sender, ts, _, raw, _ = rows[index]
-        body, offsets = normalization_map(raw)
-        spans = [(offsets[start][0], offsets[end - 1][1]) for start, end in owners
-                 if 0 <= start < end <= len(body) and body[start:end] == host['text']]
-        if not spans:
-            return None
-        distinct = set()
+        spans = {}
+        for name, support in positions.items():
+            found = _literal_spans(raw, name, support.get(index))
+            if found is None:
+                return None
+            if found:
+                spans[name] = found
+        distinct = {}
         for match in matches:
             left, right = match['span']
-            if (not 0 <= left < right <= len(raw) or raw[left:right] != match['text']
-                    or not any(start <= left and right <= end for start, end in spans)):
+            if not 0 <= left < right <= len(raw) or raw[left:right] != match['text']:
                 return None
-            distinct.add((left, right))
-        # Several boundary completions can point at one raw occurrence.
+            distinct[left, right] = match
         spellings.update({match['text'] for match in matches})
-        occurrences += len(_outer(distinct))
         senders[sender] += 1
-        first = ts if first is None else min(first, ts)
-        last = ts if last is None else max(last, ts)
+        covered, rest = Counter(), []
+        for left, right in _outer(distinct):
+            owners = [name for name, intervals in spans.items()
+                      if any(start <= left and right <= end for start, end in intervals)]
+            if owners:
+                covered.update(owners)
+            else:
+                rest.append(distinct[left, right])
+        embedded += bool(covered)
+        for name, count in covered.items():
+            people[name].add(sender)
+            part = fragments.setdefault(name, dict(text=row['text'], n=0, occurrences=0, first_ts=ts, last_ts=ts))
+            part['n'] += 1
+            part['occurrences'] += count
+            part['senders'] = len(people[name])
+            part['first_ts'] = min(ts, part['first_ts'])
+            part['last_ts'] = max(ts, part['last_ts'])
+        if rest:
+            independent += 1
+            doc = getattr(short, '_source_documents', {}).get(index)
+            if not doc or doc['body'] != raw:
+                return None
+            links += bool(doc.get('link'))
+            chosen = max(rest, key=lambda hit: (len(hit['text']), hit['text']))
+            frames[chosen['left'], chosen['right']] += 1
+            for hit in rest:
+                _record_hit(db, rows, row['text'], index, *hit['span'], hit['text'])
     expected = {entry['text']: entry['count'] for entry in row.get('variants', ())}
-    if ((expected and spellings != expected) or len(senders) != row['senders']
+    if (not embedded or (expected and spellings != expected) or len(senders) != row['senders']
             or senders != usage.get(row['text'])):
         return None
-    return dict(text=row['text'], n=len(hits), senders=len(senders),
-                occurrences=occurrences, first_ts=first, last_ts=last)
+    return fragments, embedded, independent, frames, links
 
 
-def absorb_literal_fragments(candidates, usage, rows, mining, short, settings):
-    """A short form with even one independent occurrence keeps its own evidence."""
-    from .culture_review import expression_rule_names
+def _independent_candidate(db, row, mining, short, independent, frames, links):
+    from .culture_review import _project_hits
+
+    options = short._source_options
+    if independent < options.min_occ:
+        return None
+    frame, hits = frames.most_common(1)[0]
+    share, ratio = hits / independent, links / independent
+    if (share < options.min_frame_share and not row.get('boundary_completion')) or ratio >= options.max_link_ratio:
+        return None
+    projected, people, evidence = _project_hits(db, mining, source='short')
+    name = row['text']
+    residual = projected[name]
+    if residual['senders'] < options.min_senders:
+        return None
+    updated = dict(row, **residual, frame_share=share, frame='%s◇%s' % frame, link_ratio=ratio)
+    return updated, people[name], evidence[name]
+
+
+def absorb_literal_fragments(candidates, usage, rows, mining, short, settings, review_evidence=None):
+    """Reconcile admitted spellings before projecting group and personal counts."""
+    from .culture_review import _HIT_TABLES, _project_hits, expression_rule_names
+    from .culture_support import observation_db
     from ..toolkit.matching import PhraseMatcher
 
     admitted = getattr(mining, '_candidate_evidence', None)
@@ -454,36 +529,88 @@ def absorb_literal_fragments(candidates, usage, rows, mining, short, settings):
     if not admitted or not raw_hits:
         return candidates, usage
     protected = expression_rule_names(settings)
+    literals = {row['text']: row for row in candidates if row.get('source') in ('A1', 'A2')
+                and row['text'] not in protected and not row.get('supportScope')}
     fragments = {row['text']: row for row in candidates
                  if row.get('source') == 'short' and row['text'] not in protected}
-    if not fragments:
+    sources = {row['text']: row for row in getattr(short, 'candidates', ()) if row['text'] in literals}
+    if not literals or not (fragments or sources):
         return candidates, usage
-    matcher = PhraseMatcher(fragments)
-    absorbed, additions = set(), defaultdict(list)
-    for ordinal, host in enumerate(candidates):
+
+    absorbed, replacements, additions = set(), {}, defaultdict(list)
+    aliases = defaultdict(set)
+    for term, row in fragments.items():
+        forms = {_norm(variant['text']) for variant in row.get('variants', ())}
+        for name in sorted((forms & literals.keys()) - {term}):
+            if _is_short_variant(literals[name], row, admitted.get(name, {}), raw_hits.get(term, {}), rows):
+                aliases[term].add(name)
+                absorbed.add(name)
+
+    matcher = PhraseMatcher({**fragments, **sources})
+    hosts = defaultdict(list)
+    for ordinal, name in enumerate(literals):
         check_work(ordinal)
-        name = host['text']
-        if host.get('source') not in ('A1', 'A2') or name in protected:
+        if name not in absorbed:
+            for term in sorted(matcher.matches(name) - {name} - absorbed):
+                hosts[term].append(name)
+    changed_usage = dict(usage)
+    for term, owners in hosts.items():
+        # Count the union of covered messages, even for several distinct continuations.
+        if len(owners) > MAX_GROUP_VARIANTS:
             continue
-        for term in sorted(matcher.matches(name) - absorbed):
-            row = fragments[term]
-            if row['count'] > host['count']:
+        positions = {name: admitted.get(name, {}) for name in owners}
+        if any(len(support) != literals[name]['count'] for name, support in positions.items()):
+            continue
+        row = fragments.get(term) or sources[term]
+        original = usage if term in fragments else short.usage
+        with observation_db() as db:
+            db.executescript(_HIT_TABLES)
+            parts = _partition_literal(db, row, raw_hits.get(term, {}), positions, rows, original, short)
+            if not parts:
                 continue
-            fragment = _covered_by_literal(row, host, raw_hits.get(term, {}), admitted.get(name, {}), rows, usage)
-            if fragment:
+            covered, embedded, independent, frames, links = parts
+            if term in sources:
+                # A separately qualified long-miner row can have a lower gate.
+                # Only annotate it when both miners agree on every residual span.
+                support = admitted.get(term, {})
+                if len(support) != independent or independent != literals[term]['count']:
+                    continue
+                if any(_literal_spans(rows[i][3], term, spans) != list(db.execute(
+                        'SELECT start,end FROM hits WHERE owner=? AND position=? ORDER BY start,end', (term, i)))
+                       for i, spans in support.items()):
+                    continue
+                updated = dict(literals[term])
+                if review_evidence is not None:
+                    _, _, evidence = _project_hits(db, mining)
+                    review_evidence[term] = evidence[term]
+                    updated['supportScope'] = 'review_positions'
+            elif independent:
+                if review_evidence is None or not getattr(short, '_source_options', None):
+                    continue
+                result = _independent_candidate(db, row, mining, short, independent, frames, links)
+                if result:
+                    updated, changed_usage[term], review_evidence[term] = result
+                else:
+                    absorbed.add(term)
+            else:
                 absorbed.add(term)
-                if not any(part['text'] == term for part in host['contains']):
+            if term in absorbed:
+                absorbed.difference_update(aliases[term])
+            else:
+                updated.update(totalMessages=row['count'], embeddedMessages=embedded)
+                replacements[term] = updated
+            for name, fragment in covered.items():
+                if not any(part['text'] == term for part in literals[name]['contains']):
                     additions[name].append(fragment)
-    if not absorbed:
-        return candidates, usage
     kept = []
     for row in candidates:
         name = row['text']
+        row = replacements.get(name, row)
         if name in additions:
             row = dict(row, contains=[*row['contains'], *additions[name]])
         if name not in absorbed:
             kept.append(row)
-    return kept, {name: counts for name, counts in usage.items() if name not in absorbed}
+    return kept, {name: counts for name, counts in changed_usage.items() if name not in absorbed}
 
 
 def private_short_data(mining):

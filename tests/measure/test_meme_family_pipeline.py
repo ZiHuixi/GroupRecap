@@ -81,6 +81,48 @@ def test_toolkit_slogan_has_one_admitted_expression_across_miners():
     assert result['measures']['meme.verdicts']['main']['facts']['total'] == len(group)
 
 
+def test_mixed_literal_uses_independent_messages_for_rank_people_and_review(tmp_path):
+    texts = ['球可以输，夜宵不能少'] * 37 + ['夜宵不能少'] * 8
+    messages = [msg(msg_id=str(i), seq=i+1, ts=1793080800000 + i * 3600000,
+                    sender=user(str(10001+i % 4), '成员'), elements=[text_element(body)])
+                for i, body in enumerate(texts)]
+    export = load_export(str(write_export(tmp_path, messages)))
+    session = AnalysisSession(export, build_identity_index(export.messages), 'mixed')
+    result = session.run('mixed', item_ids=['meme.hot', 'meme.stats'])
+    assert not session.engine.errors
+    term = '夜宵不能少'
+    hot = result['measures']['meme.hot']
+    group = hot['main']['rows']
+    assert group['球可以输夜宵不能少']['v'] == 37
+    assert group[term]['v'] == 8
+    assert group[term]['x']['totalMessages'] == 45
+    assert group[term]['x']['embeddedMessages'] == 37
+    assert set(session.expression_review_evidence(result)[term]) == set(range(37, 45))
+    assert [entry['count'] for person in hot['personal']['rows'].values()
+            for entry in person['x']['top'] if entry['text'] == term] == [2]*4
+    row = next(row for row in candidates(result) if row['word'] == term)
+    assert any('独立使用的 8 条' in reason for reason in row['reasons'])
+
+
+def test_observed_short_spellings_absorb_exact_variants_but_preserve_negation(tmp_path):
+    forms = ['明天一定', '明天一定！', '明天一定啊', '明天一定哈哈哈', '明天一定去', '明天一定不去']
+    messages = [msg(msg_id=str(i), seq=i+1, ts=1793080800000 + i * 3600000,
+                    sender=user(str(10001+i % 4), '成员'), elements=[text_element(body)])
+                for i, body in enumerate(forms * 17)]
+    export = load_export(str(write_export(tmp_path, messages)))
+    session = AnalysisSession(export, build_identity_index(export.messages), 'variants')
+    result = session.run('variants', item_ids=['meme.hot', 'meme.stats'])
+    assert not session.engine.errors
+    group = result['measures']['meme.hot']['main']['rows']
+    assert {name: cell['v'] for name, cell in group.items()} == {
+        '明天一定': 68, '明天一定去': 17, '明天一定不去': 17}
+    assert {row['word'] for row in candidates(result) if row['domain'] == 'meme'} == set(group)
+    assert group['明天一定']['x']['embeddedMessages'] == 34
+    assert sum(row['count'] for row in group['明天一定']['x']['senderSamples']) == 68
+    assert set(session.expression_review_evidence(result)['明天一定']) == {
+        i for i in range(len(messages)) if i % 6 < 4}
+
+
 def test_short_expression_reaches_report_and_audit_as_one_item(tmp_path):
     texts = ['笑死了'] * 24 + ['笑死我了'] * 16
     messages = [msg(msg_id=str(i), seq=i + 1, ts=1793080800000 + i * 86400000,
