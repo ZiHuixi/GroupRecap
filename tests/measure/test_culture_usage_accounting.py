@@ -363,6 +363,44 @@ def test_ungrouped_long_windows_recheck_multiple_owners_and_retain_independent_u
     assert absorb_family_fragments(source, usage, rows, mining, None, {}, {}) == (source, usage)
 
 
+def test_normalized_spelling_union_requires_a_shared_position_and_preserves_separate_records():
+    from app.measure.datasets.culture_review import reconcile_spellings
+
+    key, form = '看x星光', '看Ｘ星光'
+    rows = [('a', 1, 4, form, 0), ('b', 2, 4, key, 0), ('c', 3, 4, form, 0)]
+    source = [dict(text=key, count=2, source='A2'), dict(text=form, count=2, source='short')]
+    usage = {key: {'a': 1, 'b': 1}, form: {'a': 1, 'c': 1}}
+    mining = SimpleNamespace(_candidate_evidence={key: {0: [(0, 4)], 1: [(0, 4)]}})
+    hits = {i: [dict(text=form, span=(0, 4))] for i in (0, 2)}
+    short = SimpleNamespace(_candidate_evidence={form: hits})
+    evidence = {}
+    kept, people = reconcile_spellings(source, usage, rows, mining, short, {}, evidence)
+    assert len(kept) == 1 and kept[0]['count'] == kept[0]['occurrences'] == 3
+    assert {v['text']: v['count'] for v in kept[0]['variants']} == {form: 2, key: 1}
+    assert people == {key: {'a': 1, 'b': 1, 'c': 1}} and set(evidence[key]) == {0, 1, 2}
+    assert reconcile_spellings(source, usage, rows, mining, short, {'addedMemes': [form]}, {}) == (source, usage)
+    # Same sender and message but two different positions do not authorize a union.
+    rows[0] = ('a', 1, 8, key + form, 0)
+    hits[0][0]['span'] = (4, 8)
+    assert reconcile_spellings(source, usage, rows, mining, short, {}, {}) == (source, usage)
+
+
+def test_short_miner_can_own_a_longer_raw_spelling():
+    from app.measure.datasets.culture_review import reconcile_spellings
+
+    term, whole = '看x星光', '今晚看X星光'
+    rows = [('a', 1, 6, whole, 0), ('b', 2, 4, term, 0)]
+    source = [dict(text=term, count=2, source='A2'), dict(text=whole, count=1, source='short')]
+    usage = {term: {'a': 1, 'b': 1}, whole: {'a': 1}}
+    mining = SimpleNamespace(_candidate_evidence={term: {0: [(2, 6)], 1: [(0, 4)]}},
+                             family_options=SimpleNamespace(min_count=1))
+    short = SimpleNamespace(_candidate_evidence={whole: {0: [dict(text=whole, span=(0, 6))]}})
+    evidence = {}
+    kept, people = reconcile_spellings(source, usage, rows, mining, short, {}, evidence)
+    assert kept[0]['count'] == kept[0]['embeddedMessages'] == 1 and kept[0]['totalMessages'] == 2
+    assert people[term] == {'b': 1} and evidence[term] == {1: ((0, 4, term),)}
+
+
 def _overlapping_windows():
     from collections import Counter
 

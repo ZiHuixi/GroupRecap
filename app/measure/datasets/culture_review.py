@@ -1,5 +1,6 @@
 """Group and edit expressions using admitted message positions."""
 import re
+import unicodedata
 from collections import Counter, defaultdict
 from itertools import groupby
 
@@ -471,6 +472,10 @@ def _absorb_fragments(candidates, usage, rows, mining, short, protected, review_
             db.execute('DELETE FROM owner_seen')
             try:
                 for pos, form, left, right in _admitted_spans(owners[name], rows, mining, short, family, None):
+                    if owners[name]['source'] == 'short' and (
+                            not 0 <= pos < len(rows) or not 0 <= left < right <= len(rows[pos][3])
+                            or rows[pos][3][left:right] != form or _spelling(form) != _spelling(name)):
+                        raise ExpressionReviewError('短语变体与命中位置不一致')
                     _record_hit(db, rows, name, pos, left, right, form)
                     db.execute('INSERT OR IGNORE INTO owner_seen VALUES(?)', (pos,))
                 if complete(owners[name]):
@@ -530,6 +535,85 @@ def _absorb_fragments(candidates, usage, rows, mining, short, protected, review_
         if name not in removed:
             kept.append(row)
     return kept, {name: counts for name, counts in people.items() if name not in removed}
+
+
+def _spelling(text):
+    return unicodedata.normalize('NFKC', text).lower()
+
+
+def _same_spelling_union(db, pair, usage, rows, mining, short):
+    """Both miners must point at the same raw interval at least once."""
+    key, alias = (row['text'] for row in pair)
+    for row in pair:
+        name = row['text']
+        spans = _admitted_spans(row, rows, mining, short, None, None)
+        for index, (pos, form, left, right) in enumerate(spans):
+            check_work(index)
+            if not 0 <= pos < len(rows) or not 0 <= left < right <= len(rows[pos][3]):
+                return None
+            raw = rows[pos][3][left:right]
+            if _spelling(raw) != key or (row['source'] == 'short' and form != raw):
+                return None
+            _record_hit(db, rows, name, pos, left, right, raw)
+        counts = dict(db.execute("""SELECT sender,count(*) FROM messages WHERE position IN
+            (SELECT position FROM hits WHERE owner=?) GROUP BY sender""", (name,)))
+        if sum(counts.values()) != row['count'] or counts != usage.get(name):
+            return None
+    if not db.execute("""SELECT 1 FROM hits a JOIN hits b USING(position,start,end)
+                         WHERE a.owner=? AND b.owner=? LIMIT 1""", (key, alias)).fetchone():
+        return None
+    db.execute('UPDATE OR IGNORE hits SET owner=? WHERE owner=?', (key, alias))
+    db.execute('DELETE FROM hits WHERE owner=?', (alias,))
+    return _project_hits(db, mining, source=pair[0]['source'])
+
+
+def reconcile_spellings(candidates, usage, rows, mining, short, settings, evidence):
+    """Resolve literal spelling differences without assuming a miner's length order."""
+    if not getattr(short, '_candidate_evidence', None) or not getattr(mining, '_candidate_evidence', None):
+        return candidates, usage
+    protected = expression_rule_names(settings)
+    literals = {r['text']: r for r in candidates if r.get('source') in ('A1', 'A2', 'shared')
+                and r['text'] not in protected and not _whole_forms(r)}
+    if not literals:
+        return candidates, usage
+    matcher = PhraseMatcher(literals)
+    owners, targets, aliases = {}, defaultdict(set), defaultdict(list)
+    for row in candidates:
+        name = row['text']
+        if row.get('source') != 'short' or name in protected or row.get('supportScope'):
+            continue
+        key = _spelling(name)
+        if any(_spelling(v['text']) != key for v in row.get('variants', ())):
+            continue
+        if key in literals and key != name and not literals[key].get('supportScope'):
+            aliases[key].append(row)
+        for term in matcher.matches(key) - {key}:
+            targets[term].add(name)
+            owners[name] = row
+    if targets:
+        candidates, usage = _absorb_fragments(candidates, usage, rows, mining, short, protected,
+                                              evidence, owners, {}, targets)
+    removed, replacements, combined = set(), {}, {}
+    for key, forms in aliases.items():
+        if key in targets or len(forms) != 1:
+            continue
+        with observation_db() as db:
+            db.executescript(_HIT_TABLES)
+            try:
+                result = _same_spelling_union(db, (literals[key], forms[0]), usage, rows, mining, short)
+            except (ExpressionReviewError, KeyError, IndexError):
+                continue
+            if not result:
+                continue
+            projected, people, positions = result
+            replacements[key] = dict(projected[key], verdict=literals[key].get('verdict', '长尾'))
+            removed.add(forms[0]['text'])
+            combined.update(people)
+            evidence.update(positions)
+    if not removed:
+        return candidates, usage
+    return ([replacements.get(row['text'], row) for row in candidates if row['text'] not in removed],
+            {name: combined.get(name, counts) for name, counts in usage.items() if name not in removed})
 
 
 def apply_expression_rules(candidates, usage, families, rows, mining, short, settings, *, original_texts=None, admitted_evidence=None):
