@@ -47,8 +47,7 @@ class ElementSummary:
     forward_unknown_count: int = 0
     joined_members: Tuple[SenderRef, ...] = ()
     card_title: str = ""
-    #: 卡片链接（json 元素的 data.url / data.preview）。正文里的裸 URL 已被剥掉，
-    #: 所以「链接指向哪个域名」「卡片来自哪个 App」只能靠这个字段。
+    #: 卡片链接来自 json 元素的 data.url / data.preview，和正文链接分开记录。
     card_url: str = ""
     system_subtype: Optional[int] = None
     has_video: bool = False
@@ -72,12 +71,10 @@ def _as_int(value: Any, default: int = 0) -> int:
 
 
 def _clean(text: str) -> str:
-    """去链接、压缩空白。链接本身由 has_link 记录。"""
+    """压缩空白。正文保留完整链接，词频和表达分析在各自的输入层清洗。"""
 
     if not text:
         return ""
-    if "http" in text or "www." in text:
-        text = _URL_RE.sub(" ", text)
     if "\n" in text:
         lines = [_WS_RE.sub(" ", line).strip() for line in text.split("\n")]
         return "\n".join(line for line in lines if line).strip()

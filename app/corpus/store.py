@@ -350,6 +350,13 @@ class Corpus:
             if not initialized:
                 self.db.execute('INSERT OR IGNORE INTO projection_pending SELECT mid FROM messages')
                 self.db.execute("INSERT INTO corpus_meta VALUES('projection_initialized','1')")
+            # Older NapCat projections removed only the URL prefix. Rebuild
+            # affected current rows once, preserving frozen dataset versions.
+            if self.meta.get('provider', 'napcat') == 'napcat' and self.db.execute(
+                    "INSERT OR IGNORE INTO corpus_meta VALUES('projection_full_urls','1')").rowcount and initialized:
+                self.db.execute('''INSERT OR IGNORE INTO projection_pending
+                    SELECT m.mid FROM messages m JOIN message_versions v ON v.mvid=m.current_mvid
+                    WHERE v.has_link=1''')
         while True:
             if should_stop():
                 raise InterruptedError()

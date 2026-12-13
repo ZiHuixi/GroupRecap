@@ -80,6 +80,31 @@ def test_duplicate_page_body_dedup_and_fts_exact_counts(store):
     assert store.freeze(0,2**53) == dataset
 
 
+def test_url_projection_upgrade_is_scoped_repeatable_and_preserves_frozen_text(store, monkeypatch):
+    from app.ingest import elements
+
+    url = '看 https://example.org/path?q=1'
+    records = [raw(1, url), raw(2, '其他正文'), raw(3, '看 HTTPS://example.org/path?q=1')]
+    with monkeypatch.context() as patch:
+        patch.setattr(elements, '_clean', lambda text: text.replace('https://', ''))
+        store.ingest(records)
+        store.project()
+    old = store.freeze(0, 2**53)
+    with store.db:
+        store.db.execute("DELETE FROM corpus_meta WHERE key='projection_full_urls'")
+    progress = []
+    assert store.project(progress=progress.append)[0] == 1
+    assert progress == [2]
+    current = store.freeze(0, 2**53)
+    assert current.revision > old.revision
+    assert MessageSequence(store.path, old)[0].text == '看 example.org/path?q=1'
+    messages = MessageSequence(store.path, current)
+    assert messages[0].text == url and messages[0].has_link
+    assert len(messages[0].text) == len(messages[2].text)
+    assert store.project(progress=progress.append)[0] == 0
+    assert progress == [2] and store.freeze(0, 2**53) == current
+
+
 def test_checkpoint_blocks_and_messages_rollback_together(store):
     with store.db:
         store.db.execute('INSERT INTO capture_tasks VALUES(?,?)', ('task','{}'))
