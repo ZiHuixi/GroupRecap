@@ -5,6 +5,11 @@
   var U=window.QQ_UTIL,E=U.el,A=U.add,data,env,observer;
   var reduced=function(){return matchMedia('(prefers-reduced-motion: reduce)').matches;};
   function num(v){return typeof v==='number'&&isFinite(v)?v.toLocaleString('zh-CN',{maximumFractionDigits:1}):'—';}
+  function statNumber(row,width){
+    var text=valid(row)?num(row.value):'—',node=E('strong','',text);
+    node.style.setProperty('--pr-number-fit',(width/Math.max(1,text.length))+'cqw');
+    return node;
+  }
   function count(value,min,max){return Number.isFinite(value)?Math.max(min,Math.min(max,Math.trunc(value))):max;}
   function btn(text,fn,cls){var b=E('button',cls||'pr-button',text);b.type='button';b.onclick=fn;return b;}
   function row(instance,source,pid){var refs=Object.values(instance.inputs||{}).map(function(p){return p.personalSource;});if(!refs.includes(source))return null;var spec=((data.reader||{}).outputs||{})[source];return spec&&(spec.rows[pid]||{state:spec.status==='ok'?'no_result':spec.status});}
@@ -35,8 +40,8 @@
     var letters=E('div','pr-letter-block pr-reveal');
     if(valid(mbti)&&mbti.type){var type=btn('',function(){flip(true);},'pr-type');type.setAttribute('aria-label',mbti.type+'，查看行为坐标');A(type,E('h1','',mbti.type),E('span','pr-type-hint',U.iconText('群聊行为字母卡','up-right')));A(letters,type);}
     else{A(letters,E('h1','pr-no-type','这次，\n你说了'),E('p','pr-no-type-note',mbti&&mbti.state==='insufficient'?'字母卡样本还不够，先看实际记录。':'从这段群聊里的实际记录开始。'));}
-    A(front,letters);var hero=E('div','pr-message-count pr-reveal');A(hero,E('strong','',valid(count)?num(count.value):'—'),E('span','','条消息'),rank(inst,count));A(front,hero);
-    var stats=E('div','pr-identity-stats pr-reveal');[[days,'实际发言天数','天'],[chars,'写下的字数','字']].forEach(function(s){var n=E('div');A(n,E('span','',s[1]),E('strong','',valid(s[0])?num(s[0].value):'—'),E('small','',s[2]),rank(inst,s[0]));A(stats,n);});A(front,stats,commentary(inst,pid));
+    A(front,letters);var hero=E('div','pr-message-count pr-reveal');A(hero,statNumber(count,112),E('span','','条消息'),rank(inst,count));A(front,hero);
+    var stats=E('div','pr-identity-stats pr-reveal');[[days,'实际发言天数','天'],[chars,'写下的字数','字']].forEach(function(s){var n=E('div');A(n,E('span','',s[1]),statNumber(s[0],55),E('small','',s[2]),rank(inst,s[0]));A(stats,n);});A(front,stats,commentary(inst,pid));
     var tools=E('div','pr-identity-tools pr-reveal');A(tools,btn(window.STANDARD_PERSONAL.selected()===pid?'已设为我':'这是我',function(){window.STANDARD_PERSONAL.selectSelf(pid);}));if(valid(mbti)&&mbti.type)A(tools,btn('字母是什么意思？',function(){dialog(mbti.type+' · 字母说明',window.QQ_RECAP.mbtiLegend(mbti.type,mbtiContext().longMessageChars));},'pr-letter-help'));A(front,tools);
     function flip(on){front.hidden=on;back.hidden=!on;box.classList.toggle('pr-is-map',on);if(on)drawMap();if(!reduced()){var visible=on?back:front;visible.animate([{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'translateY(0)'}],{duration:300});}}
     var plane=0,batch=0,mapBody=E('div','pr-map-body');A(back,heading('BEHAVIOR MAP','你在这儿。'),E('p','pr-map-intro','同一群聊里的行为坐标，头像位置来自真实读数。'),mapBody);
@@ -99,9 +104,10 @@
     if(valid(meme)&&(meme.top||[]).length)modes.push({label:'群内常用语',type:'meme',items:meme.top});
     if(modes.length>1){var combined=[],seen=new Set();modes.forEach(function(m){m.items.filter(function(r){return m.type!=='meme'||Array.from(r.text).length>1;}).forEach(function(r){if(!seen.has(r.text)){seen.add(r.text);combined.push(Object.assign({},r,{kind:m.type}));}});});modes.unshift({label:'精选',type:'mixed',items:combined.slice(0,limit)});}
     A(box,title(inst,'A FEW FAMILIAR WORDS'));var content=E('div','pr-expression-body pr-reveal');
-    tabs(box,modes,function(mode){U.clear(content);var words=E('div','pr-expression-words');mode.items.slice(0,limit).forEach(function(r,i){var kind=r.kind||mode.type,b=btn('',function(){var detail=E('div','pr-expression-detail');A(detail,E('strong','',r.text),E('p','',num(r.count)+' 次'),note(kind==='meme'?'你发过的消息里，有 '+num(r.count)+' 条用到了这个表达。每条消息最多计一次。':'这个词跨天反复出现，相比群里其他人，你也更偏爱用它。次数按个人词语分析结果统计，顺序不只看次数。'));dialog(kind==='meme'?'群内常用语':'常用特色词',detail);},'pr-expression-word word-'+i);b.dataset.prWord=r.text;A(b,E('strong','',r.text),E('span','',(mode.type==='mixed'?(kind==='meme'?'常用语 · ':'特色词 · '):'')+num(r.count)+' 次'));A(words,b);});A(content,words,note(mode.type==='meme'?'群里常说的话，你也发过。次数按命中消息计。':mode.type==='mixed'?'把你的特色词和群内常用语放在一起，重复的只留一次。':'跨天反复出现、相比群里其他人更偏爱用的词。'));});
-    if(!modes.length)empty(content,'这段记录里，还没凑出足够稳定的词语。');A(box,content);
-    if(inst.options.showRepeatedText!==false&&valid(quote)&&quote.text&&!modes.some(function(m){return m.items.some(function(r){return r.text===quote.text;});})){var q=E('div','pr-familiar-quote pr-reveal');A(q,E('span','','重复出现的完整文本'),E('blockquote','',quote.text),E('span','',num(quote.value)+' 次 · 按完整文本计数'));A(box,q);}
+    tabs(box,modes,function(mode){U.clear(content);var words=E('div','pr-expression-words');mode.items.slice(0,limit).forEach(function(r,i){var kind=r.kind||mode.type,b=btn('',function(){var detail=E('div','pr-expression-detail');A(detail,E('strong','',r.text),E('p','',num(r.count)+' 次'),note(kind==='meme'?'你发过的消息里，有 '+num(r.count)+' 条用到了这个表达。每条消息最多计一次。':'这个词在你发的消息里跨天出现。次数按个人词语分析结果统计，顺序不只看次数。'));dialog(kind==='meme'?'群内常用语':'常用特色词',detail);},'pr-expression-word word-'+i);b.dataset.prWord=r.text;A(b,E('strong','',r.text),E('span','',(mode.type==='mixed'?(kind==='meme'?'常用语 · ':'特色词 · '):'')+num(r.count)+' 次'));A(words,b);});A(content,words,note(mode.type==='meme'?'群里常说的话，你也发过。次数按命中消息计。':mode.type==='mixed'?'特色词按词频计，群内常用语按消息计。':'跨天出现的词，结合你的使用次数和全群词频排序。'));});
+    if(modes.length)A(box,content);else if(inst.options.showRepeatedText===false||!valid(quote)||!quote.text)empty(box,'这段记录里，还没凑出足够稳定的词语。');
+    if(inst.options.showRepeatedText!==false&&valid(quote)&&quote.text&&!modes.some(function(m){return m.items.some(function(r){return r.text===quote.text;});})){var q=E('div','pr-familiar-quote pr-reveal');var hits='你发了 '+num(quote.value)+' 次'+(Number.isFinite(quote.groupCount)?' · 全群共 '+num(quote.groupCount)+' 次':'');
+      A(q,E('span','',quote.value===1?'群里重复过，你也说过':'你重复发过的话'),E('blockquote','',quote.text+(quote.truncated?'…':'')),E('span','',hits));A(box,q);}
     A(box,stamp(pid),commentary(inst,pid));
   }
   function svg(tag,attrs){var n=document.createElementNS('http://www.w3.org/2000/svg',tag);Object.entries(attrs||{}).forEach(function(p){n.setAttribute(p[0],p[1]);});return n;}
@@ -153,7 +159,7 @@
     var longest=row(inst,'rec.longest::personal',pid),flood=row(inst,'msg.flood::main',pid),surge=row(inst,'topic.surge::personal',pid),modes=[],paper=E('div','pr-record-body pr-reveal');
     if(inst.options.showLongest!==false&&valid(longest)&&longest.text)modes.push({label:'最长一条',kind:'long',data:longest});if(inst.options.showFlood!==false&&valid(flood)&&flood.value>0)modes.push({label:'最长连发',kind:'flood',data:flood});if(inst.options.showSurge!==false&&valid(surge)&&surge.word)modes.push({label:'那天高频词',kind:'surge',data:surge});A(box,title(inst,'A MOMENT FROM THE CHAT'));tabs(box,modes,paint);if(!modes.length)empty(paper,'没有开启且有记录的数据组。');A(box,paper,stamp(pid),commentary(inst,pid));
     function paint(mode){U.clear(paper);var r=mode.data,head=E('div','pr-record-number');A(head,E('strong','',num(r.value)),E('span','',mode.kind==='long'?'字，一条消息':mode.kind==='flood'?'条，连续发送':'次，那天你提到'),rank(inst,r));A(paper,head);
-      if(mode.kind==='surge'){A(paper,E('div','pr-surge-word',r.word),E('p','pr-record-time',r.day||'日期未公开'),note('某一天，你提这个词比平时集中得多；不代表第一次提到。'),btn('这个词怎么选出来的？',function(){var detail=E('div','pr-stat-detail');A(detail,E('strong','',r.word),E('p','',r.day+' · 你当天提到 '+num(r.value)+' 次'),note('同一条消息里重复出现也逐次计数。比较每个词的单日峰值和你活跃期间的日均次数，选出达到门槛后偏离最明显的词。'),note('偏离程度 z = '+num(r.z)+'。名次比较的是每位成员各自选中词的单日次数，不是这个词的全群使用榜。'));dialog('那天高频词',detail);},'pr-record-open'));return;}
+      if(mode.kind==='surge'){A(paper,E('div','pr-surge-word',r.word),E('p','pr-record-time',r.day||'日期未公开'),note('按当天出现次数计，同一条消息里重复提到也算。'),btn('这个词怎么选出来的？',function(){var detail=E('div','pr-stat-detail');A(detail,E('strong','',r.word),E('p','',r.day+' · 你当天提到 '+num(r.value)+' 次'),note('同一条消息里重复出现也逐次计数。比较每个词的单日峰值和你活跃期间的日均次数，选出达到门槛后偏离最明显的词。'),note('偏离程度 z = '+num(r.z)+'。名次比较的是每位成员各自选中词的单日次数，不是这个词的全群使用榜。'));dialog('那天高频词',detail);},'pr-record-open'));return;}
       A(paper,E('p','pr-record-time',date(r.ts)));var sheet=E('div','pr-record-sheet');A(sheet,E('p','pr-sheet-label',mode.kind==='long'?'消息原文':'连发片段摘录'),E('blockquote','',r.text||'这段连发没有可展示的文本。'));A(paper,sheet);if(r.text)A(paper,btn(U.iconText(mode.kind==='long'?'展开原文':'展开片段','up-right'),function(){var content=E('div','pr-record-full');A(content,E('p','',date(r.ts)),E('blockquote','',r.text));if(r.truncated)A(content,note('原文超过展示上限，此处保留前 12,000 字符。'));if(mode.kind==='flood')A(content,note('这是分析输出保留的片段摘录，不代表全部连发内容。'));dialog(mode.label,content);},'pr-record-open'));
     }
   }
@@ -175,14 +181,19 @@
     var who=member(pid),mbti=row(inst,'play.mbti::main',pid),count=row(inst,'msg.count::main',pid),days=row(inst,'life.activePeople::personal',pid),chars=row(inst,'msg.chars::main',pid),followed=row(inst,'meme.repeatFollowers::main',pid),habit=row(inst,'word.habit::main',pid),top=row(inst,'pack.top::personal',pid),partners=row(inst,'rel.closest::personal',pid);
     A(box,title(inst,'MY GROUP CHAT / RECAP'));var range=data.group.selectedRange||data.group.range;if(Array.isArray(range)&&range.length===2)A(box,E('p','pr-share-period pr-reveal',range.join(' — ')));
     var portrait=E('div','pr-closing-portrait pr-reveal');A(portrait,face(pid,'pr-closing-self'),E('span','pr-closing-type',valid(mbti)&&mbti.type||'RECAP'));var candidates=valid(top)?top.top||[]:[],chosen=((data.media||{}).personal||{})[pid]||[],image=candidates.find(function(r){return chosen.some(function(s){return s.md5===r.md5;})&&((data.media||{}).images||{})[r.md5];});if(image){var sticker=E('img','pr-closing-sticker');sticker.src=data.media.images[image.md5];sticker.alt='这位成员的常用图';A(portrait,sticker);}A(box,portrait,E('h2','pr-closing-name pr-reveal',who.name));if(valid(mbti)&&mbti.type)A(box,btn(U.iconText('读懂 '+mbti.type,'up-right'),function(){dialog(mbti.type+' · 字母说明',window.QQ_RECAP.mbtiLegend(mbti.type,mbtiContext().longMessageChars));},'pr-letter-help'));
-    var hero=E('div','pr-share-message pr-reveal'),value=E('div');A(value,E('strong','',valid(count)?num(count.value):'—'),E('span','','条消息'));A(hero,value,rank(inst,count));A(box,hero);
-    var stats=E('div','pr-closing-stats pr-reveal');[[days,'天发言'],[chars,'字正文'],[followed,'次接着复读']].forEach(function(r){var n=E('div');A(n,E('strong','',valid(r[0])?num(r[0].value):'—'),E('span','',r[1]),rank(inst,r[0]));A(stats,n);});A(box,stats);
+    var hero=E('div','pr-share-message pr-reveal'),value=E('div');A(value,statNumber(count,112),E('span','','条消息'));A(hero,value,rank(inst,count));A(box,hero);
+    var stats=E('div','pr-closing-stats pr-reveal'),columns=0;
+    [[days,'天发言'],[chars,'字正文'],[followed,'次接着复读']].forEach(function(r){
+      var n=E('div'),number=E('strong','',valid(r[0])?num(r[0].value):'—'),width=Math.max(5,number.textContent.length);
+      columns+=width;n.style.flexGrow=width;A(n,number,E('span','',r[1]),rank(inst,r[0]));A(stats,n);
+    });
+    stats.style.setProperty('--pr-number-fit',(126/columns)+'cqw');A(box,stats);
     if(valid(habit)&&habit.wordDetails&&habit.wordDetails.length){var signature=E('div','pr-share-word pr-reveal');var words=habit.wordDetails.map(function(w){return w.word;}).filter(Boolean),readout=E('strong','',words[0]);
       A(signature,E('span','','常挂在嘴边'),readout);A(box,signature);
       var probe=document.createElement('canvas').getContext('2d');
       function fitSignature(){if(!probe||!readout.isConnected||!readout.clientWidth)return;var css=getComputedStyle(readout);probe.font=[css.fontWeight,css.fontSize,css.fontFamily].join(' ');readout.textContent=U.fitPhrases(words,readout.clientWidth,function(value){return probe.measureText(value).width;});}
       var resize=new ResizeObserver(fitSignature);resize.observe(readout);signatureObservers.push(resize);document.fonts?.ready.then(fitSignature);}
-    if(valid(partners)&&partners.partners&&partners.partners.length){var together=E('div','pr-share-together pr-reveal'),people=E('div','pr-closing-people');partners.partners.slice(0,6).forEach(function(p){var avatar=face(p.pid);avatar.title=p.name;A(people,avatar);});A(together,note('这段群聊里，常接上话的几位'),people);A(box,together);}
+    if(valid(partners)&&partners.partners&&partners.partners.length){var together=E('div','pr-share-together pr-reveal'),people=E('div','pr-closing-people');partners.partners.slice(0,6).forEach(function(p){var avatar=face(p.pid);avatar.title=p.name;A(people,avatar);});A(together,note('互动次数靠前的群友（含单向）'),people);A(box,together);}
     var actions=E('div','pr-share-actions');A(actions,note(valid(mbti)&&mbti.type?'按群聊行为分类 · 仅供娱乐。':'统计仅限这段导出范围。'));A(box,actions,commentary(inst,pid));
   }
   function render(inst,pid){var box=E('article','module pr-story');box.dataset.mod=inst.module;box.dataset.prMember=pid;var kind=env.manifest.modules[inst.module].renderer.split('.')[1];box.classList.add('pr-page-'+kind);({identity:identity,gallery:gallery,expressions:expressions,rhythm:rhythm,connections:connections,lengths:lengths,repetition:repetition,records:records,extras:extras,closing:closing}[kind]||function(){})(inst,pid,box);return box;}

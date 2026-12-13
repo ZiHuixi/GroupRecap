@@ -116,5 +116,6 @@ def test_repeated_body_keys_and_old_copy_notes_follow_privacy(repeated_snapshot,
     layout = expand(manifest, result, plan, text_keys=dict(zip(raw, rows)))
     assert [r['value'] for r in layout['scenes'][0]['modules'][0]['payload']['rows']] == [3]
     assert phrase not in str(layout['scenes'])
+    monkeypatch.setattr('app.deliver.raster_avatars.group_avatar', lambda *args: None)
     monkeypatch.setattr('app.deliver.raster_avatars.prepare', lambda *args, **kwargs: {})
     assert phrase not in str(render_analysis(result, layout))

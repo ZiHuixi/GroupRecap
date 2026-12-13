@@ -193,3 +193,10 @@ body:has(#deck>.pr-sc)>.personal-entry,body:has(#deck>.pr-sc)>#navigation{displa
   padding: 3.2cqw 6cqw; border-radius: 99px; background: #f0f1ff; color: #4255ed;
   font-size: 6.5cqw; font-weight: 500; letter-spacing: -.02em;
 }
+
+/* Reserve room for separators, units and ranks even with long counts. */
+.pr-message-count>strong{font-size:min(22cqw,var(--pr-number-fit,22cqw))}
+.pr-share-message strong{font-size:min(20cqw,var(--pr-number-fit,20cqw))}
+.pr-identity-stats strong{font-size:min(9cqw,var(--pr-number-fit,9cqw))}
+.pr-closing-stats strong{font-size:min(7.6cqw,var(--pr-number-fit,7.6cqw))}
+.pr-page-expressions:not(:has(.pr-expression-body)) .pr-familiar-quote{margin-block:auto}

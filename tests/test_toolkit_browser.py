@@ -853,8 +853,17 @@ def test_standard_mobile_paging_tracks_viewport_and_personal_route(tmp_path):
             ) < 2""")
             assert scenes.first.bounding_box()['width'] >= 389
 
-            page.evaluate('STANDARD_PERSONAL.open(QQ_STAGE.data.roster[0].pid)')
+            page.evaluate('''() => {
+                const data = QQ_STAGE.data, member = data.roster[0], rows = data.reader.outputs;
+                member.name = '纸飞机穿过天台的风'.repeat(6);
+                rows['msg.count::main'].rows[member.pid].value = 12345678;
+                rows['msg.chars::main'].rows[member.pid].value = 987654321;
+                STANDARD_PERSONAL.open(member.pid);
+            }''')
             personal = page.locator('.personal-reading > .pr-sc')
+            numbers = page.locator('.pr-closing-stats strong')
+            expect(numbers.nth(1)).to_have_text('987,654,321')
+            assert numbers.evaluate_all('nodes => nodes.every(n => n.scrollWidth <= n.clientWidth + 1)')
             page.wait_for_function("""() => Math.abs(
                 document.querySelector('.personal-reading > .pr-sc').getBoundingClientRect().height - 622
             ) < 2""")

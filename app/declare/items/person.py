@@ -26,8 +26,8 @@ ITEMS = (
     ),
     ItemDecl(
         id="person.twin",
-        name="相似度双子",
-        desc="行为最像的两个人",
+        name="聊天行为相似度",
+        desc="比较九项聊天行为，距离越小越相似。每人单独找最近对象，并列取一位，双方未必互选。",
         domain="person",
         grade="二档",
         cost="<100ms",

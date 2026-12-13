@@ -151,7 +151,7 @@ def row_payload(row, output):
     elif payload.get("state") == "not_applicable":
         payload["display"] = note or "不适用"
     else:
-        payload["display"] = note or extra_display(payload, output) or display(payload.get("value"), output.format)
+        payload["display"] = note or extra_display(payload, output, value) or display(payload.get("value"), output.format)
         if not note:
             for field, fmt in output.format.get("details", ()):
                 if field in payload:

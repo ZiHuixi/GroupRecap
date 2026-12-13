@@ -3173,8 +3173,8 @@ window.STANDARD_ADAPTATIONS = {
     "story": "每个成员的名字、号、发言量、首次出现"
   },
   "person.twin::main": {
-    "title": "相似度双子",
-    "description": "行为最像的两个人",
+    "title": "聊天行为相似度",
+    "description": "九项聊天行为的距离越小越相似。每人单独找最近对象，并列取一位，双方未必互选。",
     "domain": "行为画像",
     "view": "pairs",
     "prim": "pairs",
@@ -3201,11 +3201,11 @@ window.STANDARD_ADAPTATIONS = {
       "rank": "asc",
       "filter": "all"
     },
-    "story": "行为最像的两个人"
+    "story": "九项聊天行为的距离越小越相似。每人单独找最近对象，并列取一位，双方未必互选。"
   },
   "person.twin::personal": {
-    "title": "相似度双子",
-    "description": "行为最像的两个人",
+    "title": "聊天行为相似度",
+    "description": "九项聊天行为的距离越小越相似。每人单独找最近对象，并列取一位，双方未必互选。",
     "domain": "行为画像",
     "view": "vector",
     "prim": "person",
@@ -3227,7 +3227,7 @@ window.STANDARD_ADAPTATIONS = {
       "rank": "asc",
       "filter": "all"
     },
-    "story": "行为最像的两个人"
+    "story": "九项聊天行为的距离越小越相似。每人单独找最近对象，并列取一位，双方未必互选。"
   },
   "person.rename::main": {
     "title": "改名史",
@@ -3805,7 +3805,9 @@ window.STANDARD_ADAPTATIONS = {
     "fields": [
       "text",
       "matching",
-      "group"
+      "group",
+      "groupCount",
+      "truncated"
     ],
     "format": {
       "unit": "次"

@@ -139,6 +139,7 @@ ITEMS = (
     ),
     ItemDecl(
         id="rec.topText",
+        computeRevision=2,
         name="最高频文本",
         desc="被发过最多遍的同一段文字",
         domain="rec",
@@ -160,7 +161,7 @@ ITEMS = (
                 subject="person",
                 prim="person",
                 schema="rec.topText/personal",
-                schemaRevision=2,
+                schemaRevision=3,
                 format={"unit": "次"},
                 rule={"rank": "desc", "filter": "all"},
             ),

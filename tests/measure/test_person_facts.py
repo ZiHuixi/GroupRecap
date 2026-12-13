@@ -66,5 +66,36 @@ def test_twin_reference_population_and_wider_personal_neighbors_remain_distinct(
     assert all((len(row['x']['vector']) == 9 for row in output['personal']['rows'].values()))
     public = apply_analysis_privacy(snapshot, PrivacyPolicy.from_mode('public'), schemas_for_analysis(snapshot))
     validate_analysis(public)
+    from app.view.reader import reader
+    neighbors = reader(public)['outputs']['person.twin::personal']['rows']
+    for pid, row in neighbors.items():
+        assert row['likeName'].startswith('群友') and row['likeName'] in row['display']
+        assert '对方的结果可能不同' in row['display'] and '同名' not in row['display']
+        assert reader(public, member=pid)['outputs']['person.twin::personal']['rows'][pid] == row
     view = blocks(public, items=['person.twin'])['blocks']['person.twin']['main']
     assert all((row['fromName'].startswith('群友') and row['toName'].startswith('群友') for row in view['pairs']))
+
+
+def test_shared_message_is_not_always_a_personal_repeat(tmp_path):
+    from app.view.reader import reader
+
+    prefix = '月光洒在纸飞机上' * 6
+    texts = [('10001', prefix + '甲'), ('10002', prefix + '甲'), ('10002', prefix + '甲'),
+             ('10003', prefix + '乙'), ('10004', prefix + '乙')]
+    messages = [msg(msg_id=str(i), seq=i + 1, ts=1793080800000 + i * 60000,
+                    sender=user(pid, '群友'), elements=[text_element(text)])
+                for i, (pid, text) in enumerate(texts)]
+    snapshot = session_for(tmp_path, messages).run('repeat-counts', item_ids=['rec.topText'])
+    validate_analysis(snapshot)
+    rows = reader(snapshot)['outputs']['rec.topText::personal']['rows']
+    assert [rows[pid]['value'] for pid in ('10001', '10002')] == [1, 2]
+    assert rows['10001']['text'] == rows['10003']['text'] == prefix[:40]
+    assert rows['10001']['groupCount'] == 3 and rows['10003']['groupCount'] == 2
+    assert rows['10001']['truncated']
+    snapshot['results']['rec.topText']['outputRevisions']['personal'] = 2
+    for row in snapshot['measures']['rec.topText']['personal']['rows'].values():
+        row['x'].pop('truncated')
+        row['x'].pop('groupCount')
+    validate_analysis(snapshot)
+    old = reader(snapshot)['outputs']['rec.topText::personal']['rows']['10001']
+    assert old['value'] == 1 and 'groupCount' not in old

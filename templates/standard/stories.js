@@ -25,7 +25,7 @@
       var names=E('div','story-pair');faces(names,[a],env);if(b){A(names,A(E('span','pair-direction'),U.icon(['rel.oneArrow','pack.spread'].includes(cfg.itemId)?'right':'left-right')));faces(names,[b],env);}A(card,names);
       if(r.back!==undefined)A(card,E('p','muted','主方向 '+fmt(r.forward===undefined?r.value:r.forward)+' 次 · 反向 '+fmt(r.back)+' 次'));
       if(r.share!==undefined)A(card,E('p','muted','主方向占双向合计 '+fmt(r.share*100)+'%'));
-      if(cfg.itemId==='person.twin')A(card,E('p','muted','比较发言量、句长、图文、表情、时段、回复、@、链接和活跃天数，校正量纲后寻找差异最小的搭档；距离不表示真实关系。'));
+      if(cfg.itemId==='person.twin')A(card,E('p','muted','比较发言量、句长、图文、表情、时段、回复、@、链接和活跃天数，距离越小越相似。个人结果按各自的距离选取，并列取一位，双方未必互选。'));
       env.detail(card,r,(cfg.fields||[]).filter(function(k){return !['a','b','from','to','back'].includes(k);}));A(wall,card);
     });A(parent,wall,E('p','interaction-hint','前 '+Math.min(limit,list.length)+' 组 · 名次沿用分析口径。'));return true;
   }

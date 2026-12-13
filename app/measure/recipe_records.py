@@ -46,8 +46,9 @@ def record_recipe(operation, metric, ctx, out):
         text, value = best_of(mine)
         return (
             float(value),
-            "%s · %d 次" % (text[:20], value),
-            {"text": text[:40], "matching": len(mine), "group": len(metric["repeated"])},
+            "%s · 本人 %d 次 · 全群 %d 次" % (text[:20], value, metric["repeated"][text]),
+            {"text": text[:40], "matching": len(mine), "group": len(metric["repeated"]),
+             "groupCount": metric["repeated"][text], "truncated": len(text) > 40},
             value,
         )
 

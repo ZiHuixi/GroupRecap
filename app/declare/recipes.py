@@ -523,7 +523,7 @@ RECIPES = MappingProxyType(
                 "message.contentRepetition",
                 "record:topText",
                 (("min_chars", 40), ("min_hits", 2)),
-                "消息纪录与个人自己的高光时刻使用相同证据。",
+                "个人从全群重复发送的完整正文中取本人次数最高的一项，分别列出本人和全群次数。",
                 "纪录只描述所选数据，不推断行为动机。",
             ),
             RecipeDecl(

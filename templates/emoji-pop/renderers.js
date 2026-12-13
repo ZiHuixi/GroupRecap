@@ -23,7 +23,7 @@
     repeat: ['meme.repeat::personal', '复读', '起头段数排名'],
     names: ['person.rename::main', '留过的名字数'],
     habits: ['word.habit::main', '常用特色词'],
-    pairs: ['rel.closest::personal', '最常互动的搭档'],
+    pairs: ['rel.closest::personal', '互动次数最多的对象'],
     inventory: ['pack.people::main', '表情包种类'],
     actions: ['rel.interact::personal', '平台动作搭档'],
     calendar: ['life.curve::personal', '最活跃的一天', '峰值条数'],
@@ -626,7 +626,7 @@
         quote.title = text;
         if (text.length > 34 || text.includes('\n')) {
           const openQuote = button(text, () => stories.detail(label, stories.textBlock(text)), 'personal-phrase-expand');
-          openQuote.setAttribute('aria-label', '展开重复最多的原句');
+          openQuote.setAttribute('aria-label', '展开' + label);
           quote.replaceChildren(openQuote);
         }
         excerpt = el('div', 'personal-phrase-voice');
@@ -753,7 +753,7 @@
             avatar.title = item.name || contextName(item.pid);
             add(cast, avatar);
           });
-          add(cell, el('h3', '', '常遇见的群友'), cast);
+          add(cell, el('h3', '', '互动次数靠前的群友'), cast);
           add(highlights, cell);
         }
         if (highlights.children.length) add(content, highlights);
@@ -929,8 +929,10 @@
         const quote = row('quotes');
         const meme = row('meme');
         if (quote?.text) {
-          const hits = Number.isFinite(quote.value) ? '整句发出 ' + stories.fmt(quote.value) + ' 次' : '';
-          showClip(register, '重复最多的原句', quote.text, hits);
+          const mine = Number.isFinite(quote.value) ? '你发了 ' + stories.fmt(quote.value) + ' 次' : '';
+          const group = Number.isFinite(quote.groupCount) ? ' · 全群共 ' + stories.fmt(quote.groupCount) + ' 次' : '';
+          showClip(register, quote.value === 1 ? '群里你也说过' : '你重复发过的话',
+            quote.text + (quote.truncated ? '…' : ''), mine + group);
         }
         const expressions = (meme?.top || (meme?.text ? [{text: meme.text, count: meme.value}] : []))
           .filter(item => item.text);
@@ -975,15 +977,19 @@
           const hubBar = el('div', 'personal-hub-bar');
           const [first, ...others] = row('pairs').partners;
           const top = el('div', 'personal-partner-lead');
-          add(top, el('span', '', '最常同框的群友'), stories.named(first.pid, first.name || contextName(first.pid)),
-            el('strong', '', spaced(stories.display(first, ' 次'))));
+          add(top, el('span', '', others[0]?.value === first.value ? '互动次数并列最多' : '互动次数最多（含单向）'), stories.named(first.pid, first.name || contextName(first.pid)),
+            el('strong', '', Number.isFinite(first.sent) && Number.isFinite(first.received)
+              ? '发 ' + stories.fmt(first.sent) + ' · 收 ' + stories.fmt(first.received)
+              : spaced(stories.display(first, ' 次'))));
           add(hubBar, top, emoji('heart', 'personal-network-handshake'));
           const partners = el('div', 'personal-partners');
           others.slice(0, 5).forEach((item, i) => {
             const partner = el('div', 'personal-partner');
             const order = el('span', 'personal-network-order', String(i + 2).padStart(2, '0'));
             add(partner, order, stories.named(item.pid, item.name || contextName(item.pid)),
-              el('strong', '', spaced(stories.display(item, '次'))));
+              el('strong', '', Number.isFinite(item.sent) && Number.isFinite(item.received)
+                ? '发 ' + stories.fmt(item.sent) + ' · 收 ' + stories.fmt(item.received)
+                : spaced(stories.display(item, '次'))));
             add(partners, partner);
           });
           add(network, hubBar, partners);
@@ -995,7 +1001,7 @@
         if (action !== '—' || interactionKeys.some(key => row(key))) {
           const ledger = el('section', 'personal-interaction-ledger');
           const titleRow = el('header', 'personal-interaction-head');
-          add(titleRow, el('h3', '', '双向互动'));
+          add(titleRow, el('h3', '', '发出与收到'));
           const table = el('table', 'personal-interaction-table');
           table.setAttribute('aria-label', '发出和收到的互动');
           const axis = el('tr');
@@ -1018,7 +1024,7 @@
           const peers = ['sent', 'received'].map(key => row(key)?.partners?.[0]);
           if (peers.some(Boolean)) {
             const line = el('tr', 'personal-interaction-peer-row');
-            const caption = el('th', '', '最常往来');
+            const caption = el('th', '', '引用对象');
             caption.scope = 'row';
             add(line, caption);
             peers.forEach(peer => {
@@ -1144,7 +1150,7 @@
         const followed = events?.followed;
         const numbers = [
           ['自己起头', Number.isFinite(started) ? stories.fmt(started) + ' 段' : read('start')],
-          ['接别人的话', Number.isFinite(followed) ? stories.fmt(followed) + ' 次' : read('follow')]
+          ['接着复读（含自己）', Number.isFinite(followed) ? stories.fmt(followed) + ' 次' : read('follow')]
         ];
         numbers.forEach(([label, value]) => {
           if (value === '—') return;
@@ -1637,7 +1643,7 @@
   function pairs(box, instance) {
     const rows = stories.rows(stories.limitList(instance.payload, instance.options));
     const masthead = el('header', 'poster-header pop-masthead pairs-masthead');
-    const topbar = stories.headerRail('@ 与回复 · 双向合计');
+    const topbar = stories.headerRail('@ 与回复 · 含单向互动');
     const titleRow = el('div', 'pop-masthead-title');
     add(titleRow, el('h2', '', instance.options.title));
     add(masthead, topbar, titleRow);

@@ -77,7 +77,7 @@ def personal(analysis, pid):
                     if output.schema == "time.hour/personal":
                         expand_hour_details(cell["x"])
                     cell["x"] = extra_names(cell["x"], output, members)
-                    if not cell.get("d") and (derived := extra_display(cell["x"], output)):
+                    if not cell.get("d") and (derived := extra_display(cell["x"], output, cell.get("v"))):
                         cell["d"] = derived
                 sort = default_rule(output)["rank"]
                 rank = _rank_values([(rows.get(owner) or {}).get("v") for owner in roster_ids], sort)
