@@ -58,7 +58,7 @@
   }
   async function paint(data,stage,url){
     await document.fonts.ready;
-    var group=data.group||{},volume=rows(published(stage,'group.volume::main')),ranks=rows(published(stage,'msg.count::main')).slice(0,3),stickers=rows(published(stage,'pack.top::main')).slice(0,3),hours=rows(published(stage,'time.hour::main')),memes=rows(published(stage,'meme.hot::main')).filter(function(r){return text(r.text||r.label||r.word).trim();}).slice(0,3);
+    var group=data.group||{},volume=rows(published(stage,'group.volume::main')),ranks=rows(published(stage,'msg.count::main')).slice(0,3),stickers=rows(published(stage,'pack.top::main')).slice(0,3),hours=rows(published(stage,'time.hour::main')),memes=U.phraseHighlights(rows(published(stage,'meme.hot::main')).filter(function(r){return text(r.text||r.label||r.word).trim();})).highlights.slice(0,3);
     if(!memes.length)memes=rows(published(stage,'word.cloud::main')).slice(0,3);
     var groupAvPromise=group.avatarUrl?localImage(group.avatarUrl):Promise.resolve(null);
     var facesLoaded=await Promise.all([groupAvPromise,Promise.all(ranks.map(function(r){return localImage(((data.media||{}).rasterAvatars||{})[r.key]||stage.avatarUrl(r.key));})),Promise.all(stickers.map(function(r){return localImage(r.imageUrl||((data.media||{}).images||{})[r.md5||r.key]);}))]);
@@ -91,7 +91,7 @@
       single(ctx,'常用的'+(data.faceLabel||'表情'),716,915,292,22,ink,500);
       faceRows.forEach(function(r,i){var t=tiles[i];ctx.fillStyle=i?'#f6f6f9':'#f0f1ff';ctx.fillRect(t[0],t[1],t[2],t[3]);if(faceImages[i])contain(ctx,faceImages[i],t[0]+18,t[1]+14,t[2]-36,t[3]-28);else single(ctx,r.label||r.key||'',t[0]+14,t[1]+t[3]/2+8,t[2]-28,22,muted);single(ctx,number(r.value)+' 次',t[0],t[1]+t[3]+21,t[2],16,muted);});
     } else {
-      single(ctx,'这些图，都见过吧',716,915,292,22,ink,500);
+      single(ctx,'群聊回顾',716,915,292,22,ink,500);
       single(ctx,'RE:',716,1041,292,82,blue,500);single(ctx,'CAP',716,1130,292,82,blue,500);
     }
     rule(ctx,1300);single(ctx,published(stage,'meme.hot::main')?'群里常见的梗':'群里常用的词',72,1354,610,20,muted);

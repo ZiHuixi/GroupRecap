@@ -175,6 +175,11 @@ def main():
             return route.fulfill(body=html, content_type='text/html; charset=utf-8')
         if path == '/analysis/demo/compatibility':
             return reply({'status': 'compatible'})
+        if path == '/export/export-1/preview':
+            assert method == 'POST'
+            return route.fulfill(content_type='text/plain', body=(
+                '<main id="deck"><section data-scene>导出时的内容</section>'
+                '<button data-poster="open" onclick="this.textContent=\'已打开群聊海报\'">海报</button></main>'))
         if path == '/export/jobs':
             return reply({'jobs': export_jobs})
         if path == '/export/history':
@@ -185,7 +190,7 @@ def main():
             assert body['plan'] == plan and body['compressImages'] is False
             if fail_export:
                 return reply({'detail': '导出目录不可写'}, 503)
-            row = {'exportId': 'test', 'format': 'site', 'name': '报告.zip',
+            row = {'exportId': 'export-1', 'privacy': body['privacy'], 'format': 'site', 'name': '报告.zip',
                    'bytes': 123, 'path': 'exports/报告.zip', 'createdAt': '2026-11-18T12:30:00+08:00'}
             exports.append(row)
             job = {'id': 'export-1', 'analysisId': 'demo', 'status': 'done', 'result': row}
@@ -555,6 +560,13 @@ def main():
         fail_export = False
         page.get_by_role('button', name='导出站点 ZIP').click()
         expect(panel.get_by_role('status')).to_contain_text('已导出')
+        expect(panel.locator('.job-result')).to_contain_text('公开传播')
+        for action, expected in [('打开成品', '导出时的内容'), ('保存群聊海报', '已打开群聊海报')]:
+            panel.get_by_role('button', name=action).click()
+            reader = page.get_by_role('dialog', name='已导出成品')
+            expect(reader.frame_locator('iframe').locator('body')).to_contain_text(expected)
+            reader.get_by_role('button', name='关闭成品').click()
+            expect(reader.locator('iframe')).to_have_count(0)
         panel.get_by_role('button', name='在文件夹中显示 报告.zip').click()
         page.get_by_role('button', name='保存为下次发布的默认值').click()
         expect(page.get_by_text('已保存隐私设置')).to_be_visible()

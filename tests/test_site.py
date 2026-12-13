@@ -5,7 +5,7 @@ import zipfile
 
 import pytest
 
-from app.deliver.site import build_site, budget, site_archive
+from app.deliver.site import archive_preview, build_site, budget, site_archive
 from tests._helpers import site_scripts
 
 
@@ -49,6 +49,18 @@ def test_site_preserves_scripts_and_deduplicates_binary_media(tmp_path):
     decoded = site_scripts(path)
     assert avatar not in decoded
     assert decoded == code.replace(avatar, './' + assets[0])
+
+
+def test_archive_preview_inlines_styles_scripts_and_combined_media():
+    font = 'data:font/woff2;base64,d09GMg=='
+    pictures = ['data:image/png;base64,' + base64.b64encode(bytes([i])).decode() for i in range(10)]
+    html = f'<head><style>body{{src:url({font})}}</style></head><body><script>window.images={json.dumps(pictures)}</script></body>'
+    for limit in (9, 2000):
+        data, _ = site_archive(html, file_count_limit=limit)
+        preview = archive_preview(data)
+        assert font in preview and '<script src=' not in preview and 'href="./report.css"' not in preview
+        assert preview.count('window.__REPORT_ADD_MEDIA__("./assets/') == len(pictures)
+        assert preview.index('__REPORT_CHUNKS__[0]') < preview.index('var chunks=')
 
 
 def test_transport_chunks_round_trip_beyond_one_part(monkeypatch):

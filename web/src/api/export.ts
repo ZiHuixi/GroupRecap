@@ -46,6 +46,12 @@ export function saveExportPrivacy(id: string, privacy: Privacy): Promise<Privacy
   })
 }
 
+export async function readExport(id: string, signal: AbortSignal) {
+  const response = await fetchLocal(API_BASE + '/export/' + encodeURIComponent(id) + '/preview', { method: 'POST', signal })
+  if (!response.ok) throw new ApiError(await readError(response), response.status)
+  return response.text()
+}
+
 /** 在系统文件管理器里选中一个导出文件（路径必须是 exports/ 之内的）。 */
 export async function revealExport(path: string): Promise<void> {
   let res: Response

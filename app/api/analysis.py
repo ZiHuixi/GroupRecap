@@ -46,7 +46,7 @@ from ..compose.manifest import LayoutError
 from ..deliver import html as template_files
 from ..deliver.analysis import render_analysis
 from ..deliver.raster_avatars import AvatarCache
-from ..deliver.site import SiteBudgetError, site_archive
+from ..deliver.site import SiteBudgetError, archive_preview, site_archive
 from ..declare.avatars import remote_avatar
 from ..deliver.exports import safe_name, write_export
 from ..deliver.export_jobs import ExportCancelled, ExportFailure
@@ -977,6 +977,28 @@ def cancel_export(request: Request, export_id: str):
 def _export_records(request, analysis_id=None):
     return [dict(record, exists=Path(record["path"]).is_file())
             for record in request.app.state.db.list_analysis_exports(analysis_id) if record["format"] == "site"]
+
+
+@export_router.post("/{export_id}/preview")
+def preview_export(request: Request, export_id: str):
+    _require_local_origin(request)
+    state = request.app.state
+    record = next((row for row in state.db.list_analysis_exports()
+                   if row["exportId"] == export_id and row["format"] == "site"), None)
+    if not record:
+        raise HTTPException(404, "找不到这份导出记录")
+    try:
+        path = Path(record["path"]).resolve()
+        if path.parent != state.paths.exports.resolve() or not path.is_file():
+            raise HTTPException(404, "导出文件已移除或移动")
+        with path.open("rb") as source:
+            data = source.read(record["bytes"] + 1)
+    except OSError:
+        raise HTTPException(404, "无法读取这份导出文件") from None
+    if "sha256:" + hashlib.sha256(data).hexdigest() != record.get("contentHash"):
+        raise HTTPException(409, "文件与导出记录不一致，请确认文件或重新导出")
+    return Response(archive_preview(data), media_type="text/plain",
+                    headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @export_router.get("/history")

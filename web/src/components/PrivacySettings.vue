@@ -19,7 +19,7 @@ function fieldText(field:string[]) {
 </script>
 <template>
  <div class="privacy-settings">
-  <div class="privacy-presets"><button type="button" class="btn btn-sm" :disabled="disabled" @click="preset('share')" :aria-pressed="modelValue.mode === 'share' && !modelValue.hide?.length">{{ context === 'analysis' ? '保留字段' : '群内分享：全部保留' }}</button><button type="button" class="btn btn-sm" :disabled="disabled" @click="preset('public')" :aria-pressed="modelValue.mode === 'public' && modelValue.hide?.length === fields.length">{{ context === 'analysis' ? '隐藏全部可选字段' : '公开传播：全部隐藏' }}</button></div>
+  <div class="privacy-presets"><button type="button" class="btn btn-sm" :disabled="disabled" @click="preset('share')" :aria-pressed="modelValue.mode === 'share' && !modelValue.hide?.length">{{ context === 'analysis' ? '保留字段' : fixed?.length ? '群内分享：保留可用字段' : '群内分享：全部保留' }}</button><button type="button" class="btn btn-sm" :disabled="disabled" @click="preset('public')" :aria-pressed="modelValue.mode === 'public' && modelValue.hide?.length === fields.length">{{ context === 'analysis' ? '隐藏全部可选字段' : '公开传播：全部隐藏' }}</button></div>
   <p v-if="context !== 'analysis'" class="muted">勾选要隐藏的内容。灰色勾选项在分析时已隐藏，无法恢复。</p>
   <div class="privacy-checks" :class="{ 'privacy-checks-grid': context === 'analysis' }">
   <label v-for="field in fields" :key="field[0]" class="privacy-field"><input type="checkbox" :disabled="disabled || fixed?.includes(field[0]!)" :checked="fixed?.includes(field[0]!) || modelValue.hide?.includes(field[0]!)" @change="toggle(field[0]!,($event.target as HTMLInputElement).checked)"/><span>隐藏{{fieldText(field)[0]}}<small>{{fieldText(field)[1]}}</small></span></label>

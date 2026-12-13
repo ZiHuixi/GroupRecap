@@ -160,3 +160,14 @@ def test_export_queue_progress_cancellation_and_persistent_history(tmp_path, mon
     with TestClient(create_app(str(tmp_path))) as client:
         assert client.get("/api/export/history").json()["exports"] == records
         assert client.get(settings_url).json()["limits"]["fileLimitMb"] == 1
+        preview_url = f"/api/export/{first_id}/preview"
+        preview = client.post(preview_url)
+        assert preview.status_code == 200 and preview.headers["cache-control"] == "no-store"
+        assert preview.headers["content-type"].startswith("text/plain")
+        assert "__REPORT_CHUNKS__" in preview.text and '<script src="./' not in preview.text
+        assert client.post("/api/export/missing/preview").status_code == 404
+        saved = Path(records[0]["path"])
+        saved.write_bytes(b"modified")
+        assert client.post(preview_url).status_code == 409
+        saved.unlink()
+        assert client.post(preview_url).status_code == 404

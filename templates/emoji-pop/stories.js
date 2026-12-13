@@ -534,7 +534,7 @@
     const longest = Math.max(0, ...values.map(row => row.durationSeconds || 0));
     const snippet = (row, index, position) => {
       const entry = el('article', 'electric-repeat-entry');
-      const excerpt = label(row);
+      const excerpt = row.label || row.text || '复读原话已隐藏';
       const summary = String(display(row));
       if (position === 0) add(entry, icon('shock', 'electric-repeat-face'));
       const more = button('展开', () => {
@@ -875,7 +875,8 @@
       return banner;
     }
     function cards(target, payload) {
-      const entries = rows(payload);
+      const parts = window.QQ_UTIL.phraseHighlights(rows(payload));
+      const entries = parts.highlights.concat(parts.variants);
       const book = el('div', 'expression-board');
       batch(book, entries, 8, (row, index) => {
         const quote = row.text || row.label || row.samples?.[0] || label(row);
@@ -1462,7 +1463,7 @@
       ],
       days: rows(input.days).filter(row => typeof row.x === 'string' && Number.isFinite(row.value))
         .map(row => ({ date: row.x, count: row.value })),
-      groupExpressions: rows(input.memes).map(row => row.text).filter(text => typeof text === 'string' && text.trim()),
+      groupExpressions: window.QQ_UTIL.phraseHighlights(rows(input.memes)).highlights.map(row => row.text).filter(text => typeof text === 'string' && text.trim()),
       interactions: [sum(input.replies), sum(input.mentions)],
       stickers
     }, 'story-action ending-save');

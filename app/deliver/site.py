@@ -246,6 +246,47 @@ def _media_size(prefix, suffix, size):
     return len(prefix) + (size + 2) // 3 * 4 + len(suffix)
 
 
+def archive_preview(data: bytes) -> str:
+    """Inline a verified site for a sandboxed local reader without rebuilding its report."""
+    extensions = {ext: mime for mime, ext in _EXTENSIONS.items()}
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        names = set(archive.namelist())
+        html = archive.read('index.html').decode()
+        if 'report.css' in names:
+            styles = archive.read('report.css').decode()
+            html = html.replace('<link rel="stylesheet" href="./report.css">', f'<style>{styles}</style>')
+
+        def direct(match):
+            path = match[1]
+            mime = extensions.get(path.rsplit('.', 1)[-1], 'application/octet-stream')
+            return f'data:{mime};base64,' + base64.b64encode(archive.read(path)).decode('ascii')
+
+        direct_assets = set(_ASSET.findall(html))
+        html = _ASSET.sub(direct, html)
+        # The loader already maps script asset references to object URLs for merged sites.
+        # Extend that table with the remaining standalone images, preserving packed chunks.
+        packs = []
+        for path in sorted(names):
+            if not _ASSET.fullmatch('./' + path):
+                continue
+            mime = extensions.get(path.rsplit('.', 1)[-1], 'application/octet-stream')
+            if mime.startswith('font/') and path in direct_assets:
+                continue
+            prefix, suffix = _media_entry(path, mime)
+            packs.append(prefix + base64.b64encode(archive.read(path)) + suffix)
+
+        def script(match):
+            path = match[1]
+            source = archive.read(path).decode()
+            if path == 'open-report.js' and packs:
+                source = ('if(!window.__REPORT_MEDIA__){' + MEDIA_INIT + '}\n'
+                          + f'window.__REPORT_MEDIA_COUNT__=(window.__REPORT_MEDIA_COUNT__||0)+{len(packs)};\n'
+                          + b''.join(packs).decode('ascii') + source)
+            return '<script>' + source + '</script>'
+
+        return re.sub(r'<script src="\./((?:report-\d+|media-\d+|open-report)\.js)"></script>', script, html)
+
+
 def _compact_files(site, limits, check, files):
     if len(files) < limits.count:
         return files, 0

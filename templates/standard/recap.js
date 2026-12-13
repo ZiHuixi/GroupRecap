@@ -155,6 +155,8 @@
   function expressionBatches(parent,p,opt){
     var items=U.limitItems(U.qualifiedItems(rows(p),opt.minimumValue),opt.displayLimit);
     if(!items.length){empty(parent);return;}
+    var parts=U.phraseHighlights(items);
+    items=parts.highlights.concat(parts.variants);
     var wall=E('div','rc-expression-wall'),tools=E('div','rc-tools rc-batch-tools'),status=E('span','rc-note');
     var flat=stage.layout.viewport==='flat',size=flat?items.length:1,index=0;
     status.setAttribute('aria-live','polite');
@@ -362,6 +364,7 @@
     if(!pool.length){empty(parent);return;}
     var hasImages=pool.some(function(r){return r.imageUrl || ((data.media && data.media.images) || {})[r.md5 || r.key];});
     if(!hasImages){
+      parent.dataset.stickerCounts='true';
       var maxVal=Math.max.apply(null,pool.map(function(r){return Number(r.value)||0;}).concat([1]));
       batched(parent,pool,6,options,function(target,batch){
         var ul=E('div','rc-sticker-text-list');
@@ -625,11 +628,14 @@
   }
   function repeatWall(parent,p,limit){
     var wall=E('div','rc-repeat-wall');rows(p).slice(0,limit).forEach(function(r,i){var q=E('article','rc-repeat'),original=text(r.label || r.text || '');
-      var quote=E('blockquote','',original || '原话已隐藏'),quoteArea=E('div','rc-repeat-text');
+      var duration=Number.isFinite(r.durationSeconds)?' · '+formatDuration(r.durationSeconds):'';
+      var summary=fmt(r.senders || (r.members || []).length)+' 人接力'+duration;
+      var quote=E('blockquote','',original || summary),quoteArea=E('div','rc-repeat-text');
       if(original)quote.dataset.recapKey='word:'+original;
-      A(quoteArea,quote);A(q,quoteArea,E('p','rc-quote-meta',fmt(r.value)+' 条 · '+fmt(r.senders || (r.members || []).length)+' 人'));var faces=E('div','rc-repeat-people');(r.members || []).slice(0,i?4:8).forEach(function(pid){A(faces,avatar(pid));});A(q,faces);
+      var meta=fmt(r.value)+' 条'+(original?' · '+fmt(r.senders || (r.members || []).length)+' 人':'');
+      A(quoteArea,quote);A(q,quoteArea,E('p','rc-quote-meta',meta));var faces=E('div','rc-repeat-people');(r.members || []).slice(0,i?4:8).forEach(function(pid){A(faces,avatar(pid));});A(q,faces);
       if(original.length>22){q.setAttribute('role','button');q.tabIndex=0;q.setAttribute('aria-label','展开复读原话');q.onclick=function(){var d=dialog('复读原话');A(d,E('blockquote','',original));d.showModal();};q.onkeydown=function(e){if(e.target===q && (e.key==='Enter'||e.key===' ')){e.preventDefault();q.onclick();}};}
-      A(wall,q);});A(parent,wall);note(parent,'同一句话，最多凑了这些人。');
+      A(wall,q);});A(parent,wall);note(parent,(data.privacy?.hide || []).includes('excerpts')?'复读原话已隐藏，仅展示接力统计。':'同一句话，最多凑了这些人。');
   }
   function calendarStory(parent,p,input){
     var update=calendarHero(parent,p),podium=input.months && input.months.podium || [],index=0,tools=E('div','rc-month-nav'),label=E('span'),mount=E('div','rc-podium');
@@ -661,7 +667,15 @@
     else if(kind==='stickers')stickerGallery(parent,p,instance.options || {});
     else if(kind==='cloud')wordCloud(parent,p,input.dedup,count(opt.wordCount,5,26),opt);
     else if(kind==='inventory')switchDataGroups(parent,opt,[['showKinds','不同种数',p],['showSent','发送次数',input.count],['showDensity','每条消息使用量',input.density]],function(n,source){rowBatches(n,source,6,opt,shelves,rows(source).filter(function(r){return people.has(r.key);}));});
-    else if(kind==='repeat'){var size=count(opt.exampleCount,1,6);rowBatches(parent,p,size,opt,function(n,source){repeatWall(n,source,size);});}
+    else if(kind==='repeat'){
+      var size=count(opt.exampleCount,1,6),seen=new Set(),first=[],later=[];
+      U.limitItems(U.qualifiedItems(list,opt.minimumValue),opt.displayLimit).forEach(function(row){
+        var phrase=row.label || row.text;
+        (phrase && seen.has(phrase)?later:first).push(row);
+        if(phrase)seen.add(phrase);
+      });
+      rowBatches(parent,p,size,opt,function(n,source){repeatWall(n,source,size);},first.concat(later));
+    }
     else if(kind==='names' || kind==='habits')multiCards(parent,p,kind,opt);
     else if(kind==='rhythm') {clock(parent,p);if(input.weekday){var week=E('div','rc-week');rows(input.weekday).forEach(function(r,i){var it=E('div');A(it,E('span','',['一','二','三','四','五','六','日'][i]),E('strong','',fmt(r.value)));A(week,it);});A(parent,week);}var duo=E('div','rc-two-columns');[['early','清晨'],['night','夜间']].forEach(function(d){if(input[d[0]]){var col=E('section');A(col,E('h3','',d[1]));rowBatches(col,input[d[0]],3,opt,function(n,source){ranking(n,source,3,true);});A(duo,col);}});A(parent,duo);}
     else if(kind==='memes')switchContent(parent,['常见表达','大家常用的梗'],function(i,n){if(i){var all=rows(input.personal).filter(function(r){return r.text;});batched(n,all,6,opt,function(n,batch){var grid=E('div','rc-language-grid');batch.forEach(function(r){var card=E('article','rc-language-item');portrait(card,r.key,r.name);A(card,E('blockquote','',r.text),E('small','',value(r)));A(grid,card);});A(n,grid);if(!batch.length)empty(n);});}else expressionBatches(n,p,opt);});
@@ -770,6 +784,10 @@
     var subtitleSpec=stage.manifest.modules[instance.module].options?.subtitle;
     var useCopy=opt.subtitle===subtitleSpec?.default && !!copyTexts.observation;
     var subtitle=useCopy?copyTexts.observation:opt.subtitle;
+    if(content.dataset.stickerCounts){
+      if(opt.title===stage.manifest.modules[instance.module].options?.title?.default)head.querySelector('h2').textContent='表情包使用排行';
+      if(!useCopy && opt.subtitle===subtitleSpec?.default)subtitle='看看最常用的表情包，有多少人发过。';
+    }
     if(head && subtitle){
       var cls=kind==='voices'?'rc-observation rc-voice-copy':designed?'rc-story-copy':'rc-subtitle';
       var para=E('p',cls,subtitle);
@@ -804,6 +822,9 @@
     page.dataset.entrance='pending';
     var top=E('div','rc-page-top');A(top,E('span','',data.group.name || '群聊'),personalEnabled()?button(U.iconText('看自己的 Recap','up-right'),function(){window.STANDARD_PERSONAL.openSelf();},'rc-self-open'):null,String(scene.no).padStart(2,'0')==='01'&&data.personalLayout?.scenes.length?window.STANDARD_PERSONAL.memberEntry():null,E('span','',scene.no));A(page,top);scene.modules.forEach(function(instance){if(instance.module)A(page,draw(instance));});
     var foot=E('footer','rc-page-foot');var index=Number(scene.index),total=stage.layout.scenes.length,entry=button('',function(){contents(index,entry);},'rc-index-open'),mark=E('span','rc-index-mark');mark.setAttribute('aria-hidden','true');entry.setAttribute('aria-label','打开回顾目录，当前第 '+scene.no+' 屏，共 '+total+' 屏');entry.setAttribute('aria-haspopup','dialog');entry.setAttribute('aria-expanded','false');entry.title='打开回顾目录';A(entry,mark,E('span','',scene.no+' / '+String(total).padStart(2,'0')));A(foot,entry);var progress=E('span','rc-progress'),fill=E('i');fill.style.width=(index+1)/total*100+'%';A(progress,fill);A(foot,progress);
+    if(index===0 && stage.layout.scenes.some(function(s){return s.modules.some(function(m){return m.module==='recap-ending';});})){
+      A(foot,button('群聊海报',function(event){window.QQ_RECAP_POSTER.open(data,stage,null,event.currentTarget);},'rc-text-button rc-cover-poster'));
+    }
     if(index>0)A(foot,button(U.iconText('上一页','up',true),function(){window.QQ_RECAP_MOTION.goTo(stage,index-1);},'rc-text-button'));
     if(index+1<total)A(foot,button(U.iconText('下一页','down'),function(){window.QQ_RECAP_MOTION.goTo(stage,index+1);},'rc-text-button'));A(page,foot);return page;
   }

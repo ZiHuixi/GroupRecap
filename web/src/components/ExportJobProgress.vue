@@ -4,6 +4,7 @@ import DiagnosticCard from './DiagnosticCard.vue'
 import { computed, ref } from 'vue'
 import { revealExport, type ExportJob } from '../api/export'
 import { bytes, duration } from '../lib/format'
+import ExportReader from './ExportReader.vue'
 import ExportBudgetUsage from './ExportBudgetUsage.vue'
 
 const props = defineProps<{ job: ExportJob }>()
@@ -49,6 +50,7 @@ async function reveal(path: string) {
         <small>{{ shareScope(job.result.privacy) }}</small>
         <small class="muted">{{ bytes(job.result.bytes) }}</small>
       </div>
+      <ExportReader :id="job.id" :privacy="job.result.privacy" />
       <button class="btn btn-sm" :disabled="revealing" :aria-label="`在文件夹中显示 ${job.result.name}`" @click="reveal(job.result.path)">在文件夹中显示</button>
     </div>
     <p v-if="revealError" class="desk-alert failure-detail" role="alert">{{ revealError }}</p>

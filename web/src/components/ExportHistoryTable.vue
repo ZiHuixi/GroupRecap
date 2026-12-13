@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { shareScope } from '../lib/share-scope'
 import { revealExport } from '../api/export'
 import { bytes, dateTime } from '../lib/format'
+import ExportReader from './ExportReader.vue'
 import ExportBudgetUsage from './ExportBudgetUsage.vue'
 import type { AnalysisExport } from '../types/analysis'
 
@@ -39,13 +40,20 @@ async function reveal(item: AnalysisExport) {
           </details>
         </td>
         <td class="num date">{{ dateTime(item.createdAt) }}</td>
-        <td><span v-if="item.exists === false" class="muted">文件已移除</span><button v-else class="btn btn-sm" :aria-label="`显示文件 ${item.name}`" :disabled="!!revealing" @click="reveal(item)">在文件夹中显示</button></td>
+        <td>
+          <span v-if="item.exists === false" class="muted">文件已移除</span>
+          <div v-else class="history-actions">
+            <ExportReader :id="item.exportId" :privacy="item.privacy" />
+            <button class="btn btn-sm" :aria-label="`显示文件 ${item.name}`" :disabled="!!revealing" @click="reveal(item)">在文件夹中显示</button>
+          </div>
+        </td>
       </tr></tbody>
     </table>
   </div>
 </template>
 
 <style scoped>
+.history-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .history-table { overflow: auto; }
 .desk-table { min-width: 470px; }
 .export-path, .export-report, .size-label { display: block; margin-top: 3px; }

@@ -192,6 +192,27 @@
     return minimum > 0 ? items.filter(function(row){ return Number.isFinite(row.value) && row.value >= minimum; }) : items;
   }
 
+  // Presentation only. Keep all rows available in the reader and never add their counts.
+  function phraseHighlights(rows) {
+    var groups = new Map(), highlights = [], variants = [];
+    var entries = rows.map(function(row) {
+      var phrase = String(row.text || row.word || row.label || '').replace(/[\s\p{P}]/gu, '');
+      var key = row.value + '/' + row.senders;
+      if (!groups.has(key)) groups.set(key, []);
+      var peers = groups.get(key);
+      var entry = {row: row, phrase: phrase, peers: peers};
+      if (phrase && Number.isFinite(row.value)) peers.push(entry);
+      return entry;
+    });
+    entries.forEach(function(entry) {
+      var variant = entry.phrase.length >= 2 && entry.peers.some(function(other) {
+        return other.phrase.length > entry.phrase.length && other.phrase.includes(entry.phrase);
+      });
+      (variant ? variants : highlights).push(entry.row);
+    });
+    return {highlights: highlights, variants: variants};
+  }
+
   function fitPhrases(phrases, width, measure) {
     var selected = [];
     for (var i = 0; i < phrases.length && selected.length < 4; i++) {
@@ -205,6 +226,6 @@
   window.QQ_UTIL = {
     s: s, num: num, mb: mb, dur: dur, max: max, argmax: argmax, sum: sum,
     el: el, add: add, clear: clear, clamp: clamp, alpha: alpha,
-    icon: icon, iconText: iconText, reportCredit: reportCredit, groupReportUrl: groupReportUrl, limitItems: limitItems, qualifiedItems: qualifiedItems, fitPhrases: fitPhrases
+    icon: icon, iconText: iconText, reportCredit: reportCredit, groupReportUrl: groupReportUrl, limitItems: limitItems, qualifiedItems: qualifiedItems, fitPhrases: fitPhrases, phraseHighlights: phraseHighlights
   };
 })();
