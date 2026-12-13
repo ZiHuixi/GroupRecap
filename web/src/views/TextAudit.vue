@@ -548,6 +548,7 @@ async function applyMemberFilters(){
     <header class="desk-heading">
       <div class="desk-title"><span class="desk-glyph"><WorkspaceIcon name="candidates" :size="22" /></span><h1>文字审核</h1></div>
       <span v-if="review?.confirmed && !changed" class="pill pill-accent">已确认</span>
+      <span v-else-if="review && !changed" class="muted">校对可选，无需逐条审核。确认后就能继续制作报告。</span>
     </header>
     <div v-if="error" class="desk-alert" role="alert">
       {{ error }}
@@ -855,7 +856,7 @@ async function applyMemberFilters(){
       </fieldset>
       <footer class="audit-confirm">
         <div>
-          <p class="muted" role="status">{{ busy ? operation : changed ? pendingCount + ' 项修改待应用' : '没有待应用的修改' }}</p>
+          <p class="muted" role="status">{{ busy ? operation : changed ? pendingCount + ' 项修改待应用' : review.confirmed ? '没有待应用的修改' : '可以直接使用当前分析结果' }}</p>
         </div>
         <div class="audit-actions">
           <button v-if="changed" class="btn btn-primary" :disabled="locked||!draft.value" @click="apply">应用 {{ pendingCount }} 项修改并重新统计</button>

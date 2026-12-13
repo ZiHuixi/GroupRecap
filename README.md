@@ -13,6 +13,13 @@
 </p>
 
 <p align="center">
+  <img src="web/src/assets/sample-duo.png" width="25%" alt="示例群互动搭档">
+  <img src="web/src/assets/sample-4.png" width="25%" alt="群里常用的表情">
+  <img src="web/src/assets/sample-person.png" width="25%" alt="个人群聊行为字母卡">
+  <br>打开应用，点击「查看示例报告」就能体验虚构球友群的回顾，无需登录。
+</p>
+
+<p align="center">
   <a href="https://github.com/ZiHuixi/GroupRecap/releases"><img alt="发布版本" src="https://img.shields.io/github/v/release/ZiHuixi/GroupRecap?include_prereleases&amp;style=flat-square"></a>
   <a href="https://github.com/ZiHuixi/GroupRecap/actions/workflows/ci.yml"><img alt="持续集成测试" src="https://github.com/ZiHuixi/GroupRecap/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776ab?style=flat-square">

@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import duo from '../assets/sample-duo.png'
+import stickers from '../assets/sample-4.png'
+import personal from '../assets/sample-person.png'
 import { deleteAnalysis, fetchActiveAnalyses, fetchAllAnalyses, fetchReportCompatibility, recoverReport } from '../api/analysis'
 import { qqGroupAvatar } from '../api/napcat'
 import type { ActiveAnalysis } from '../api/analysis'
@@ -178,6 +181,13 @@ onBeforeUnmount(() => {
   closed = true
   if (taskPoll !== undefined) window.clearInterval(taskPoll)
 })
+const highlights = [
+  { image: duo, title: '谁和谁聊得最多？', detail: '大林和小满聊了 53 次' },
+  { image: stickers, title: '谁在独占一张表情包？', detail: '第二名发了 25 次，全是同一个人' },
+  { image: personal, title: '我是哪种群友？', detail: '看看自己的群聊行为字母卡' },
+]
+const activeHighlight = ref(highlights[0]!)
+const lightbox = ref<HTMLDialogElement>()
 </script>
 
 <template>
@@ -203,6 +213,22 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
+    <section v-if="!loading && !error && !reports.length && !jobs.length" class="sample-gallery" aria-label="示例群精彩片段">
+      <button v-for="item in highlights" :key="item.image" class="sample-card" aria-haspopup="dialog"
+        @click="activeHighlight = item; lightbox?.showModal()">
+        <strong>{{ item.title }}</strong>
+        <span>{{ item.detail }}</span>
+        <img :src="item.image" alt="" />
+      </button>
+      <dialog ref="lightbox" class="sample-lightbox" :aria-label="activeHighlight.title">
+        <div class="desk-actions">
+          <a class="btn btn-primary" href="/api/sample/report" target="_blank" rel="noopener">打开完整示例</a>
+          <button class="btn" autofocus @click="lightbox?.close()">关闭</button>
+        </div>
+        <img :src="activeHighlight.image" :alt="activeHighlight.detail" />
+      </dialog>
+    </section>
+
     <section v-if="jobs.length" class="analysis-jobs" aria-labelledby="analysis-jobs-title">
       <h2 id="analysis-jobs-title">分析任务</h2>
       <AnalysisProgressCard v-for="job in jobs" :key="job.analysisId" :job="job"
@@ -210,7 +236,7 @@ onBeforeUnmount(() => {
     </section>
 
     <section class="report-library" aria-label="本机报告" :aria-busy="loading">
-      <div class="reports-controls">
+      <div v-if="reports.length || loading || error" class="reports-controls">
         <div class="source-bar">
           <span class="report-count num" aria-live="polite">
             <template v-if="!loading && !error"><strong>{{ filtered.length }}</strong><template v-if="query.trim() || sourceFilter !== 'all'"> / {{ reports.length }}</template> 份报告</template>
@@ -238,9 +264,13 @@ onBeforeUnmount(() => {
       <p v-if="error" class="desk-alert" role="alert">{{ error }}</p>
       <p v-if="deleteNotice" class="desk-note" role="status">{{ deleteNotice }}</p>
       <p v-if="loading" class="library-state muted" role="status">正在读取报告…</p>
+      <div v-else-if="!error && !reports.length" class="empty-library">
+        <span>还没有自己的报告</span>
+        <button class="btn btn-sm" :disabled="!!deleting" @click="load">刷新</button>
+      </div>
       <div v-else-if="!error && !filtered.length" class="library-state" role="status">
-        <span class="empty-symbol"><WorkspaceIcon :name="query.trim() || sourceFilter !== 'all' ? 'search' : 'reports'" :size="25" /></span>
-        <h2>{{ query.trim() || sourceFilter !== 'all' ? '没有匹配的报告' : '还没有自己的报告' }}</h2>
+        <span class="empty-symbol"><WorkspaceIcon name="search" :size="25" /></span>
+        <h2>没有匹配的报告</h2>
         <button v-if="query.trim() || sourceFilter !== 'all'" class="btn" @click="query = ''; sourceFilter = 'all'">显示全部报告</button>
       </div>
       <table v-else-if="!error" class="desk-table report-table" aria-label="本机报告">
@@ -294,6 +324,18 @@ onBeforeUnmount(() => {
 .sample-label { flex: none; padding: 3px 7px; border: 1px solid currentColor; border-radius: var(--radius-sm); font-size: var(--text-xs); color: var(--accent); }
 .sample-info p { margin: 4px 0 0; color: var(--muted); font-size: var(--text-sm); }
 .sample-download { padding: 6px; color: var(--accent); font-size: var(--text-sm); text-underline-offset: 3px; }
+.sample-gallery { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
+.sample-card { display: grid; justify-items: center; gap: 6px; min-width: 0; padding: 20px 12px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); color: var(--fg); overflow: hidden; cursor: zoom-in; }
+.sample-card:hover { border-color: var(--accent); }
+.sample-card strong { font-size: clamp(16px,1.5vw,22px); }
+.sample-card span, .empty-library { color: var(--muted); font-size: var(--text-sm); }
+.sample-card img { display: block; width: min(100%, 242px); height: clamp(210px, 39vh, 382px); object-fit: cover; object-position: top; margin-top: 10px; box-shadow: var(--shadow); border-radius: 12px 12px 0 0; }
+.sample-lightbox { max-width: 94vw; max-height: 96vh; margin: auto; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.sample-lightbox::backdrop { background: var(--veil); }
+.sample-lightbox .desk-actions, .empty-library { display: flex; align-items: center; justify-content: space-between; }
+.sample-lightbox img { display: block; margin: 10px auto 0; max-height: 81vh; max-width: 100%; }
+.empty-library { padding: 10px 16px; }
+@media (max-width: 720px) { .sample-gallery { grid-template-columns: 1fr; } }
 .analysis-jobs { display: grid; gap: 12px; }
 .report-library { display: grid; min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
 .reports-controls, .library-tools, .source-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

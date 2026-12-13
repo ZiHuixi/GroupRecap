@@ -97,7 +97,7 @@ onMounted(() => {
       <template v-else-if="privacy">
         <section class="scope-summary" aria-live="polite">
           <strong>{{ shareScope(privacy, basePrivacy) }}</strong>
-          <small v-if="basePrivacy.hide?.length">分析时隐藏的字段始终隐藏，导出时无法恢复。</small>
+          <small v-if="basePrivacy?.hide?.length">分析时隐藏的字段始终隐藏，导出时无法恢复。</small>
           <small>拿到 ZIP 的人都能浏览其中的内容。统计词语和群梗仍会保留，外传前请解压核对。</small>
         </section>
         <details class="resource-controls" :open="currentJob?.status === 'failed'">

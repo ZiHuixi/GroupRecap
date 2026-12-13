@@ -953,11 +953,12 @@ async function applyCopies(rows:CopyResult[]) {
         <button :disabled="workspaceBusy" :aria-pressed="workspace==='media'" @click="showWorkspace('media')"><WorkspaceIcon name="media" :size="17" /> 报告素材</button>
         <button :disabled="workspaceBusy" :aria-pressed="workspace==='copy'" @click="showWorkspace('copy')"><WorkspaceIcon name="copy" :size="17" /> AI 文案</button>
       </nav>
-      <button v-if="workspace==='layout'" class="btn btn-primary publish-link" :disabled="layoutBusy || !templateId" @click="openPublish"><WorkspaceIcon name="publish" :size="18" /> 导出报告</button>
+      <button v-if="workspace==='layout'" class="btn publish-link" :disabled="!sceneCount" @click="interactive=true">试读报告</button>
+      <button v-if="workspace==='layout'" class="btn btn-primary" :disabled="layoutBusy || !templateId" @click="openPublish"><WorkspaceIcon name="publish" :size="18" /> 导出报告</button>
     </header>
     <aside v-if="!loading && candidates && !interactive && workspace==='layout' && preparationVisible" class="editor-preparation" aria-label="报告编辑提示">
       <span class="desk-glyph"><WorkspaceIcon name="info" :size="17" /></span>
-      <p><strong>准备素材后，可生成旁白</strong><span>在「报告素材」获取图片，再到「AI 文案」选择要发送的内容并生成。</span></p>
+      <p><strong>{{ sceneCount ? '报告已生成，可以直接试读或导出' : '选好内容后即可试读' }}</strong><span>「报告素材」和「AI 文案」均为可选项。</span></p>
       <button class="btn btn-sm btn-ghost btn-icon" aria-label="关闭编辑提示" title="关闭编辑提示" @click="dismissPreparation"><WorkspaceIcon name="close" :size="17" /></button>
     </aside>
     <div v-if="!loading && candidates && workspace!=='layout'" class="report-work-page">
@@ -1041,7 +1042,7 @@ async function applyCopies(rows:CopyResult[]) {
 </div>
 <div class="canvas-controls">
 
-<button class="btn btn-sm" :disabled="!sceneCount" @click="interactive=!interactive">{{interactive?'返回编辑':'试读报告'}}</button>
+<button v-if="interactive" class="btn btn-sm" @click="interactive=false">返回编辑</button>
 </div>
 </div>
         <PageEditor v-if="catalog && currentLayout" :key="mediaRevision" :layout="currentLayout" :report-id="reportId" :template="templateId" :plan="reportPlan" :context="previewContext" :catalog="catalog" :blocks="blocks" :drag-payload="dragPayload" :selected-scene="gear?.sceneId" :selected-slot="gear?.slot" :interactive="interactive" @history="$event==='undo'?undo():redo()" @gear="openGear" @remove="onRemove" @insert="requestInsert" @assign="requestAssign" @swap="requestAssign"/>

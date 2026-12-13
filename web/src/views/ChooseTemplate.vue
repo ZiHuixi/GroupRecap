@@ -123,12 +123,15 @@ onMounted(() => {
             </span>
           </span>
           <span class="template-indicator" aria-hidden="true"></span>
-          <span class="template-details">
+          <div class="template-details">
             <span class="template-heading">
               <strong class="template-name">{{ item.name }}</strong>
               <span v-if="item.id === currentTheme" class="pill pill-accent">当前使用</span>
               <span v-if="templateUpdates[item.id]" class="pill pill-accent template-update">有更新 · {{ templateUpdates[item.id]?.version }}</span>
             </span>
+            <span v-if="item.description || item.tagline" class="template-description">{{ item.description || item.tagline }}</span>
+            <details class="template-specs">
+              <summary>版本、模块和分析覆盖详情</summary>
             <span class="template-meta">
               <span>
                 <span class="muted">作者</span>
@@ -138,7 +141,6 @@ onMounted(() => {
               <span><span class="muted">版本</span><strong class="num">{{ item.version }}</strong></span>
               <span><span class="muted">更新日期</span><time v-if="item.updatedAt" class="num" :datetime="item.updatedAt">{{ item.updatedAt }}</time><span v-else>未提供</span></span>
             </span>
-            <span v-if="item.description || item.tagline" class="template-description">{{ item.description || item.tagline }}</span>
             <span v-if="item.scenes || item.personalScenes || item.modules" class="template-metrics">
               <span v-if="item.scenes" class="template-metric"><span class="muted">群聊默认</span><strong class="num">{{ item.scenes }}<small> 屏</small></strong></span>
               <span v-if="item.personalScenes" class="template-metric"><span class="muted">个人默认</span><strong class="num">{{ item.personalScenes }}<small> 屏</small></strong></span>
@@ -152,6 +154,7 @@ onMounted(() => {
               <meter :value="item.coverage.covered" :max="item.coverage.total" aria-label="分析输出覆盖"></meter>
               <span v-if="item.coverage.extra !== null" class="template-caption num">默认版式覆盖 {{ item.coverage.covered - item.coverage.extra }} 项 · 模块库额外覆盖 {{ item.coverage.extra }} 项</span>
             </span>
+            </details>
             <span v-if="item.contentExamples.length" class="template-examples">
               <span class="template-caption">内容举例</span>
               <span class="template-topics"><span v-for="example in item.contentExamples" :key="example">{{ example }}</span></span>
@@ -160,7 +163,7 @@ onMounted(() => {
               <WorkspaceIcon name="media" :size="16" />
               {{ item.posterScopes.length > 1 ? '群聊及个人海报' : item.posterScopes.includes('group') ? '群聊海报' : '个人海报' }}
             </span>
-          </span>
+          </div>
         </div>
       </section>
       <div v-if="planError" class="desk-alert row" role="alert">当前模板读取失败。{{ planError }} <button class="btn btn-sm" @click="loadPlan">重试</button></div>
@@ -222,6 +225,9 @@ onMounted(() => {
 .template-details { min-width: 0; display: grid; align-content: start; gap: 14px; padding: 6px 2px 9px 0; }
 .template-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; padding-right: 24px; }
 .template-name { font-size: clamp(17px, 2vw, 24px); line-height: 1.2; overflow-wrap: anywhere; }
+.template-specs { position: relative; z-index: 2; order: 1; font-size: var(--text-sm); }
+.template-specs summary { color: var(--accent); cursor: pointer; }
+.template-specs > span { margin-top: 12px; }
 .template-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(84px, 1.15fr); gap: 7px; }
 .template-meta > span { display: grid; align-content: start; gap: 2px; overflow-wrap: anywhere; font-size: var(--text-xs); }
 .template-meta :is(strong, time, a) { font-weight: 600; font-size: var(--text-sm); }

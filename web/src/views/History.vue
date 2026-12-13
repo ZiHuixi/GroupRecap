@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { fetchHistory, fetchTaskMembers, deleteHistoryTask, deleteUnreferencedArchive, fetchUnreferencedArchives, historyBusy, historyDate, historyReady, historyTaskPath, napcatAction, qqGroupAvatar, type HistoryTask, type UnreferencedArchive } from '../api/napcat'
 import { analyzeArchive, fetchAllArchives, fetchArchiveMembers, fetchProviders, type ArchiveEntry, type ProviderMeta } from '../api/providers'
@@ -378,6 +378,12 @@ function onMembersToggle(event: Event) {
   if (open) void loadMembers()
 }
 
+watch(panel, async value => {
+  if (value !== 'analysis') return
+  await nextTick()
+  document.querySelector('.analysis-config')?.scrollIntoView({ block: 'start' })
+})
+
 function openAnalysis() {
   panel.value = 'analysis'
   analysisStart.value = earliest.value
@@ -460,7 +466,9 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
     <div v-if="loadError" class="desk-alert row" role="alert">{{ loadError }} <button class="btn btn-sm" @click="refresh">重试</button></div>
     <p v-if="!loaded && !loadError" class="desk-state" role="status">正在读取聊天记录…</p>
     <div v-else-if="loaded && !tasks.length && !externalArchives.length" class="empty" role="status">
-      <span class="desk-glyph"><WorkspaceIcon name="history" /></span><strong>还没有聊天记录</strong>
+      <span class="desk-glyph"><WorkspaceIcon name="history" /></span><strong>选择上方的来源，获取一份群聊记录</strong>
+      <p class="muted">QQ 需要连接 NapCat，微信需要本机 Windows 微信。想先看看效果？</p>
+      <a class="btn" href="/api/sample/report" target="_blank" rel="noopener">免登录查看示例报告</a>
     </div>
 
     <div v-if="historySources.length > 1" class="source-tabs" role="group" aria-label="按来源筛选聊天记录">
@@ -692,7 +700,7 @@ onBeforeUnmount(() => { closed = true; clearTimeout(timer) })
         </footer>
       </section>
     </div>
-    <section v-if="archivesLoaded || storageNotice || storageError" class="archive-cleanup" aria-label="本机消息归档">
+    <section v-if="(archivesLoaded && (archives.length || tasks.length || externalArchives.length)) || storageNotice || storageError" class="archive-cleanup" aria-label="本机消息归档">
       <header class="archive-heading">
         <div><h2>本机消息归档</h2><p class="muted">只有不再被聊天记录或报告引用的归档可以清理。</p></div>
         <button class="btn btn-sm" :disabled="busy" @click="refreshArchives">刷新</button>

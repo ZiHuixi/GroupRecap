@@ -1,5 +1,5 @@
 .audit-workspace {
-  --audit-body-max: clamp(350px, calc(100vh - 318px), 770px);
+  --audit-body-max: clamp(275px, calc(100vh - 344px), 770px);
   display: grid;
   grid-template-columns: minmax(300px, .85fr) minmax(0, 1.35fr);
   gap: 16px;

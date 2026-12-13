@@ -156,7 +156,7 @@ def main():
             return reply({'analysisId': 'demo', 'theme': plan['theme'] if plan else None, 'templateAvailable': bool(plan)})
         if path == '/analysis/demo/editor':
             assert confirmed
-            return reply({'group': GROUP, 'roster': [MEMBER], 'availableItems': []})
+            return reply({'group': GROUP, 'roster': [MEMBER], 'availableItems': [], 'privacy': {'mode': 'share', 'hide': []}})
         if path == '/analysis/demo/scene':
             body = request.post_data_json
             current = body.get('plan') or {}
@@ -379,6 +379,10 @@ def main():
             return
         page.goto(BASE)
         expect(page.get_by_text('还没有自己的报告', exact=True)).to_be_visible()
+        expect(page.get_by_role('searchbox', name='搜索报告')).to_have_count(0)
+        page.locator('.sample-card').first.click()
+        expect(page.locator('.sample-lightbox img')).to_be_visible()
+        page.keyboard.press('Escape')
         search = page.get_by_role('searchbox', name='搜索报告')
         for list_state in (101, 501):
             page.get_by_role('button', name='刷新', exact=True).click()
@@ -411,12 +415,12 @@ def main():
             print('Report library checks passed')
             return
         page.get_by_role('link', name='从聊天记录中新建报告', exact=True).click()
-        expect(page.get_by_text('还没有聊天记录')).to_be_visible()
+        expect(page.get_by_text('选择上方的来源，获取一份群聊记录')).to_be_visible()
         page.get_by_role('link', name='从 QQ 获取', exact=True).first.click()
         expect(page.get_by_text('QQ 未连接')).to_be_visible()
         assert ('POST', '/napcat/start') not in calls
         page.get_by_role('link', name='查看已获取的记录').click()
-        expect(page.get_by_text('还没有聊天记录')).to_be_visible()
+        expect(page.get_by_text('选择上方的来源，获取一份群聊记录')).to_be_visible()
         history_queries_fail = True
         page.reload()
         expect(page.get_by_role('alert')).to_contain_text('记录读取失败')
