@@ -6,7 +6,7 @@ import json
 
 from ..ingest.models import (
     Face, Interact, MarketFace, Mention, MessageKind, NormalizedMessage,
-    ReplyRef, Resource, SenderRef,
+    ReplyRef, Resource, SenderRef, hour_from_ms,
 )
 
 # Scalars are directly queryable without parsing a per-message JSON document.
@@ -49,6 +49,9 @@ def decode_message(row, index):
     for key, cls in (('reply_to', ReplyRef), ('interact', Interact)):
         if detail.get(key) is not None:
             detail[key] = cls(**detail[key])
+    # Older WeChat snapshots stored the correct seconds but an incorrect hour.
+    timestamp_ms = row['ts'] * 1000
+    detail['hour'] = hour_from_ms(timestamp_ms)
     return NormalizedMessage(index=index, message_id=row['id'], seq=str(row['seq']),
-        timestamp_ms=row['ts'] * 1000, text=row['original_text'],
+        timestamp_ms=timestamp_ms, text=row['original_text'],
         sender=SenderRef(**json.loads(row['sender'])), kind=MessageKind(row['kind']), **detail)

@@ -9,6 +9,7 @@ import json
 
 from .codec import BOOLEANS, SCALARS
 from ..ingest.models import (
+    SHANGHAI_OFFSET_SECONDS,
     Face, Interact, MarketFace, Mention, MessageKind, ReplyRef, Resource, SenderRef,
 )
 
@@ -17,6 +18,9 @@ _NESTED = {'mentions': Mention, 'resources': Resource, 'faces': Face,
            'market_faces': MarketFace, 'joined_members': SenderRef}
 _OPTIONAL = {'reply_to': ReplyRef, 'interact': Interact}
 TIMESTAMP_SQL = "m.ts*1000"
+# Recompute from the immutable timestamp even for pre-1.1.3 WeChat snapshots.
+# SQLite remainders may be negative, so normalize before dividing into hours.
+HOUR_SQL = f"(((m.ts % 86400 + 86400 + {SHANGHAI_OFFSET_SECONDS}) % 86400) / 3600)"
 # Face and mention counts do not affect pure-text eligibility.
 PURE_TEXT_SQL = '''NOT (COALESCE(v.image_count,0) OR COALESCE(v.sticker_count,0)
     OR COALESCE(v.forward_count,0) OR COALESCE(v.card_title,'')<>''
@@ -73,6 +77,8 @@ def projected_facts(sequence, fields, *, predicate=''):
     for field in fields:
         if field == 'index':
             expression = source_index
+        elif field == 'hour':
+            expression = HOUR_SQL
         elif field in SCALARS:
             expression = 'v.' + field
         elif field in _DIRECT:
@@ -121,7 +127,7 @@ def projected_facts(sequence, fields, *, predicate=''):
     for row in sequence._projected_rows(','.join(expressions),
                                         bodies=bool({'text', 'char_count'} & set(fields)),
                                         senders='sender' in fields,
-                                        headers=bool({'timestamp_ms', 'message_id', 'seq'} & set(fields)),
+                                        headers=bool({'timestamp_ms', 'hour', 'message_id', 'seq'} & set(fields)),
                                         predicate=predicate):
         values = list(row[1:])
         for index, decoder in decoders:

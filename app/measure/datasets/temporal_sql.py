@@ -11,7 +11,7 @@ from ..toolkit.meme_storage import working_database
 
 
 def _native_facts(db, messages, key_of):
-    from ...corpus.projections import TIMESTAMP_SQL
+    from ...corpus.projections import HOUR_SQL, TIMESTAMP_SQL
     from ...ingest.models import SenderRef
 
     table, column = ('scoped_messages', 'scope_id') if messages.scope_column == 'scope_id' else (
@@ -28,7 +28,7 @@ def _native_facts(db, messages, key_of):
     offset = SHANGHAI_OFFSET_SECONDS * 1000
     stamp = f"({TIMESTAMP_SQL})"
     db.execute(f'''INSERT INTO raw_calendar
-        SELECT k.person,{stamp}/60000-({stamp}%60000<0),v.hour,
+        SELECT k.person,{stamp}/60000-({stamp}%60000<0),{HOUR_SQL},
             ({stamp}+?2)/86400000-(({stamp}+?2)%86400000<0),
             CASE WHEN instr(b.original_text,char(0))>0 THEN python_length(b.original_text)
                  ELSE length(b.original_text) END,v.image_count,v.kind

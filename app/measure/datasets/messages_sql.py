@@ -1,5 +1,5 @@
 """External message aggregates; sequences keep the original observation order."""
-from ...corpus.projections import TIMESTAMP_SQL, fact_rows, reply_facts
+from ...corpus.projections import HOUR_SQL, TIMESTAMP_SQL, fact_rows, reply_facts
 from ...corpus.snapshot import MessageSequence
 from ...ingest.models import SenderRef
 import json
@@ -38,7 +38,7 @@ def _native_projection(db, messages, key_of, store):
     db.executemany('INSERT INTO observed_bodies VALUES(?,?,?,?,?,?)', body_rows())
     store.check_space()
     db.execute(f"""INSERT INTO facts
-        SELECT d.ordinal,nullif(s.person,''),{TIMESTAMP_SQL},v.hour,b.n,b.n,b.punctuation,b.particle,
+        SELECT d.ordinal,nullif(s.person,''),{TIMESTAMP_SQL},{HOUR_SQL},b.n,b.n,b.punctuation,b.particle,
             v.image_count+v.sticker_count+v.face_count+v.market_face_count,
             v.forward_count,v.forward_count>0,v.forward_message_count,v.forward_unknown_count,
             v.has_link,NULL,NULL,NULL,b.id,v.image_count,s.person

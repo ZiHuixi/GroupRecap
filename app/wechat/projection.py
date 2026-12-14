@@ -466,5 +466,6 @@ class Parser:
                     names[field] = row[0]
         sender = SenderRef(uid=uid, name='群友 ' + uid[3:15] if uid and not names else '',
                            group_card=names.get('groupNickname', ''), nickname=names.get('wechatNickname', ''))
-        return NormalizedMessage(index, ident, str(seq), stamp * 1000, hour_from_ms(stamp),
+        timestamp_ms = stamp * 1000
+        return NormalizedMessage(index, ident, str(seq), timestamp_ms, hour_from_ms(timestamp_ms),
                                  kind, text, sender, source_details=detail, **values)

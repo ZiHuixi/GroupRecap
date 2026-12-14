@@ -3,7 +3,7 @@
 import json
 
 from ...corpus import Corpus
-from ...corpus.projections import TIMESTAMP_SQL, fact_rows
+from ...corpus.projections import HOUR_SQL, TIMESTAMP_SQL, fact_rows
 from ...corpus.snapshot import MessageSequence
 from ...ingest.models import SenderRef
 from dataclasses import dataclass
@@ -117,7 +117,7 @@ def _observations(messages, key_of):
         with Corpus(messages.path, readonly=True) as corpus:
             senders = {sender: key_of(SenderRef(**json.loads(value)))
                        for sender, value in corpus.db.execute('SELECT sender_id,value FROM senders')}
-        for row in messages._projected_rows(f"""v.sender_id,{TIMESTAMP_SQL},v.hour,v.kind,
+        for row in messages._projected_rows(f"""v.sender_id,{TIMESTAMP_SQL},{HOUR_SQL},v.kind,
             b.original_text,v.image_count,v.face_count,v.market_face_count,v.sticker_count,
             json_type(v.detail,'$.reply_to')='object',
             CASE WHEN json_array_length(v.detail,'$.mentions')>0 THEN (

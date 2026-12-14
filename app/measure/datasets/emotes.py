@@ -6,6 +6,7 @@ counts without names. Temporal rows include all four categories, once per use.
 
 from collections import Counter, defaultdict
 from ...corpus.projections import fact_rows
+from ...ingest.models import hour_from_ms
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -112,7 +113,7 @@ class EmoteDataset:
             total = sum(counts.values())
             if total:
                 day = local_day(message.timestamp_ms)
-                hour = (message.timestamp_ms // 3600000 + 8) % 24
+                hour = hour_from_ms(message.timestamp_ms)
                 weekday = weekday_of(day)
                 coordinates = (hour, weekday, date_label(day)[:7], day, (weekday, hour))
                 for axis, key in zip(axes, coordinates):

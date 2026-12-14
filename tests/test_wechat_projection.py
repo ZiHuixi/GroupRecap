@@ -150,3 +150,15 @@ def test_wechat_faces_catalog_aligns_with_bundled_webp_assets():
         row = assets[face.face_id]
         assert row['label'] == face.name
         assert (template_root() / '_shared' / 'assets' / 'wechat-faces' / row['still']).is_file()
+
+
+def test_media_message_durations_are_reported_in_seconds():
+    cases = (
+        (34, '<voicemsg voicelength="1001"/>', 'audio', 2),
+        (43, '<videomsg playlength="17"/>', 'video', 17),
+        (62, '<videomsg><playlength>5</playlength></videomsg>', 'video', 5),
+    )
+    for local_type, payload, kind, seconds in cases:
+        _, _, _, values, _ = describe(record(local_type, f'test_a:\n<msg>{payload}</msg>'), GROUP)
+        resource, = values['resources']
+        assert (resource.kind, resource.duration) == (kind, seconds)
