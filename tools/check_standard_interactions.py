@@ -25,6 +25,16 @@ def main():
     folder = ROOT / 'templates/standard'
     manifest = html.read_manifest(folder)
     snapshot = load_analysis(args.analysis)
+    # The sample's qualifying pairs can all tie at 2 ↔ 2. Keep those overlapping
+    # points for the pager and add a distinct tap target only in this test.
+    if not args.analysis:
+        rows = snapshot['measures']['social.balance']['main']['rows']
+        positions = {(r['x']['balance'], r['v']) for r in rows.values()}
+        if len(positions) == 1:
+            people = [person['pid'] for person in snapshot['roster']]
+            used = {frozenset((r['x']['a'], r['x']['b'])) for r in rows.values()}
+            a, b = next((a, b) for a in people for b in people if a != b and frozenset((a, b)) not in used)
+            rows['tap-target'] = dict(v=11, x=dict(a=a, b=b, forward=6, backward=5, balance=5 / 6))
     face = shared_asset_path(folder.parent, 'qq-faces/0.webp')
     sticker_url = 'data:image/webp;base64,' + b64encode(face.read_bytes()).decode('ascii')
     sticker_keys = snapshot['measures'].get('pack.top', {}).get('main', {}).get('rows', {})
@@ -76,7 +86,9 @@ def main():
             const plot = QQ_CHARTS.getInstanceByDom(el);
             const points = plot.getOption().series[0].data;
             const samePosition = (a, b) => a.value.every((value, i) => value === b.value[i]);
-            const target = points.find(row => !samePosition(row, points[selected]));
+            const current = points.find(row => row.pairIndex === selected);
+            const target = points.find(row => !samePosition(row, current));
+            if (!target) throw new Error('散点点击检查需要至少两个不同的坐标');
             const [x, y] = plot.convertToPixel({seriesIndex: 0}, target.value);
             const rect = el.getBoundingClientRect();
             return [[rect.left + x, rect.top + y],
